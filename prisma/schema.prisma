@@ -1,0 +1,96 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String    @id @default(cuid())
+  name         String
+  username     String    @unique
+  email        String    @unique
+  passwordHash String
+  recipes      Recipe[]
+  bakeLogs     BakeLog[]
+  sessions     Session[]
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Recipe {
+  id                   String          @id @default(cuid())
+  authorId             String?
+  author               User?           @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  title                String
+  category             String
+  currentVersionNumber Int             @default(1)
+  versions             RecipeVersion[]
+  bakeLogs             BakeLog[]
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+
+  @@index([authorId])
+  @@index([category])
+  @@index([updatedAt])
+}
+
+model RecipeVersion {
+  id            String       @id @default(cuid())
+  recipeId      String
+  recipe        Recipe       @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  versionNumber Int
+  title         String
+  category      String
+  commitMessage String
+  instructions  String       @db.Text
+  ingredients   Ingredient[]
+  bakeLogs      BakeLog[]
+  createdAt     DateTime     @default(now())
+
+  @@unique([recipeId, versionNumber])
+  @@index([recipeId, versionNumber])
+}
+
+model Ingredient {
+  id          String        @id @default(cuid())
+  versionId   String
+  version     RecipeVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  name        String
+  weightGrams Float
+  isBaseFlour Boolean       @default(false)
+  sortOrder   Int           @default(0)
+
+  @@index([versionId, sortOrder])
+}
+
+model BakeLog {
+  id            String         @id @default(cuid())
+  recipeId      String
+  recipe        Recipe         @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  authorId      String?
+  author        User?          @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  versionId     String?
+  version       RecipeVersion? @relation(fields: [versionId], references: [id], onDelete: SetNull)
+  versionNumber Int
+  outcome       String         @default("sucesso")
+  notes         String         @db.Text
+  bakedAt       DateTime       @default(now())
+
+  @@index([recipeId, bakedAt])
+  @@index([authorId])
+}

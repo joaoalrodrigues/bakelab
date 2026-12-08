@@ -8,16 +8,21 @@ datasource db {
 }
 
 model User {
-  id           String    @id @default(cuid())
+  id           String       @id @default(cuid())
   name         String
-  username     String    @unique
-  email        String    @unique
+  username     String       @unique
+  email        String       @unique
   passwordHash String
+  avatarUrl    String?
+  bio          String?
   recipes      Recipe[]
   bakeLogs     BakeLog[]
   sessions     Session[]
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  followers    Follow[]     @relation("UserFollowers")
+  following    Follow[]     @relation("UserFollowing")
+  likes        RecipeLike[]
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
 }
 
 model Session {
@@ -41,6 +46,7 @@ model Recipe {
   currentVersionNumber Int             @default(1)
   versions             RecipeVersion[]
   bakeLogs             BakeLog[]
+  likes                RecipeLike[]
   createdAt            DateTime        @default(now())
   updatedAt            DateTime        @updatedAt
 
@@ -93,4 +99,26 @@ model BakeLog {
 
   @@index([recipeId, bakedAt])
   @@index([authorId])
+}
+
+model Follow {
+  followerId  String
+  follower    User     @relation("UserFollowing", fields: [followerId], references: [id], onDelete: Cascade)
+  followingId String
+  following   User     @relation("UserFollowers", fields: [followingId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+
+  @@id([followerId, followingId])
+  @@index([followingId])
+}
+
+model RecipeLike {
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recipeId  String
+  recipe    Recipe   @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([userId, recipeId])
+  @@index([recipeId])
 }

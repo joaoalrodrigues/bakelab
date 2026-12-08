@@ -1,0 +1,286 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { RotateCcw, Scale, Wheat } from "lucide-react";
+import {
+  computeFormulaSummary,
+  formatGrams,
+  formatPct,
+  scaleFactorFromTargetWeight,
+} from "@/lib/formula";
+import type { VersionSnapshot } from "@/lib/diff";
+import { MarkdownPreview } from "@/components/MarkdownPreview";
+
+interface FormulaBenchViewProps {
+  version: VersionSnapshot;
+}
+
+const MULTIPLIER_PRESETS = [0.5, 1, 1.5, 2, 3];
+
+export function FormulaBenchView({ version }: FormulaBenchViewProps) {
+  const baseSummary = useMemo(
+    () => computeFormulaSummary(version.ingredients, 1),
+    [version.ingredients]
+  );
+
+  const [scaleFactor, setScaleFactor] = useState<number>(1);
+  const [targetWeightInput, setTargetWeightInput] = useState<string>("");
+
+  const scaledSummary = useMemo(
+    () => computeFormulaSummary(version.ingredients, scaleFactor),
+    [version.ingredients, scaleFactor]
+  );
+
+  const isScaled = Math.abs(scaleFactor - 1) > 0.001;
+
+  const handleMultiplierChange = (value: number) => {
+    if (!Number.isFinite(value) || value <= 0) return;
+    setScaleFactor(value);
+    setTargetWeightInput("");
+  };
+
+  const handleTargetWeightChange = (raw: string) => {
+    setTargetWeightInput(raw);
+    const parsed = parseFloat(raw.replace(",", "."));
+    if (Number.isFinite(parsed) && parsed > 0 && baseSummary.totalWeightGrams > 0) {
+      setScaleFactor(
+        scaleFactorFromTargetWeight(baseSummary.totalWeightGrams, parsed)
+      );
+    } else if (raw.trim() === "") {
+      setScaleFactor(1);
+    }
+  };
+
+  const resetScale = () => {
+    setScaleFactor(1);
+    setTargetWeightInput("");
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Kitchen Counter Scaler Bar */}
+      <div className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-start gap-2.5">
+            <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-800 border border-amber-200">
+              <Scale className="h-4 w-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-semibold text-zinc-900">
+                Escala de Bancada (Visualização Proporcional)
+              </h3>
+              <p className="text-xs text-zinc-500">
+                Multiplique a receita ou defina o peso total desejado sem alterar a versão salva{" "}
+                <span className="font-mono font-semibold text-zinc-700">
+                  v{version.versionNumber}
+                </span>
+                .
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            {/* Quick Multiplier Presets */}
+            <div className="flex items-center rounded-lg border border-stone-200 bg-stone-50 p-0.5">
+              {MULTIPLIER_PRESETS.map((preset) => {
+                const active =
+                  targetWeightInput === "" && Math.abs(scaleFactor - preset) < 0.001;
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => handleMultiplierChange(preset)}
+                    className={`rounded-md px-2.5 py-1 font-mono text-xs font-medium transition-colors ${
+                      active
+                        ? "bg-zinc-900 text-white shadow-sm"
+                        : "text-zinc-700 hover:bg-white"
+                    }`}
+                  >
+                    {preset}x
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Custom Multiplier */}
+            <label className="flex items-center gap-1.5 text-xs text-zinc-600">
+              <span>Multiplicador:</span>
+              <input
+                type="number"
+                step="0.1"
+                min="0.1"
+                value={Number(scaleFactor.toFixed(2))}
+                onChange={(e) => {
+                  const val = parseFloat(e.target.value);
+                  if (Number.isFinite(val) && val > 0) {
+                    handleMultiplierChange(val);
+                  }
+                }}
+                className="w-20 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 font-mono text-xs font-medium text-zinc-900 tabular-nums focus:border-amber-600 focus:outline-none"
+              />
+            </label>
+
+            {/* Target Total Weight */}
+            <label className="flex items-center gap-1.5 text-xs text-zinc-600">
+              <span>Peso Total Desejado (g):</span>
+              <input
+                type="number"
+                step="10"
+                min="1"
+                placeholder={String(Math.round(baseSummary.totalWeightGrams))}
+                value={targetWeightInput}
+                onChange={(e) => handleTargetWeightChange(e.target.value)}
+                className="w-28 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 font-mono text-xs font-medium text-zinc-900 tabular-nums placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none"
+              />
+            </label>
+
+            {isScaled && (
+              <button
+                type="button"
+                onClick={resetScale}
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-900 hover:bg-amber-100"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Resetar 1x
+              </button>
+            )}
+          </div>
+        </div>
+
+        {isScaled && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
+            <span>
+              Exibindo fórmula escalada em{" "}
+              <strong className="font-mono">{scaleFactor.toFixed(2)}x</strong> (de{" "}
+              <span className="font-mono">{formatGrams(baseSummary.totalWeightGrams)}</span>{" "}
+              para{" "}
+              <strong className="font-mono">
+                {formatGrams(scaledSummary.scaledTotalWeightGrams)}
+              </strong>
+              ). A porcentagem do padeiro permanece idêntica.
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Main Counter Grid: Ingredients Table + Instructions */}
+      <div className="grid gap-6 lg:grid-cols-12">
+        {/* Ingredients Card */}
+        <section className="lg:col-span-5">
+          <div className="overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm">
+            <div className="flex items-center justify-between border-b border-stone-200 bg-stone-50/80 px-4 py-3">
+              <div className="flex items-center gap-2">
+                <Wheat className="h-4 w-4 text-amber-700" />
+                <h2 className="text-sm font-semibold text-zinc-900">
+                  Fórmula &amp; Porcentagem do Padeiro
+                </h2>
+              </div>
+              <span className="font-mono text-xs text-zinc-500">
+                {scaledSummary.ingredients.length} itens
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-stone-200 text-[11px] font-semibold tracking-wider text-zinc-500 uppercase">
+                    <th className="px-4 py-2.5">Ingrediente</th>
+                    <th className="px-3 py-2.5 text-right">Peso</th>
+                    <th className="px-4 py-2.5 text-right">% Padeiro</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100">
+                  {scaledSummary.ingredients.map((ing, idx) => (
+                    <tr
+                      key={ing.id ?? `${ing.name}-${idx}`}
+                      className={
+                        ing.isBaseFlour
+                          ? "bg-amber-50/35"
+                          : "hover:bg-stone-50/60"
+                      }
+                    >
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-medium text-zinc-900">
+                            {ing.name}
+                          </span>
+                          {ing.isBaseFlour && (
+                            <span className="rounded border border-amber-300/80 bg-amber-100/70 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-900">
+                              BASE
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-3 py-3 text-right font-mono tabular-nums">
+                        <span
+                          className={`text-base font-semibold ${
+                            isScaled ? "text-amber-900" : "text-zinc-900"
+                          }`}
+                        >
+                          {formatGrams(ing.scaledWeightGrams)}
+                        </span>
+                        {isScaled && (
+                          <div className="text-[11px] text-zinc-400">
+                            orig: {formatGrams(ing.weightGrams)}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono text-xs font-medium text-zinc-600 tabular-nums">
+                        {formatPct(ing.bakersPct)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot className="border-t border-stone-200 bg-stone-50/90 text-xs">
+                  <tr>
+                    <td className="px-4 py-2.5 font-medium text-zinc-600">
+                      Farinha Base (100%)
+                    </td>
+                    <td className="px-3 py-2.5 text-right font-mono font-semibold text-zinc-800 tabular-nums">
+                      {formatGrams(scaledSummary.scaledBaseFlourGrams)}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono font-semibold text-amber-800 tabular-nums">
+                      {scaledSummary.hasBaseFlour ? "100.0%" : "—"}
+                    </td>
+                  </tr>
+                  <tr className="border-t border-stone-200/80">
+                    <td className="px-4 py-3 font-semibold text-zinc-900">
+                      Peso Total da Massa
+                    </td>
+                    <td className="px-3 py-3 text-right font-mono text-base font-bold text-zinc-900 tabular-nums">
+                      {formatGrams(scaledSummary.scaledTotalWeightGrams)}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono text-xs text-zinc-500 tabular-nums">
+                      {scaledSummary.hasBaseFlour && scaledSummary.totalBaseFlourGrams > 0
+                        ? formatPct(
+                            (scaledSummary.totalWeightGrams /
+                              scaledSummary.totalBaseFlourGrams) *
+                              100
+                          )
+                        : "—"}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        {/* Method & Fermentation Notes Card */}
+        <section className="lg:col-span-7">
+          <div className="h-full rounded-xl border border-stone-200 bg-white shadow-sm">
+            <div className="flex items-center justify-between border-b border-stone-200 bg-stone-50/80 px-5 py-3">
+              <h2 className="text-sm font-semibold text-zinc-900">
+                Modo de Preparo &amp; Notas de Fermentação
+              </h2>
+              <span className="text-xs font-medium text-zinc-500">Passo a passo</span>
+            </div>
+            <div className="p-5 sm:p-6">
+              <MarkdownPreview content={version.instructions} />
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}

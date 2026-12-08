@@ -1,0 +1,544 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  ArrowLeftRight,
+  Eye,
+  GitCommitHorizontal,
+  GitCompare,
+  Pencil,
+} from "lucide-react";
+import { computeFormulaSummary, formatDelta, formatGrams, formatPct } from "@/lib/formula";
+import { diffVersions, type VersionSnapshot } from "@/lib/diff";
+
+interface VersionHistoryDiffProps {
+  recipeId: string;
+  versions: VersionSnapshot[];
+  activeViewVersionNumber: number;
+  isOwner?: boolean;
+  onSelectVersionToView: (versionNumber: number) => void;
+}
+
+function formatDatePt(iso: Date | string): string {
+  return new Intl.DateTimeFormat("pt-BR", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(iso));
+}
+
+export function VersionHistoryDiff({
+  recipeId,
+  versions,
+  activeViewVersionNumber,
+  isOwner = false,
+  onSelectVersionToView,
+}: VersionHistoryDiffProps) {
+  // versions arrives sorted desc (vLatest first)
+  const latestVersion = versions[0];
+  const previousVersion = versions[1] ?? versions[0];
+
+  const [leftVersionNum, setLeftVersionNum] = useState<number>(
+    previousVersion?.versionNumber ?? 1
+  );
+  const [rightVersionNum, setRightVersionNum] = useState<number>(
+    latestVersion?.versionNumber ?? 1
+  );
+  const [hideUnchanged, setHideUnchanged] = useState<boolean>(false);
+
+  const leftVersion = useMemo(
+    () =>
+      versions.find((v) => v.versionNumber === leftVersionNum) ?? versions[0],
+    [versions, leftVersionNum]
+  );
+
+  const rightVersion = useMemo(
+    () =>
+      versions.find((v) => v.versionNumber === rightVersionNum) ?? versions[0],
+    [versions, rightVersionNum]
+  );
+
+  const diff = useMemo(() => {
+    if (!leftVersion || !rightVersion) return null;
+    return diffVersions(leftVersion, rightVersion);
+  }, [leftVersion, rightVersion]);
+
+  const handleComparePair = (baseNum: number, compareNum: number) => {
+    setLeftVersionNum(baseNum);
+    setRightVersionNum(compareNum);
+  };
+
+  const handleSwap = () => {
+    setLeftVersionNum(rightVersionNum);
+    setRightVersionNum(leftVersionNum);
+  };
+
+  const visibleIngredientRows = useMemo(() => {
+    if (!diff) return [];
+    if (!hideUnchanged) return diff.ingredientRows;
+    return diff.ingredientRows.filter((row) => row.status !== "unchanged");
+  }, [diff, hideUnchanged]);
+
+  return (
+    <div className="space-y-6">
+      {/* Commit History List */}
+      <section className="overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm">
+        <div className="flex items-center justify-between border-b border-stone-200 bg-stone-50/80 px-5 py-3.5">
+          <div className="flex items-center gap-2">
+            <GitCommitHorizontal className="h-4 w-4 text-amber-700" />
+            <h2 className="text-sm font-semibold text-zinc-900">
+              Histórico de Revisões da Fórmula
+            </h2>
+          </div>
+          <span className="font-mono text-xs text-zinc-500">
+            {versions.length} {versions.length === 1 ? "versão" : "versões"}
+          </span>
+        </div>
+
+        <div className="divide-y divide-stone-100">
+          {versions.map((ver, index) => {
+            const summary = computeFormulaSummary(ver.ingredients);
+            const prevVer = versions[index + 1];
+            const isViewing = ver.versionNumber === activeViewVersionNumber;
+
+            return (
+              <div
+                key={ver.id}
+                className="flex flex-col justify-between gap-3 px-5 py-4 transition-colors hover:bg-stone-50/60 sm:flex-row sm:items-center"
+              >
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 font-mono text-xs font-semibold text-amber-900">
+                      v{ver.versionNumber}
+                    </span>
+                    {index === 0 && (
+                      <span className="rounded-full bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold text-white uppercase">
+                        Atual
+                      </span>
+                    )}
+                    <span className="text-sm font-semibold text-zinc-900">
+                      {ver.commitMessage}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500 tabular-nums">
+                    <span>{formatDatePt(ver.createdAt)}</span>
+                    <span>•</span>
+                    <span>Total: {formatGrams(summary.totalWeightGrams)}</span>
+                    <span>•</span>
+                    <span>{ver.ingredients.length} ingredientes</span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onSelectVersionToView(ver.versionNumber)}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                      isViewing
+                        ? "border-zinc-900 bg-zinc-900 text-white"
+                        : "border-stone-200 bg-white text-zinc-700 hover:bg-stone-100"
+                    }`}
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    {isViewing ? "Em exibição" : "Abrir fórmula"}
+                  </button>
+
+                  {prevVer && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleComparePair(prevVer.versionNumber, ver.versionNumber)
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-stone-100"
+                    >
+                      <GitCompare className="h-3.5 w-3.5 text-amber-700" />
+                      Comparar v{prevVer.versionNumber} → v{ver.versionNumber}
+                    </button>
+                  )}
+
+                  {isOwner && (
+                    <Link
+                      href={`/recipes/${recipeId}/edit?fromVersion=${ver.versionNumber}`}
+                      className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-stone-100"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Editar a partir desta
+                    </Link>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Side-by-Side Diff Comparator */}
+      <section className="overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm">
+        <div className="flex flex-col gap-3 border-b border-stone-200 bg-stone-50/90 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2">
+            <GitCompare className="h-4 w-4 text-amber-700" />
+            <div>
+              <h2 className="text-sm font-semibold text-zinc-900">
+                Comparação Lado a Lado de Fórmulas
+              </h2>
+              <p className="text-xs text-zinc-500">
+                Selecione duas versões para comparar ingredientes (g e %) e modo de preparo
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-1.5 text-xs font-medium text-zinc-600">
+              <span>Base:</span>
+              <select
+                value={leftVersionNum}
+                onChange={(e) => setLeftVersionNum(Number(e.target.value))}
+                className="rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 font-mono text-xs font-semibold text-zinc-900 focus:border-amber-600 focus:outline-none"
+              >
+                {versions.map((v) => (
+                  <option key={v.id} value={v.versionNumber}>
+                    v{v.versionNumber} — {v.commitMessage.slice(0, 32)}
+                    {v.commitMessage.length > 32 ? "…" : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <button
+              type="button"
+              onClick={handleSwap}
+              title="Inverter versões"
+              className="rounded-lg border border-stone-200 bg-white p-1.5 text-zinc-600 hover:bg-stone-100"
+            >
+              <ArrowLeftRight className="h-3.5 w-3.5" />
+            </button>
+
+            <label className="flex items-center gap-1.5 text-xs font-medium text-zinc-600">
+              <span>Comparada:</span>
+              <select
+                value={rightVersionNum}
+                onChange={(e) => setRightVersionNum(Number(e.target.value))}
+                className="rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 font-mono text-xs font-semibold text-zinc-900 focus:border-amber-600 focus:outline-none"
+              >
+                {versions.map((v) => (
+                  <option key={v.id} value={v.versionNumber}>
+                    v{v.versionNumber} — {v.commitMessage.slice(0, 32)}
+                    {v.commitMessage.length > 32 ? "…" : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </div>
+
+        {versions.length < 2 && (
+          <div className="border-b border-amber-200 bg-amber-50/70 px-5 py-3 text-xs text-amber-900">
+            Esta receita possui apenas a versão inicial <strong className="font-mono">v1</strong>.
+            Ao editar a fórmula e salvar uma nova revisão (<strong className="font-mono">v2</strong>), você poderá comparar todas as alterações aqui.
+          </div>
+        )}
+
+        {diff && (
+          <div className="space-y-6 p-5">
+            {/* Diff Summary Pills */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-stone-200 bg-stone-50/70 px-4 py-3 text-xs">
+              <div className="flex flex-wrap items-center gap-2.5 font-mono">
+                <span className="rounded bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-800">
+                  +{diff.ingredientStats.added} adicionados
+                </span>
+                <span className="rounded bg-rose-100 px-2 py-0.5 font-semibold text-rose-800">
+                  -{diff.ingredientStats.removed} removidos
+                </span>
+                <span className="rounded bg-amber-100 px-2 py-0.5 font-semibold text-amber-900">
+                  ~{diff.ingredientStats.modified} alterados
+                </span>
+                <span className="text-zinc-500 tabular-nums">
+                  Peso total: {formatGrams(diff.totalWeightLeft)} →{" "}
+                  {formatGrams(diff.totalWeightRight)} (
+                  {formatDelta(diff.totalWeightDelta, "g")})
+                </span>
+              </div>
+
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-600">
+                <input
+                  type="checkbox"
+                  checked={hideUnchanged}
+                  onChange={(e) => setHideUnchanged(e.target.checked)}
+                  className="rounded border-stone-300 text-zinc-900"
+                />
+                Ocultar itens sem alteração
+              </label>
+            </div>
+
+            {/* Metadata changes if any */}
+            {(diff.titleChanged || diff.categoryChanged) && (
+              <div className="grid gap-3 rounded-lg border border-stone-200 bg-stone-50/50 p-3 text-xs sm:grid-cols-2">
+                <div>
+                  <div className="font-mono font-semibold text-zinc-500">
+                    v{diff.leftVersion.versionNumber} (Base)
+                  </div>
+                  <div className="mt-1 text-zinc-800">
+                    <strong>{diff.leftVersion.title}</strong> •{" "}
+                    {diff.leftVersion.category}
+                  </div>
+                </div>
+                <div>
+                  <div className="font-mono font-semibold text-zinc-500">
+                    v{diff.rightVersion.versionNumber} (Comparada)
+                  </div>
+                  <div className="mt-1 text-zinc-800">
+                    <strong>{diff.rightVersion.title}</strong> •{" "}
+                    {diff.rightVersion.category}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Side-by-Side Ingredients Diff Table */}
+            <div className="overflow-hidden rounded-lg border border-stone-200">
+              <div className="border-b border-stone-200 bg-stone-50 px-4 py-2.5 text-xs font-semibold text-zinc-700">
+                Ingredientes (Gramas e Porcentagem do Padeiro)
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs sm:text-sm">
+                  <thead>
+                    <tr className="border-b border-stone-200 bg-stone-50/50 text-[11px] font-semibold text-zinc-500 uppercase">
+                      <th className="px-4 py-2">Ingrediente</th>
+                      <th className="border-l border-stone-200 px-3 py-2 text-right">
+                        v{diff.leftVersion.versionNumber} (Peso / %)
+                      </th>
+                      <th className="border-l border-stone-200 px-3 py-2 text-right">
+                        v{diff.rightVersion.versionNumber} (Peso / %)
+                      </th>
+                      <th className="border-l border-stone-200 px-4 py-2 text-right">
+                        Diferença (Δ)
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100">
+                    {visibleIngredientRows.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={4}
+                          className="px-4 py-6 text-center text-xs text-zinc-500"
+                        >
+                          Nenhuma alteração nos ingredientes entre v
+                          {diff.leftVersion.versionNumber} e v
+                          {diff.rightVersion.versionNumber}.
+                        </td>
+                      </tr>
+                    ) : (
+                      visibleIngredientRows.map((row) => {
+                        const rowBg =
+                          row.status === "added"
+                            ? "bg-emerald-50/60"
+                            : row.status === "removed"
+                              ? "bg-rose-50/60"
+                              : row.status === "modified"
+                                ? "bg-amber-50/45"
+                                : "bg-white";
+
+                        const statusBadge =
+                          row.status === "added"
+                            ? { text: "+", cls: "bg-emerald-600 text-white" }
+                            : row.status === "removed"
+                              ? { text: "-", cls: "bg-rose-600 text-white" }
+                              : row.status === "modified"
+                                ? { text: "~", cls: "bg-amber-600 text-white" }
+                                : null;
+
+                        return (
+                          <tr key={row.key} className={rowBg}>
+                            <td className="px-4 py-2.5">
+                              <div className="flex items-center gap-2">
+                                {statusBadge && (
+                                  <span
+                                    className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded font-mono text-[10px] font-bold ${statusBadge.cls}`}
+                                  >
+                                    {statusBadge.text}
+                                  </span>
+                                )}
+                                <span
+                                  className={`font-medium ${
+                                    row.status === "removed"
+                                      ? "text-rose-900 line-through"
+                                      : "text-zinc-900"
+                                  }`}
+                                >
+                                  {row.name}
+                                </span>
+                                {row.baseFlourChanged && (
+                                  <span className="rounded border border-amber-300 bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] text-amber-900">
+                                    Base alterada
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+
+                            {/* Left version */}
+                            <td className="border-l border-stone-200/80 px-3 py-2.5 text-right font-mono tabular-nums">
+                              {row.left ? (
+                                <div>
+                                  <span
+                                    className={
+                                      row.status === "removed"
+                                        ? "font-semibold text-rose-800"
+                                        : "text-zinc-800"
+                                    }
+                                  >
+                                    {formatGrams(row.left.weightGrams)}
+                                  </span>
+                                  <span className="ml-2 text-xs text-zinc-500">
+                                    {formatPct(row.left.bakersPct)}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="text-zinc-300">—</span>
+                              )}
+                            </td>
+
+                            {/* Right version */}
+                            <td className="border-l border-stone-200/80 px-3 py-2.5 text-right font-mono tabular-nums">
+                              {row.right ? (
+                                <div>
+                                  <span
+                                    className={
+                                      row.status === "added"
+                                        ? "font-semibold text-emerald-800"
+                                        : "font-medium text-zinc-900"
+                                    }
+                                  >
+                                    {formatGrams(row.right.weightGrams)}
+                                  </span>
+                                  <span className="ml-2 text-xs text-zinc-500">
+                                    {formatPct(row.right.bakersPct)}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="text-zinc-300">—</span>
+                              )}
+                            </td>
+
+                            {/* Delta */}
+                            <td className="border-l border-stone-200/80 px-4 py-2.5 text-right font-mono text-xs font-semibold tabular-nums">
+                              {row.status === "unchanged" ? (
+                                <span className="font-normal text-zinc-400">
+                                  sem alteração
+                                </span>
+                              ) : (
+                                <div className="space-y-0.5">
+                                  <div
+                                    className={
+                                      (row.deltaGrams ?? 0) > 0
+                                        ? "text-emerald-700"
+                                        : (row.deltaGrams ?? 0) < 0
+                                          ? "text-rose-700"
+                                          : "text-zinc-500"
+                                    }
+                                  >
+                                    {formatDelta(row.deltaGrams, "g")}
+                                  </div>
+                                  {row.deltaPct !== null && (
+                                    <div className="text-[11px] font-normal text-zinc-500">
+                                      {formatDelta(row.deltaPct, "%")}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Side-by-Side Instructions Diff */}
+            <div className="overflow-hidden rounded-lg border border-stone-200">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 bg-stone-50 px-4 py-2.5 text-xs">
+                <span className="font-semibold text-zinc-700">
+                  Modo de Preparo &amp; Notas de Fermentação (Lado a Lado)
+                </span>
+                <div className="flex items-center gap-2 font-mono">
+                  <span className="text-rose-700">
+                    -{diff.instructionStats.removedLines} linhas
+                  </span>
+                  <span className="text-emerald-700">
+                    +{diff.instructionStats.addedLines} linhas
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 divide-y divide-stone-200 border-b border-stone-200 bg-stone-50/40 font-mono text-[11px] font-semibold text-zinc-500 md:grid-cols-2 md:divide-x md:divide-y-0">
+                <div className="px-3 py-1.5">
+                  v{diff.leftVersion.versionNumber} —{" "}
+                  {diff.leftVersion.commitMessage}
+                </div>
+                <div className="px-3 py-1.5">
+                  v{diff.rightVersion.versionNumber} —{" "}
+                  {diff.rightVersion.commitMessage}
+                </div>
+              </div>
+
+              <div className="divide-y divide-stone-100 font-mono text-xs">
+                {diff.instructionRows.map((row, idx) => (
+                  <div
+                    key={idx}
+                    className="grid grid-cols-1 md:grid-cols-2 md:divide-x md:divide-stone-200"
+                  >
+                    {/* Left Side */}
+                    <div
+                      className={`flex min-h-[1.75rem] items-start ${
+                        row.leftType === "removed"
+                          ? "bg-rose-50 text-rose-950"
+                          : row.leftType === "empty"
+                            ? "bg-stone-50/70 text-zinc-300"
+                            : "bg-white text-zinc-700"
+                      }`}
+                    >
+                      <span className="w-9 shrink-0 select-none border-r border-stone-200/70 px-2 py-1 text-right text-[11px] text-zinc-400">
+                        {row.leftLineNumber ?? ""}
+                      </span>
+                      <span className="w-5 shrink-0 select-none py-1 text-center font-bold">
+                        {row.leftType === "removed" ? "-" : ""}
+                      </span>
+                      <span className="flex-1 whitespace-pre-wrap break-words py-1 pr-3">
+                        {row.leftText || (row.leftType === "unchanged" ? " " : "")}
+                      </span>
+                    </div>
+
+                    {/* Right Side */}
+                    <div
+                      className={`flex min-h-[1.75rem] items-start ${
+                        row.rightType === "added"
+                          ? "bg-emerald-50 text-emerald-950"
+                          : row.rightType === "empty"
+                            ? "bg-stone-50/70 text-zinc-300"
+                            : "bg-white text-zinc-700"
+                      }`}
+                    >
+                      <span className="w-9 shrink-0 select-none border-r border-stone-200/70 px-2 py-1 text-right text-[11px] text-zinc-400">
+                        {row.rightLineNumber ?? ""}
+                      </span>
+                      <span className="w-5 shrink-0 select-none py-1 text-center font-bold">
+                        {row.rightType === "added" ? "+" : ""}
+                      </span>
+                      <span className="flex-1 whitespace-pre-wrap break-words py-1 pr-3">
+                        {row.rightText || (row.rightType === "unchanged" ? " " : "")}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

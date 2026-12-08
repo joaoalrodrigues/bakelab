@@ -1,0 +1,298 @@
+"use client";
+
+import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  ArrowLeft,
+  BookOpen,
+  GitCommitHorizontal,
+  History,
+  Pencil,
+  RotateCcw,
+  Tag,
+  Trash2,
+  User,
+} from "lucide-react";
+import type { AuthUser } from "@/lib/auth";
+import type { RecipeDetailData } from "@/lib/recipes-data";
+import { deleteRecipeAction } from "@/app/actions";
+import { FormulaBenchView } from "@/components/FormulaBenchView";
+import { VersionHistoryDiff } from "@/components/VersionHistoryDiff";
+import { BakeLogSection } from "@/components/BakeLogSection";
+import { RecipeMetadataForm } from "@/components/RecipeMetadataForm";
+
+interface RecipeWorkspaceProps {
+  recipe: RecipeDetailData;
+  currentUser: AuthUser | null;
+}
+
+type WorkspaceTab = "formula" | "history";
+
+export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
+  const isOwner = Boolean(
+    currentUser && recipe.authorId && recipe.authorId === currentUser.id
+  );
+  const router = useRouter();
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>("formula");
+  const [selectedVersionNumber, setSelectedVersionNumber] = useState<number>(
+    recipe.currentVersionNumber
+  );
+  const [isEditingMetadata, setIsEditingMetadata] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [isDeleting, startDelete] = useTransition();
+
+  const activeVersion = useMemo(
+    () =>
+      recipe.versions.find((v) => v.versionNumber === selectedVersionNumber) ??
+      recipe.versions[0],
+    [recipe.versions, selectedVersionNumber]
+  );
+
+  const isHistoricalView =
+    activeVersion && activeVersion.versionNumber !== recipe.currentVersionNumber;
+
+  const handleSelectVersionFromHistory = (versionNumber: number) => {
+    setSelectedVersionNumber(versionNumber);
+    setActiveTab("formula");
+  };
+
+  const handleDeleteRecipe = () => {
+    startDelete(async () => {
+      const res = await deleteRecipeAction(recipe.id);
+      if (res.ok) {
+        router.push("/");
+        router.refresh();
+      }
+    });
+  };
+
+  if (!activeVersion) {
+    return (
+      <div className="rounded-xl border border-stone-200 bg-white p-6 text-sm text-zinc-600">
+        Esta receita ainda não possui versões salvas.
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Header / Breadcrumb */}
+      <div className="space-y-4 rounded-xl border border-stone-200 bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Link
+            href={isOwner ? "/" : "/explorar"}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-900"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            {isOwner ? "Voltar para Minhas Receitas" : "Voltar para Explorar"}
+          </Link>
+
+          {isOwner ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIsEditingMetadata((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-stone-100"
+              >
+                <Tag className="h-3.5 w-3.5 text-amber-700" />
+                Renomear / Categoria
+              </button>
+
+              <Link
+                href={`/recipes/${recipe.id}/edit${
+                  isHistoricalView
+                    ? `?fromVersion=${activeVersion.versionNumber}`
+                    : ""
+                }`}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white shadow-sm transition-colors hover:bg-zinc-800"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                Editar / Nova Versão (v{recipe.currentVersionNumber + 1})
+              </Link>
+
+              {!confirmDelete ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(true)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-600 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Excluir
+                </button>
+              ) : (
+                <div className="flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1">
+                  <span className="text-xs font-medium text-rose-800">
+                    Confirmar?
+                  </span>
+                  <button
+                    type="button"
+                    disabled={isDeleting}
+                    onClick={handleDeleteRecipe}
+                    className="rounded bg-rose-600 px-2 py-0.5 text-xs font-semibold text-white hover:bg-rose-700"
+                  >
+                    {isDeleting ? "..." : "Sim"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(false)}
+                    className="rounded px-2 py-0.5 text-xs text-zinc-600 hover:bg-white"
+                  >
+                    Não
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-stone-50 px-3 py-1 text-xs text-zinc-600">
+              <User className="h-3.5 w-3.5 text-amber-700" />
+              <span>
+                Fórmula de{" "}
+                <strong className="font-mono text-zinc-800">
+                  @{recipe.authorUsername ?? "comunidade"}
+                </strong>{" "}
+                · somente leitura
+              </span>
+            </div>
+          )}
+        </div>
+
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-md border border-stone-200 bg-stone-50 px-2.5 py-0.5 text-xs font-medium text-zinc-700">
+              {recipe.category}
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-0.5 font-mono text-xs font-semibold text-amber-900">
+              <GitCommitHorizontal className="h-3.5 w-3.5 text-amber-700" />
+              v{activeVersion.versionNumber}
+            </span>
+            {!isHistoricalView && (
+              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 border border-emerald-200">
+                versão atual
+              </span>
+            )}
+            {recipe.authorUsername && (
+              <span className="inline-flex items-center gap-1 text-xs text-zinc-500">
+                por{" "}
+                <strong className="font-mono font-medium text-zinc-700">
+                  @{recipe.authorUsername}
+                </strong>
+              </span>
+            )}
+          </div>
+
+          <h1 className="mt-2 text-2xl font-bold tracking-tight text-zinc-900 sm:text-3xl">
+            {recipe.title}
+          </h1>
+
+          <p className="mt-1.5 text-sm text-zinc-600">
+            <span className="font-mono text-xs font-semibold text-zinc-500">
+              revisão v{activeVersion.versionNumber}:
+            </span>{" "}
+            {activeVersion.commitMessage}
+          </p>
+        </div>
+
+        {isEditingMetadata && isOwner && (
+          <RecipeMetadataForm
+            recipeId={recipe.id}
+            initialTitle={recipe.title}
+            initialCategory={recipe.category}
+            onClose={() => setIsEditingMetadata(false)}
+          />
+        )}
+
+        {/* Historical Snapshot Banner */}
+        {isHistoricalView && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950">
+            <span>
+              Você está visualizando uma versão histórica (
+              <strong className="font-mono">
+                v{activeVersion.versionNumber}
+              </strong>
+              ). A versão mais recente é{" "}
+              <strong className="font-mono">
+                v{recipe.currentVersionNumber}
+              </strong>
+              .
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                setSelectedVersionNumber(recipe.currentVersionNumber)
+              }
+              className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-white px-2.5 py-1 font-medium text-amber-900 hover:bg-amber-100"
+            >
+              <RotateCcw className="h-3 w-3" />
+              Voltar para v{recipe.currentVersionNumber}
+            </button>
+          </div>
+        )}
+
+        {/* GitHub-style Tabs */}
+        <div className="flex items-center gap-1 border-t border-stone-100 pt-3">
+          <button
+            type="button"
+            onClick={() => setActiveTab("formula")}
+            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors ${
+              activeTab === "formula"
+                ? "bg-zinc-900 text-white"
+                : "text-zinc-600 hover:bg-stone-100 hover:text-zinc-900"
+            }`}
+          >
+            <BookOpen className="h-4 w-4" />
+            Fórmula &amp; Preparo
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("history")}
+            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors ${
+              activeTab === "history"
+                ? "bg-zinc-900 text-white"
+                : "text-zinc-600 hover:bg-stone-100 hover:text-zinc-900"
+            }`}
+          >
+            <History className="h-4 w-4" />
+            Histórico
+            <span
+              className={`rounded-full px-1.5 py-0.5 font-mono text-xs ${
+                activeTab === "history"
+                  ? "bg-white/20 text-white"
+                  : "bg-stone-200 text-zinc-700"
+              }`}
+            >
+              {recipe.versions.length}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {/* Tab Content */}
+      {activeTab === "formula" ? (
+        <FormulaBenchView version={activeVersion} />
+      ) : (
+        <VersionHistoryDiff
+          recipeId={recipe.id}
+          versions={recipe.versions}
+          activeViewVersionNumber={activeVersion.versionNumber}
+          isOwner={isOwner}
+          onSelectVersionToView={handleSelectVersionFromHistory}
+        />
+      )}
+
+      {/* Always-accessible Diário de Fornada below the recipe */}
+      <BakeLogSection
+        recipeId={recipe.id}
+        currentVersionNumber={recipe.currentVersionNumber}
+        currentUser={currentUser}
+        isRecipeOwner={isOwner}
+        versions={recipe.versions.map((v) => ({
+          id: v.id,
+          versionNumber: v.versionNumber,
+          commitMessage: v.commitMessage,
+        }))}
+        logs={recipe.bakeLogs}
+      />
+    </div>
+  );
+}

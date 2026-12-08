@@ -1,0 +1,351 @@
+import { computeFormulaSummary, type FormulaIngredientInput } from "./formula";
+
+export interface VersionSnapshot {
+  id: string;
+  versionNumber: number;
+  title: string;
+  category: string;
+  commitMessage: string;
+  instructions: string;
+  createdAt: Date | string;
+  ingredients: FormulaIngredientInput[];
+}
+
+export interface IngredientDiffSide {
+  name: string;
+  weightGrams: number;
+  bakersPct: number | null;
+  isBaseFlour: boolean;
+}
+
+export type IngredientDiffStatus =
+  | "added"
+  | "removed"
+  | "modified"
+  | "unchanged";
+
+export interface IngredientDiffRow {
+  key: string;
+  name: string;
+  status: IngredientDiffStatus;
+  left: IngredientDiffSide | null;
+  right: IngredientDiffSide | null;
+  deltaGrams: number | null;
+  deltaPct: number | null;
+  baseFlourChanged: boolean;
+}
+
+export interface InstructionDiffRow {
+  leftLineNumber: number | null;
+  leftText: string;
+  leftType: "removed" | "unchanged" | "empty";
+  rightLineNumber: number | null;
+  rightText: string;
+  rightType: "added" | "unchanged" | "empty";
+}
+
+export interface VersionDiffResult {
+  leftVersion: VersionSnapshot;
+  rightVersion: VersionSnapshot;
+  titleChanged: boolean;
+  categoryChanged: boolean;
+  totalWeightLeft: number;
+  totalWeightRight: number;
+  totalWeightDelta: number;
+  baseFlourLeft: number;
+  baseFlourRight: number;
+  baseFlourDelta: number;
+  ingredientRows: IngredientDiffRow[];
+  ingredientStats: {
+    added: number;
+    removed: number;
+    modified: number;
+    unchanged: number;
+  };
+  instructionRows: InstructionDiffRow[];
+  instructionStats: {
+    addedLines: number;
+    removedLines: number;
+  };
+}
+
+function normalizeIngredientName(name: string): string {
+  return name.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function approxEqual(a: number | null, b: number | null, epsilon = 0.05): boolean {
+  if (a === null && b === null) return true;
+  if (a === null || b === null) return false;
+  return Math.abs(a - b) < epsilon;
+}
+
+export function diffIngredients(
+  leftIngredients: FormulaIngredientInput[],
+  rightIngredients: FormulaIngredientInput[]
+): IngredientDiffRow[] {
+  const leftSummary = computeFormulaSummary(leftIngredients);
+  const rightSummary = computeFormulaSummary(rightIngredients);
+
+  const leftBuckets = new Map<
+    string,
+    Array<{ index: number; item: (typeof leftSummary.ingredients)[number] }>
+  >();
+
+  leftSummary.ingredients.forEach((item, index) => {
+    const key = normalizeIngredientName(item.name);
+    const list = leftBuckets.get(key) ?? [];
+    list.push({ index, item });
+    leftBuckets.set(key, list);
+  });
+
+  const matchedLeftIndices = new Set<number>();
+  const rowsWithOrder: Array<{ orderKey: number; row: IngredientDiffRow }> = [];
+
+  rightSummary.ingredients.forEach((rightItem, rightIndex) => {
+    const key = normalizeIngredientName(rightItem.name);
+    const candidates = leftBuckets.get(key);
+    const match = candidates?.shift();
+
+    if (match) {
+      matchedLeftIndices.add(match.index);
+      const leftItem = match.item;
+      const weightSame = approxEqual(leftItem.weightGrams, rightItem.weightGrams, 0.01);
+      const pctSame = approxEqual(leftItem.bakersPct, rightItem.bakersPct, 0.05);
+      const baseFlourChanged = leftItem.isBaseFlour !== rightItem.isBaseFlour;
+
+      const status: IngredientDiffStatus =
+        weightSame && pctSame && !baseFlourChanged ? "unchanged" : "modified";
+
+      const deltaGrams = rightItem.weightGrams - leftItem.weightGrams;
+      const deltaPct =
+        leftItem.bakersPct !== null && rightItem.bakersPct !== null
+          ? rightItem.bakersPct - leftItem.bakersPct
+          : null;
+
+      rowsWithOrder.push({
+        orderKey: rightIndex,
+        row: {
+          key: `${key}-${rightIndex}`,
+          name: rightItem.name,
+          status,
+          left: {
+            name: leftItem.name,
+            weightGrams: leftItem.weightGrams,
+            bakersPct: leftItem.bakersPct,
+            isBaseFlour: leftItem.isBaseFlour,
+          },
+          right: {
+            name: rightItem.name,
+            weightGrams: rightItem.weightGrams,
+            bakersPct: rightItem.bakersPct,
+            isBaseFlour: rightItem.isBaseFlour,
+          },
+          deltaGrams,
+          deltaPct,
+          baseFlourChanged,
+        },
+      });
+    } else {
+      rowsWithOrder.push({
+        orderKey: rightIndex,
+        row: {
+          key: `added-${key}-${rightIndex}`,
+          name: rightItem.name,
+          status: "added",
+          left: null,
+          right: {
+            name: rightItem.name,
+            weightGrams: rightItem.weightGrams,
+            bakersPct: rightItem.bakersPct,
+            isBaseFlour: rightItem.isBaseFlour,
+          },
+          deltaGrams: rightItem.weightGrams,
+          deltaPct: rightItem.bakersPct,
+          baseFlourChanged: false,
+        },
+      });
+    }
+  });
+
+  leftSummary.ingredients.forEach((leftItem, leftIndex) => {
+    if (matchedLeftIndices.has(leftIndex)) return;
+    const key = normalizeIngredientName(leftItem.name);
+    rowsWithOrder.push({
+      orderKey: leftIndex + 0.5,
+      row: {
+        key: `removed-${key}-${leftIndex}`,
+        name: leftItem.name,
+        status: "removed",
+        left: {
+          name: leftItem.name,
+          weightGrams: leftItem.weightGrams,
+          bakersPct: leftItem.bakersPct,
+          isBaseFlour: leftItem.isBaseFlour,
+        },
+        right: null,
+        deltaGrams: -leftItem.weightGrams,
+        deltaPct: leftItem.bakersPct !== null ? -leftItem.bakersPct : null,
+        baseFlourChanged: false,
+      },
+    });
+  });
+
+  return rowsWithOrder
+    .sort((a, b) => a.orderKey - b.orderKey)
+    .map((entry) => entry.row);
+}
+
+type RawOp =
+  | { type: "unchanged"; text: string }
+  | { type: "removed"; text: string }
+  | { type: "added"; text: string };
+
+export function diffInstructionsSideBySide(
+  leftText: string,
+  rightText: string
+): { rows: InstructionDiffRow[]; addedLines: number; removedLines: number } {
+  const leftLines = leftText.replace(/\r\n/g, "\n").split("\n");
+  const rightLines = rightText.replace(/\r\n/g, "\n").split("\n");
+
+  const n = leftLines.length;
+  const m = rightLines.length;
+
+  // LCS dynamic programming table
+  const dp: number[][] = Array.from({ length: n + 1 }, () =>
+    new Array<number>(m + 1).fill(0)
+  );
+
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      if (leftLines[i] === rightLines[j]) {
+        dp[i][j] = 1 + dp[i + 1][j + 1];
+      } else {
+        dp[i][j] = Math.max(dp[i + 1][j], dp[i][j + 1]);
+      }
+    }
+  }
+
+  const ops: RawOp[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (leftLines[i] === rightLines[j]) {
+      ops.push({ type: "unchanged", text: leftLines[i] });
+      i++;
+      j++;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      ops.push({ type: "removed", text: leftLines[i] });
+      i++;
+    } else {
+      ops.push({ type: "added", text: rightLines[j] });
+      j++;
+    }
+  }
+  while (i < n) {
+    ops.push({ type: "removed", text: leftLines[i++] });
+  }
+  while (j < m) {
+    ops.push({ type: "added", text: rightLines[j++] });
+  }
+
+  // Pair contiguous removed/added blocks side-by-side
+  const rows: InstructionDiffRow[] = [];
+  let leftLineNum = 1;
+  let rightLineNum = 1;
+  let addedLines = 0;
+  let removedLines = 0;
+
+  let idx = 0;
+  while (idx < ops.length) {
+    const op = ops[idx];
+    if (op.type === "unchanged") {
+      rows.push({
+        leftLineNumber: leftLineNum++,
+        leftText: op.text,
+        leftType: "unchanged",
+        rightLineNumber: rightLineNum++,
+        rightText: op.text,
+        rightType: "unchanged",
+      });
+      idx++;
+      continue;
+    }
+
+    const removedBlock: string[] = [];
+    const addedBlock: string[] = [];
+
+    while (idx < ops.length && ops[idx].type !== "unchanged") {
+      if (ops[idx].type === "removed") {
+        removedBlock.push(ops[idx].text);
+        removedLines++;
+      } else {
+        addedBlock.push(ops[idx].text);
+        addedLines++;
+      }
+      idx++;
+    }
+
+    const maxLen = Math.max(removedBlock.length, addedBlock.length);
+    for (let k = 0; k < maxLen; k++) {
+      const hasLeft = k < removedBlock.length;
+      const hasRight = k < addedBlock.length;
+      rows.push({
+        leftLineNumber: hasLeft ? leftLineNum++ : null,
+        leftText: hasLeft ? removedBlock[k] : "",
+        leftType: hasLeft ? "removed" : "empty",
+        rightLineNumber: hasRight ? rightLineNum++ : null,
+        rightText: hasRight ? addedBlock[k] : "",
+        rightType: hasRight ? "added" : "empty",
+      });
+    }
+  }
+
+  return { rows, addedLines, removedLines };
+}
+
+export function diffVersions(
+  leftVersion: VersionSnapshot,
+  rightVersion: VersionSnapshot
+): VersionDiffResult {
+  const leftSummary = computeFormulaSummary(leftVersion.ingredients);
+  const rightSummary = computeFormulaSummary(rightVersion.ingredients);
+  const ingredientRows = diffIngredients(
+    leftVersion.ingredients,
+    rightVersion.ingredients
+  );
+
+  const ingredientStats = ingredientRows.reduce(
+    (acc, row) => {
+      acc[row.status]++;
+      return acc;
+    },
+    { added: 0, removed: 0, modified: 0, unchanged: 0 }
+  );
+
+  const instructionDiff = diffInstructionsSideBySide(
+    leftVersion.instructions,
+    rightVersion.instructions
+  );
+
+  return {
+    leftVersion,
+    rightVersion,
+    titleChanged: leftVersion.title !== rightVersion.title,
+    categoryChanged: leftVersion.category !== rightVersion.category,
+    totalWeightLeft: leftSummary.totalWeightGrams,
+    totalWeightRight: rightSummary.totalWeightGrams,
+    totalWeightDelta:
+      rightSummary.totalWeightGrams - leftSummary.totalWeightGrams,
+    baseFlourLeft: leftSummary.totalBaseFlourGrams,
+    baseFlourRight: rightSummary.totalBaseFlourGrams,
+    baseFlourDelta:
+      rightSummary.totalBaseFlourGrams - leftSummary.totalBaseFlourGrams,
+    ingredientRows,
+    ingredientStats,
+    instructionRows: instructionDiff.rows,
+    instructionStats: {
+      addedLines: instructionDiff.addedLines,
+      removedLines: instructionDiff.removedLines,
+    },
+  };
+}

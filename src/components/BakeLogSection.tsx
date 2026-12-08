@@ -236,6 +236,9 @@ export function BakeLogSection({
           ) : (
             logs.map((log) => {
               const style = OUTCOME_STYLE[log.outcome] ?? OUTCOME_STYLE.sucesso;
+              const isOwnLog = Boolean(
+                currentUser && log.authorId && log.authorId === currentUser.id
+              );
               const canDelete = Boolean(
                 currentUser &&
                   (log.authorId === currentUser.id || isRecipeOwner)
@@ -244,10 +247,19 @@ export function BakeLogSection({
               return (
                 <div
                   key={log.id}
-                  className="group rounded-lg border border-stone-200 bg-white p-4 transition-colors hover:border-stone-300"
+                  className={`group rounded-lg border p-4 transition-colors ${
+                    isOwnLog
+                      ? "border-amber-300 bg-amber-50/45 ring-1 ring-amber-200/60 hover:border-amber-400"
+                      : "border-stone-200 bg-white hover:border-stone-300"
+                  }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
+                      {isOwnLog && (
+                        <span className="rounded-md border border-amber-300 bg-amber-100/80 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                          Sua fornada
+                        </span>
+                      )}
                       <span className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-stone-50 px-2 py-0.5 font-mono text-xs font-semibold text-zinc-800">
                         <GitCommitHorizontal className="h-3.5 w-3.5 text-amber-700" />
                         v{log.versionNumber}

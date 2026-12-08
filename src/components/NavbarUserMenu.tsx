@@ -1,0 +1,113 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { BookOpen, ChevronDown, LogOut, User } from "lucide-react";
+import type { AuthUser } from "@/lib/auth";
+import { logoutAction } from "@/app/auth-actions";
+
+interface NavbarUserMenuProps {
+  user: AuthUser;
+}
+
+export function NavbarUserMenu({ user }: NavbarUserMenuProps) {
+  const [open, setOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const handleClickOutside = (event: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [open]);
+
+  return (
+    <div ref={menuRef} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:border-stone-300 hover:bg-stone-100 hover:text-zinc-900 sm:text-sm"
+      >
+        <User className="h-3.5 w-3.5 text-amber-700" />
+        <span className="max-w-[120px] truncate font-mono text-xs">
+          @{user.username}
+        </span>
+        <ChevronDown
+          className={`h-3.5 w-3.5 text-zinc-400 transition-transform ${
+            open ? "rotate-180" : ""
+          }`}
+        />
+      </button>
+
+      {open && (
+        <div
+          role="menu"
+          aria-label="Menu do usuário"
+          className="absolute right-0 z-40 mt-1.5 w-56 rounded-xl border border-stone-200 bg-white py-1.5 shadow-lg"
+        >
+          <div className="border-b border-stone-100 px-3.5 py-2">
+            <p className="truncate text-xs font-semibold text-zinc-900">
+              {user.name}
+            </p>
+            <p className="truncate font-mono text-[11px] text-zinc-500">
+              @{user.username}
+            </p>
+          </div>
+
+          <div className="py-1">
+            <Link
+              href={`/perfil/${user.username}`}
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 hover:text-zinc-900 sm:text-sm"
+            >
+              <User className="h-4 w-4 text-amber-700" />
+              Meu Perfil
+            </Link>
+
+            <Link
+              href="/"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 hover:text-zinc-900 sm:text-sm"
+            >
+              <BookOpen className="h-4 w-4 text-amber-700" />
+              Minhas Receitas
+            </Link>
+          </div>
+
+          <div className="my-1 border-t border-stone-100" />
+
+          <form action={logoutAction}>
+            <button
+              type="submit"
+              role="menuitem"
+              className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-rose-700 transition-colors hover:bg-rose-50 sm:text-sm"
+            >
+              <LogOut className="h-4 w-4" />
+              Sair
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

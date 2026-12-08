@@ -1,9 +1,9 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { BookOpen, Compass, LogOut, Plus, User, Wheat } from "lucide-react";
+import { BookOpen, Compass, Plus, Wheat } from "lucide-react";
 import type { AuthUser } from "@/lib/auth";
-import { logoutAction } from "@/app/auth-actions";
 import { NavbarSearch } from "@/components/NavbarSearch";
+import { NavbarUserMenu } from "@/components/NavbarUserMenu";
 
 interface NavbarProps {
   user: AuthUser | null;
@@ -56,12 +56,6 @@ export function Navbar({ user }: NavbarProps) {
           {user ? (
             <>
               <Link
-                href="/"
-                className="hidden rounded-lg px-2.5 py-1.5 text-sm font-medium text-zinc-600 transition-colors hover:bg-stone-100 hover:text-zinc-900 md:inline-block"
-              >
-                Minhas Receitas
-              </Link>
-              <Link
                 href="/recipes/new"
                 className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white shadow-sm transition-colors hover:bg-zinc-800 sm:text-sm"
               >
@@ -69,20 +63,7 @@ export function Navbar({ user }: NavbarProps) {
                 <span className="hidden sm:inline">Nova Fórmula</span>
                 <span className="sm:hidden">Nova</span>
               </Link>
-              <div className="hidden items-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1 text-xs font-medium text-zinc-700 lg:inline-flex">
-                <User className="h-3.5 w-3.5 text-amber-700" />
-                <span className="font-mono">@{user.username}</span>
-              </div>
-              <form action={logoutAction}>
-                <button
-                  type="submit"
-                  title="Sair da conta"
-                  className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition-colors hover:bg-stone-100 hover:text-zinc-900"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Sair</span>
-                </button>
-              </form>
+              <NavbarUserMenu user={user} />
             </>
           ) : (
             <>

@@ -457,3 +457,166 @@ export async function updateRecipeMetadataAction(
     };
   }
 }
+
+export async function toggleFollowAction(
+  targetUserId: string
+): Promise<ActionResult<{ following: boolean; followersCount: number }>> {
+  const user = await getCurrentUser();
+  if (!user) {
+    return {
+      ok: false,
+      error: "Você precisa estar autenticado para seguir outros padeiros.",
+    };
+  }
+
+  const cleanTargetId = targetUserId?.trim() ?? "";
+  if (!cleanTargetId) {
+    return { ok: false, error: "Usuário inválido." };
+  }
+
+  if (cleanTargetId === user.id) {
+    return { ok: false, error: "Você não pode seguir a si mesmo." };
+  }
+
+  try {
+    const targetUser = await prisma.user.findUnique({
+      where: { id: cleanTargetId },
+      select: { id: true, username: true },
+    });
+
+    if (!targetUser) {
+      return { ok: false, error: "Usuário não encontrado." };
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
+      const existing = await tx.follow.findUnique({
+        where: {
+          followerId_followingId: {
+            followerId: user.id,
+            followingId: cleanTargetId,
+          },
+        },
+        select: { followerId: true },
+      });
+
+      let following: boolean;
+      if (existing) {
+        await tx.follow.delete({
+          where: {
+            followerId_followingId: {
+              followerId: user.id,
+              followingId: cleanTargetId,
+            },
+          },
+        });
+        following = false;
+      } else {
+        await tx.follow.create({
+          data: {
+            followerId: user.id,
+            followingId: cleanTargetId,
+          },
+        });
+        following = true;
+      }
+
+      const followersCount = await tx.follow.count({
+        where: { followingId: cleanTargetId },
+      });
+
+      return { following, followersCount };
+    });
+
+    revalidatePath("/");
+    revalidatePath("/explorar");
+    revalidatePath(`/perfil/${targetUser.username}`);
+    revalidatePath(`/perfil/${user.username}`);
+
+    return { ok: true, data: result };
+  } catch (err) {
+    console.error("Erro ao alternar follow de usuário:", err);
+    return {
+      ok: false,
+      error: "Não foi possível atualizar o status de seguidor.",
+    };
+  }
+}
+
+export async function toggleRecipeLikeAction(
+  recipeId: string
+): Promise<ActionResult<{ liked: boolean; likesCount: number }>> {
+  const user = await getCurrentUser();
+  if (!user) {
+    return {
+      ok: false,
+      error: "Você precisa estar autenticado para curtir receitas.",
+    };
+  }
+
+  const cleanRecipeId = recipeId?.trim() ?? "";
+  if (!cleanRecipeId) {
+    return { ok: false, error: "Receita inválida." };
+  }
+
+  try {
+    const recipe = await prisma.recipe.findUnique({
+      where: { id: cleanRecipeId },
+      select: { id: true },
+    });
+
+    if (!recipe) {
+      return { ok: false, error: "Receita não encontrada." };
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
+      const existing = await tx.recipeLike.findUnique({
+        where: {
+          userId_recipeId: {
+            userId: user.id,
+            recipeId: cleanRecipeId,
+          },
+        },
+        select: { userId: true },
+      });
+
+      let liked: boolean;
+      if (existing) {
+        await tx.recipeLike.delete({
+          where: {
+            userId_recipeId: {
+              userId: user.id,
+              recipeId: cleanRecipeId,
+            },
+          },
+        });
+        liked = false;
+      } else {
+        await tx.recipeLike.create({
+          data: {
+            userId: user.id,
+            recipeId: cleanRecipeId,
+          },
+        });
+        liked = true;
+      }
+
+      const likesCount = await tx.recipeLike.count({
+        where: { recipeId: cleanRecipeId },
+      });
+
+      return { liked, likesCount };
+    });
+
+    revalidatePath("/");
+    revalidatePath("/explorar");
+    revalidatePath(`/recipes/${cleanRecipeId}`);
+
+    return { ok: true, data: result };
+  } catch (err) {
+    console.error("Erro ao alternar curtida na receita:", err);
+    return {
+      ok: false,
+      error: "Não foi possível atualizar a curtida da receita.",
+    };
+  }
+}

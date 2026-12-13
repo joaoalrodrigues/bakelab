@@ -86,7 +86,7 @@ export interface GetRecipesOptions {
   currentUserId?: string | null;
   followedByUserId?: string | null;
   onlyFollowed?: boolean;
-  sortBy?: "recent" | "trending30d";
+  sortBy?: "recent" | "trending7d";
   query?: string;
   category?: string;
   limit?: number;
@@ -104,7 +104,7 @@ export async function getDashboardRecipes(
       options.category && options.category !== "Todas"
         ? options.category.trim()
         : undefined;
-    const isTrending = options.sortBy === "trending30d";
+    const isTrending = options.sortBy === "trending7d";
 
     const rows = await prisma.recipe.findMany({
       where: {
@@ -223,7 +223,7 @@ export async function getDashboardRecipes(
             where: {
               recipeId: { in: recipeIds },
               createdAt: {
-                gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000),
+                gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000),
               },
             },
             _count: { recipeId: true },

@@ -10,7 +10,7 @@ import {
   Users,
 } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
-import { getDashboardRecipes } from "@/lib/recipes-data";
+import { getDashboardRecipes, getUserFollowingIds } from "@/lib/recipes-data";
 import { searchUsersByHandle } from "@/lib/profile-data";
 import { RecipeDashboard } from "@/components/RecipeDashboard";
 
@@ -28,17 +28,14 @@ function buildTabHref(
   category: string
 ): string {
   const params = new URLSearchParams();
-  if (tab === "em-alta") {
-    params.set("aba", "em-alta");
-  }
-  if (query) {
+  params.set("aba", tab);
+  if (query && tab !== "seguindo") {
     params.set("q", query);
   }
   if (category && category !== "Todas") {
     params.set("categoria", category);
   }
-  const qs = params.toString();
-  return qs ? `/explorar?${qs}` : "/explorar";
+  return `/explorar?${params.toString()}`;
 }
 
 export default async function ExplorarPage({
@@ -51,20 +48,18 @@ export default async function ExplorarPage({
 
   const query = q?.trim() ?? "";
   const category = categoria?.trim() ?? "Todas";
-  const activeTab: ExplorarTab = aba === "em-alta" ? "em-alta" : "seguindo";
+  const hasQuery = query.length > 0;
   const isHandleSearch = query.startsWith("@");
 
-  const [{ status, recipes }, matchedUsers] = await Promise.all([
-    getDashboardRecipes({
-      query: query || undefined,
-      category: category !== "Todas" ? category : undefined,
-      currentUserId: user?.id ?? null,
-      onlyFollowed: activeTab === "seguindo",
-      followedByUserId: activeTab === "seguindo" ? (user?.id ?? null) : null,
-      sortBy: activeTab === "em-alta" ? "trending30d" : "recent",
-    }),
-    isHandleSearch ? searchUsersByHandle(query, 8) : Promise.resolve([]),
-  ]);
+  const [{ status, recipes: allPublicRecipes }, followingIds, matchedUsers] =
+    await Promise.all([
+      getDashboardRecipes({
+        currentUserId: user?.id ?? null,
+        sortBy: "trending30d",
+      }),
+      user ? getUserFollowingIds(user.id) : Promise.resolve([]),
+      isHandleSearch ? searchUsersByHandle(query, 8) : Promise.resolve([]),
+    ]);
 
   if (isHandleSearch) {
     const cleanHandle = query.replace(/^@+/, "").trim().toLowerCase();
@@ -77,6 +72,29 @@ export default async function ExplorarPage({
       }
     }
   }
+
+  const hasFollowing = followingIds.length > 0;
+  const requestedTab: ExplorarTab | null =
+    aba === "em-alta" ? "em-alta" : aba === "seguindo" ? "seguindo" : null;
+
+  // Buscas globais (?q=) sempre pesquisam em todas as fórmulas públicas.
+  // Sem busca, "Seguindo" só é padrão quando o usuário segue pelo menos 1 pessoa.
+  const activeTab: ExplorarTab = hasQuery
+    ? "em-alta"
+    : (requestedTab ?? (hasFollowing ? "seguindo" : "em-alta"));
+
+  const followingIdSet = new Set(followingIds);
+  const followedRecipes = hasFollowing
+    ? allPublicRecipes
+        .filter((r) => r.authorId && followingIdSet.has(r.authorId))
+        .sort(
+          (a, b) =>
+            new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+        )
+    : [];
+
+  const displayedRecipes =
+    activeTab === "seguindo" ? followedRecipes : allPublicRecipes;
 
   const seguindoHref = buildTabHref("seguindo", query, category);
   const emAltaHref = buildTabHref("em-alta", query, category);
@@ -257,10 +275,12 @@ export default async function ExplorarPage({
       )}
 
       <RecipeDashboard
-        recipes={recipes}
+        recipes={displayedRecipes}
+        allRecipesForSearch={allPublicRecipes}
         currentUserId={user?.id ?? null}
         showAuthor
         initialCategory={category}
+        initialSearchQuery={query}
         showCreateCta={Boolean(user)}
         emptyTitle={emptyTitle}
         emptyDescription={emptyDescription}

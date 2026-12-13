@@ -115,6 +115,7 @@ export async function createRecipeAction(
 
     revalidatePath("/");
     revalidatePath("/explorar");
+    revalidatePath(`/perfil/${user.username}`);
     return {
       ok: true,
       data: { recipeId: created.id, versionNumber: 1 },
@@ -206,6 +207,7 @@ export async function commitNewVersionAction(
     revalidatePath("/");
     revalidatePath("/explorar");
     revalidatePath(`/recipes/${recipeId}`);
+    revalidatePath(`/perfil/${user.username}`);
     return { ok: true, data: result };
   } catch (err) {
     if (err instanceof Error && err.message === "RECIPE_NOT_FOUND") {
@@ -276,6 +278,7 @@ export async function addBakeLogAction(
     revalidatePath(`/recipes/${recipeId}`);
     revalidatePath("/");
     revalidatePath("/explorar");
+    revalidatePath(`/perfil/${user.username}`);
     return { ok: true, data: { id: log.id } };
   } catch (err) {
     console.error("Erro ao adicionar diário de fornada:", err);
@@ -326,6 +329,7 @@ export async function deleteBakeLogAction(
     revalidatePath(`/recipes/${recipeId}`);
     revalidatePath("/");
     revalidatePath("/explorar");
+    revalidatePath(`/perfil/${user.username}`);
     return { ok: true };
   } catch (err) {
     console.error("Erro ao remover nota de fornada:", err);
@@ -370,6 +374,7 @@ export async function deleteRecipeAction(
 
     revalidatePath("/");
     revalidatePath("/explorar");
+    revalidatePath(`/perfil/${user.username}`);
     return { ok: true };
   } catch (err) {
     console.error("Erro ao excluir receita:", err);
@@ -447,6 +452,7 @@ export async function updateRecipeMetadataAction(
     revalidatePath("/explorar");
     revalidatePath(`/recipes/${recipeId}`);
     revalidatePath(`/recipes/${recipeId}/edit`);
+    revalidatePath(`/perfil/${user.username}`);
 
     return { ok: true, data: updated };
   } catch (err) {
@@ -617,6 +623,125 @@ export async function toggleRecipeLikeAction(
     return {
       ok: false,
       error: "Não foi possível atualizar a curtida da receita.",
+    };
+  }
+}
+
+export interface UpdateProfilePayload {
+  avatarUrl: string;
+  bio: string;
+}
+
+const MAX_BIO_LENGTH = 300;
+const MAX_AVATAR_URL_LENGTH = 500;
+const MAX_AVATAR_DATA_URL_LENGTH = 350_000;
+const SAFE_IMAGE_DATA_URL_REGEX =
+  /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+
+function validateAvatarUrl(raw: string): {
+  valid: boolean;
+  value: string | null;
+  error?: string;
+} {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { valid: true, value: null };
+  }
+
+  if (trimmed.startsWith("data:image/")) {
+    if (trimmed.length > MAX_AVATAR_DATA_URL_LENGTH) {
+      return {
+        valid: false,
+        value: null,
+        error:
+          "A imagem selecionada é muito grande. Escolha uma foto menor ou informe uma URL.",
+      };
+    }
+    if (!SAFE_IMAGE_DATA_URL_REGEX.test(trimmed)) {
+      return {
+        valid: false,
+        value: null,
+        error: "Formato de imagem inválido. Use PNG, JPG, WEBP ou GIF.",
+      };
+    }
+    return { valid: true, value: trimmed };
+  }
+
+  if (trimmed.length > MAX_AVATAR_URL_LENGTH) {
+    return {
+      valid: false,
+      value: null,
+      error: "A URL do avatar deve ter no máximo 500 caracteres.",
+    };
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return {
+        valid: false,
+        value: null,
+        error:
+          "Informe uma URL de imagem válida iniciando com http:// ou https://.",
+      };
+    }
+    return { valid: true, value: trimmed };
+  } catch {
+    return {
+      valid: false,
+      value: null,
+      error:
+        "Informe uma URL de imagem válida iniciando com http:// ou https://.",
+    };
+  }
+}
+
+export async function updateProfileAction(
+  payload: UpdateProfilePayload
+): Promise<ActionResult<{ avatarUrl: string | null; bio: string | null }>> {
+  const user = await getCurrentUser();
+  if (!user) {
+    return {
+      ok: false,
+      error: "Você precisa estar autenticado para atualizar seu perfil.",
+    };
+  }
+
+  const avatarCheck = validateAvatarUrl(payload.avatarUrl ?? "");
+  if (!avatarCheck.valid) {
+    return { ok: false, error: avatarCheck.error };
+  }
+
+  const cleanBio = (payload.bio ?? "").trim();
+  if (cleanBio.length > MAX_BIO_LENGTH) {
+    return {
+      ok: false,
+      error: `A bio deve ter no máximo ${MAX_BIO_LENGTH} caracteres.`,
+    };
+  }
+
+  try {
+    const updated = await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        avatarUrl: avatarCheck.value,
+        bio: cleanBio.length > 0 ? cleanBio : null,
+      },
+      select: {
+        avatarUrl: true,
+        bio: true,
+      },
+    });
+
+    revalidatePath(`/perfil/${user.username}`);
+    revalidatePath("/", "layout");
+
+    return { ok: true, data: updated };
+  } catch (err) {
+    console.error("Erro ao atualizar perfil do usuário:", err);
+    return {
+      ok: false,
+      error: "Não foi possível salvar as alterações do perfil.",
     };
   }
 }

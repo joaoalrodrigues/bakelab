@@ -16,6 +16,8 @@ export interface DashboardRecipeItem {
   ingredientCount: number;
   versionsCount: number;
   bakeLogsCount: number;
+  likesCount: number;
+  likedByCurrentUser: boolean;
   lastOutcome: string | null;
 }
 
@@ -80,6 +82,10 @@ function classifyPrismaError(err: unknown): DatabaseStatus {
 
 export interface GetRecipesOptions {
   authorId?: string;
+  currentUserId?: string | null;
+  followedByUserId?: string | null;
+  onlyFollowed?: boolean;
+  sortBy?: "recent" | "trending30d";
   query?: string;
   category?: string;
   limit?: number;
@@ -97,10 +103,24 @@ export async function getDashboardRecipes(
       options.category && options.category !== "Todas"
         ? options.category.trim()
         : undefined;
+    const isTrending = options.sortBy === "trending30d";
 
     const rows = await prisma.recipe.findMany({
       where: {
         ...(options.authorId ? { authorId: options.authorId } : {}),
+        ...(options.onlyFollowed
+          ? {
+              author: {
+                is: {
+                  followers: {
+                    some: {
+                      followerId: options.followedByUserId ?? "__none__",
+                    },
+                  },
+                },
+              },
+            }
+          : {}),
         ...(cleanCategory ? { category: cleanCategory } : {}),
         ...(cleanQuery
           ? {
@@ -137,7 +157,7 @@ export async function getDashboardRecipes(
           : {}),
       },
       orderBy: { updatedAt: "desc" },
-      ...(options.limit ? { take: options.limit } : {}),
+      ...(options.limit && !isTrending ? { take: options.limit } : {}),
       include: {
         author: {
           select: {
@@ -164,12 +184,44 @@ export async function getDashboardRecipes(
           select: {
             versions: true,
             bakeLogs: true,
+            likes: true,
           },
         },
       },
     });
 
-    const recipes: DashboardRecipeItem[] = rows.map((recipe) => {
+    const recipeIds = rows.map((r) => r.id);
+
+    const [likedRows, recentLikesGrouped] = await Promise.all([
+      options.currentUserId && recipeIds.length > 0
+        ? prisma.recipeLike.findMany({
+            where: {
+              userId: options.currentUserId,
+              recipeId: { in: recipeIds },
+            },
+            select: { recipeId: true },
+          })
+        : Promise.resolve([]),
+      isTrending && recipeIds.length > 0
+        ? prisma.recipeLike.groupBy({
+            by: ["recipeId"],
+            where: {
+              recipeId: { in: recipeIds },
+              createdAt: {
+                gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000),
+              },
+            },
+            _count: { recipeId: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const likedRecipeIds = new Set(likedRows.map((row) => row.recipeId));
+    const recentLikesMap = new Map(
+      recentLikesGrouped.map((group) => [group.recipeId, group._count.recipeId])
+    );
+
+    const mapped: DashboardRecipeItem[] = rows.map((recipe) => {
       const latestVersion = recipe.versions[0];
       const summary = computeFormulaSummary(latestVersion?.ingredients ?? []);
 
@@ -188,9 +240,26 @@ export async function getDashboardRecipes(
         ingredientCount: latestVersion?.ingredients.length ?? 0,
         versionsCount: recipe._count.versions,
         bakeLogsCount: recipe._count.bakeLogs,
+        likesCount: recipe._count.likes,
+        likedByCurrentUser: likedRecipeIds.has(recipe.id),
         lastOutcome: recipe.bakeLogs[0]?.outcome ?? null,
       };
     });
+
+    let recipes = mapped;
+    if (isTrending) {
+      recipes = [...mapped].sort((a, b) => {
+        const recentDiff =
+          (recentLikesMap.get(b.id) ?? 0) - (recentLikesMap.get(a.id) ?? 0);
+        if (recentDiff !== 0) return recentDiff;
+        const totalDiff = b.likesCount - a.likesCount;
+        if (totalDiff !== 0) return totalDiff;
+        return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+      });
+      if (options.limit) {
+        recipes = recipes.slice(0, options.limit);
+      }
+    }
 
     return { status: { ready: true }, recipes };
   } catch (err) {

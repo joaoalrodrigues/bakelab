@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import {
   BookOpen,
@@ -18,6 +18,7 @@ import { RECIPE_CATEGORIES } from "@/lib/constants";
 import { formatGrams } from "@/lib/formula";
 import type { DashboardRecipeItem } from "@/lib/recipes-data";
 import { RecipeMetadataForm } from "@/components/RecipeMetadataForm";
+import { RecipeLikeButton } from "@/components/RecipeLikeButton";
 
 interface RecipeDashboardProps {
   recipes: DashboardRecipeItem[];
@@ -27,6 +28,7 @@ interface RecipeDashboardProps {
   showCreateCta?: boolean;
   emptyTitle?: string;
   emptyDescription?: string;
+  emptyAction?: ReactNode;
 }
 
 const OUTCOME_BADGE: Record<string, { label: string; className: string }> = {
@@ -64,6 +66,7 @@ export function RecipeDashboard({
   showCreateCta = true,
   emptyTitle,
   emptyDescription,
+  emptyAction,
 }: RecipeDashboardProps) {
   const [selectedCategory, setSelectedCategory] = useState<string>(
     initialCategory || "Todas"
@@ -177,7 +180,11 @@ export function RecipeDashboard({
               : "Tente limpar a busca ou selecionar outra categoria acima."}
           </p>
           {recipes.length === 0 ? (
-            showCreateCta ? (
+            emptyAction ? (
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                {emptyAction}
+              </div>
+            ) : showCreateCta ? (
               <Link
                 href="/recipes/new"
                 className="mt-5 inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800"
@@ -284,11 +291,11 @@ export function RecipeDashboard({
                   )}
                 </div>
 
-                <Link
-                  href={`/recipes/${recipe.id}`}
-                  className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-stone-100 pt-3 text-xs text-zinc-500"
-                >
-                  <div className="flex flex-wrap items-center gap-3 tabular-nums">
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-stone-100 pt-3 text-xs text-zinc-500">
+                  <Link
+                    href={`/recipes/${recipe.id}`}
+                    className="flex flex-wrap items-center gap-3 tabular-nums hover:text-zinc-700"
+                  >
                     <span className="inline-flex items-center gap-1 font-medium text-zinc-700">
                       <Scale className="h-3.5 w-3.5 text-zinc-400" />
                       {formatGrams(recipe.totalWeightGrams)}
@@ -302,12 +309,23 @@ export function RecipeDashboard({
                       {recipe.bakeLogsCount}{" "}
                       {recipe.bakeLogsCount === 1 ? "fornada" : "fornadas"}
                     </span>
+                  </Link>
+                  <div className="flex items-center gap-2.5">
+                    <RecipeLikeButton
+                      recipeId={recipe.id}
+                      initialLiked={recipe.likedByCurrentUser}
+                      initialCount={recipe.likesCount}
+                      isAuthenticated={Boolean(currentUserId)}
+                    />
+                    <Link
+                      href={`/recipes/${recipe.id}`}
+                      className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-zinc-600"
+                    >
+                      <Calendar className="h-3 w-3" />
+                      {formatDatePt(recipe.updatedAt)}
+                    </Link>
                   </div>
-                  <span className="inline-flex items-center gap-1 text-[11px] text-zinc-400">
-                    <Calendar className="h-3 w-3" />
-                    {formatDatePt(recipe.updatedAt)}
-                  </span>
-                </Link>
+                </div>
               </div>
             );
           })}

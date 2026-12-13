@@ -21,11 +21,15 @@ export function NavbarSearch() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = query.trim();
-    if (trimmed.length > 0) {
-      router.push(`/explorar?q=${encodeURIComponent(trimmed)}`);
-    } else {
-      router.push("/explorar");
+    const params = new URLSearchParams();
+    if (pathname === "/explorar" && searchParams.get("aba") === "em-alta") {
+      params.set("aba", "em-alta");
     }
+    if (trimmed.length > 0) {
+      params.set("q", trimmed);
+    }
+    const qs = params.toString();
+    router.push(qs ? `/explorar?${qs}` : "/explorar");
   };
 
   return (

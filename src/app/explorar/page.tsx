@@ -1,7 +1,17 @@
 import Link from "next/link";
-import { Compass, Database, Plus, TrendingUp, Users } from "lucide-react";
+import { redirect } from "next/navigation";
+import {
+  ArrowUpRight,
+  Compass,
+  Database,
+  Plus,
+  TrendingUp,
+  User,
+  Users,
+} from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { getDashboardRecipes } from "@/lib/recipes-data";
+import { searchUsersByHandle } from "@/lib/profile-data";
 import { RecipeDashboard } from "@/components/RecipeDashboard";
 
 export const dynamic = "force-dynamic";
@@ -42,15 +52,31 @@ export default async function ExplorarPage({
   const query = q?.trim() ?? "";
   const category = categoria?.trim() ?? "Todas";
   const activeTab: ExplorarTab = aba === "em-alta" ? "em-alta" : "seguindo";
+  const isHandleSearch = query.startsWith("@");
 
-  const { status, recipes } = await getDashboardRecipes({
-    query: query || undefined,
-    category: category !== "Todas" ? category : undefined,
-    currentUserId: user?.id ?? null,
-    onlyFollowed: activeTab === "seguindo",
-    followedByUserId: activeTab === "seguindo" ? (user?.id ?? null) : null,
-    sortBy: activeTab === "em-alta" ? "trending30d" : "recent",
-  });
+  const [{ status, recipes }, matchedUsers] = await Promise.all([
+    getDashboardRecipes({
+      query: query || undefined,
+      category: category !== "Todas" ? category : undefined,
+      currentUserId: user?.id ?? null,
+      onlyFollowed: activeTab === "seguindo",
+      followedByUserId: activeTab === "seguindo" ? (user?.id ?? null) : null,
+      sortBy: activeTab === "em-alta" ? "trending30d" : "recent",
+    }),
+    isHandleSearch ? searchUsersByHandle(query, 8) : Promise.resolve([]),
+  ]);
+
+  if (isHandleSearch) {
+    const cleanHandle = query.replace(/^@+/, "").trim().toLowerCase();
+    if (cleanHandle && !/\s/.test(cleanHandle)) {
+      const exactUser = matchedUsers.find(
+        (u) => u.username.toLowerCase() === cleanHandle
+      );
+      if (exactUser) {
+        redirect(`/perfil/${encodeURIComponent(exactUser.username)}`);
+      }
+    }
+  }
 
   const seguindoHref = buildTabHref("seguindo", query, category);
   const emAltaHref = buildTabHref("em-alta", query, category);
@@ -183,6 +209,51 @@ export default async function ExplorarPage({
             </div>
           </div>
         </div>
+      )}
+
+      {matchedUsers.length > 0 && (
+        <section
+          aria-label="Perfis encontrados"
+          className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm"
+        >
+          <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+            <Users className="h-3.5 w-3.5 text-amber-700" />
+            <span>Padeiros encontrados</span>
+          </div>
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {matchedUsers.map((profile) => (
+              <Link
+                key={profile.id}
+                href={`/perfil/${encodeURIComponent(profile.username)}`}
+                className="group flex items-center justify-between gap-3 rounded-lg border border-stone-200 bg-stone-50/60 px-3 py-2.5 transition-colors hover:border-amber-400 hover:bg-amber-50/40"
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  {profile.avatarUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={profile.avatarUrl}
+                      alt={profile.name}
+                      className="h-9 w-9 shrink-0 rounded-full border border-stone-200 object-cover"
+                    />
+                  ) : (
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-stone-200 bg-white text-amber-700">
+                      <User className="h-4 w-4" />
+                    </span>
+                  )}
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-zinc-900 group-hover:text-amber-800">
+                      {profile.name}
+                    </p>
+                    <p className="truncate font-mono text-xs text-zinc-500">
+                      @{profile.username}
+                    </p>
+                  </div>
+                </div>
+                <ArrowUpRight className="h-4 w-4 shrink-0 text-zinc-400 transition-colors group-hover:text-amber-700" />
+              </Link>
+            ))}
+          </div>
+        </section>
       )}
 
       <RecipeDashboard

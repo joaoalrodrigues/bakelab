@@ -76,6 +76,14 @@ export interface PublicProfileData {
   recentActivities: ProfileActivityItem[];
 }
 
+export interface UserSearchSummary {
+  id: string;
+  name: string;
+  username: string;
+  avatarUrl: string | null;
+  recipesCount: number;
+}
+
 export interface ContributionEventInput {
   type: ProfileActivityType;
   date: Date;
@@ -567,5 +575,63 @@ export async function getPublicProfileByUsername(
     };
   } catch (err) {
     return { status: classifyPrismaError(err), profile: null };
+  }
+}
+
+export async function searchUsersByHandle(
+  rawQuery: string,
+  limit = 6
+): Promise<UserSearchSummary[]> {
+  const cleanQuery = normalizeUsername(rawQuery);
+
+  try {
+    const rows = await prisma.user.findMany({
+      where: cleanQuery
+        ? {
+            OR: [
+              { username: { contains: cleanQuery, mode: "insensitive" } },
+              { name: { contains: cleanQuery, mode: "insensitive" } },
+            ],
+          }
+        : undefined,
+      take: Math.max(limit * 2, 12),
+      orderBy: [{ recipes: { _count: "desc" } }, { username: "asc" }],
+      select: {
+        id: true,
+        name: true,
+        username: true,
+        avatarUrl: true,
+        _count: {
+          select: {
+            recipes: true,
+          },
+        },
+      },
+    });
+
+    const mapped: UserSearchSummary[] = rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      username: row.username,
+      avatarUrl: row.avatarUrl,
+      recipesCount: row._count.recipes,
+    }));
+
+    if (!cleanQuery) {
+      return mapped.slice(0, limit);
+    }
+
+    return mapped
+      .sort((a, b) => {
+        const aUser = a.username.toLowerCase();
+        const bUser = b.username.toLowerCase();
+        const aExact = aUser === cleanQuery ? 0 : aUser.startsWith(cleanQuery) ? 1 : 2;
+        const bExact = bUser === cleanQuery ? 0 : bUser.startsWith(cleanQuery) ? 1 : 2;
+        if (aExact !== bExact) return aExact - bExact;
+        return b.recipesCount - a.recipesCount;
+      })
+      .slice(0, limit);
+  } catch {
+    return [];
   }
 }

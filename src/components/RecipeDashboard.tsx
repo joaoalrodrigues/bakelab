@@ -267,27 +267,37 @@ export function RecipeDashboard({
                       />
                     </div>
                   ) : (
-                    <Link href={`/recipes/${recipe.id}`} className="block">
-                      <h2 className="pt-2 text-lg font-semibold tracking-tight text-zinc-900 group-hover:text-amber-800">
-                        {recipe.title}
-                      </h2>
+                    <div>
+                      <Link href={`/recipes/${recipe.id}`} className="block">
+                        <h2 className="pt-2 text-lg font-semibold tracking-tight text-zinc-900 group-hover:text-amber-800">
+                          {recipe.title}
+                        </h2>
+                      </Link>
 
                       {(showAuthor || !isOwner) && recipe.authorUsername && (
                         <div className="mt-1 inline-flex items-center gap-1 text-xs text-zinc-500">
                           <User className="h-3 w-3 text-zinc-400" />
-                          <span>por @{recipe.authorUsername}</span>
+                          <span>por</span>
+                          <Link
+                            href={`/perfil/${encodeURIComponent(recipe.authorUsername)}`}
+                            className="font-mono font-medium text-zinc-600 transition-colors hover:text-amber-800 hover:underline"
+                          >
+                            @{recipe.authorUsername}
+                          </Link>
                         </div>
                       )}
 
                       {recipe.latestCommitMessage && (
-                        <p className="mt-2 line-clamp-2 rounded-lg border border-stone-100 bg-stone-50/80 px-3 py-2 text-xs text-zinc-600">
-                          <span className="font-mono font-semibold text-zinc-500">
-                            v{recipe.currentVersionNumber}:
-                          </span>{" "}
-                          {recipe.latestCommitMessage}
-                        </p>
+                        <Link href={`/recipes/${recipe.id}`} className="block">
+                          <p className="mt-2 line-clamp-2 rounded-lg border border-stone-100 bg-stone-50/80 px-3 py-2 text-xs text-zinc-600">
+                            <span className="font-mono font-semibold text-zinc-500">
+                              v{recipe.currentVersionNumber}:
+                            </span>{" "}
+                            {recipe.latestCommitMessage}
+                          </p>
+                        </Link>
                       )}
-                    </Link>
+                    </div>
                   )}
                 </div>
 

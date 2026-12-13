@@ -63,18 +63,23 @@ export function NavbarUserMenu({ user }: NavbarUserMenuProps) {
           aria-label="Menu do usuário"
           className="absolute right-0 z-40 mt-1.5 w-56 rounded-xl border border-stone-200 bg-white py-1.5 shadow-lg"
         >
-          <div className="border-b border-stone-100 px-3.5 py-2">
+          <Link
+            href={`/perfil/${encodeURIComponent(user.username)}`}
+            role="menuitem"
+            onClick={() => setOpen(false)}
+            className="block border-b border-stone-100 px-3.5 py-2 transition-colors hover:bg-stone-50"
+          >
             <p className="truncate text-xs font-semibold text-zinc-900">
               {user.name}
             </p>
-            <p className="truncate font-mono text-[11px] text-zinc-500">
+            <p className="truncate font-mono text-[11px] text-zinc-500 hover:text-amber-800">
               @{user.username}
             </p>
-          </div>
+          </Link>
 
           <div className="py-1">
             <Link
-              href={`/perfil/${user.username}`}
+              href={`/perfil/${encodeURIComponent(user.username)}`}
               role="menuitem"
               onClick={() => setOpen(false)}
               className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 hover:text-zinc-900 sm:text-sm"

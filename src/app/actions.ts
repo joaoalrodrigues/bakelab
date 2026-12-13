@@ -4,6 +4,10 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import type { FormulaIngredientInput } from "@/lib/formula";
+import {
+  searchUsersByHandle,
+  type UserSearchSummary,
+} from "@/lib/profile-data";
 
 export interface CommitRecipePayload {
   title: string;
@@ -743,5 +747,17 @@ export async function updateProfileAction(
       ok: false,
       error: "Não foi possível salvar as alterações do perfil.",
     };
+  }
+}
+
+export async function searchUsersByHandleAction(
+  rawQuery: string
+): Promise<ActionResult<UserSearchSummary[]>> {
+  try {
+    const users = await searchUsersByHandle(rawQuery, 6);
+    return { ok: true, data: users };
+  } catch (err) {
+    console.error("Erro ao buscar usuários por @handle:", err);
+    return { ok: false, error: "Não foi possível buscar padeiros agora." };
   }
 }

@@ -190,9 +190,12 @@ export function BakeLogSection({
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs text-zinc-500">
                 Publicando como{" "}
-                <strong className="font-mono text-zinc-700">
+                <Link
+                  href={`/perfil/${encodeURIComponent(currentUser.username)}`}
+                  className="font-mono font-semibold text-zinc-700 transition-colors hover:text-amber-800 hover:underline"
+                >
                   @{currentUser.username}
-                </strong>
+                </Link>
               </span>
               <button
                 type="submit"
@@ -270,10 +273,13 @@ export function BakeLogSection({
                         {style.label}
                       </span>
                       {log.authorUsername && (
-                        <span className="inline-flex items-center gap-1 font-mono text-xs text-zinc-600">
+                        <Link
+                          href={`/perfil/${encodeURIComponent(log.authorUsername)}`}
+                          className="inline-flex items-center gap-1 font-mono text-xs text-zinc-600 transition-colors hover:text-amber-800 hover:underline"
+                        >
                           <User className="h-3 w-3 text-zinc-400" />@
                           {log.authorUsername}
-                        </span>
+                        </Link>
                       )}
                       <span className="text-xs text-zinc-400">
                         {formatDateTimePt(log.bakedAt)}

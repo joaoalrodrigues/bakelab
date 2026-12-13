@@ -148,9 +148,18 @@ export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
               <User className="h-3.5 w-3.5 text-amber-700" />
               <span>
                 Fórmula de{" "}
-                <strong className="font-mono text-zinc-800">
-                  @{recipe.authorUsername ?? "comunidade"}
-                </strong>{" "}
+                {recipe.authorUsername ? (
+                  <Link
+                    href={`/perfil/${encodeURIComponent(recipe.authorUsername)}`}
+                    className="font-mono font-semibold text-zinc-800 transition-colors hover:text-amber-800 hover:underline"
+                  >
+                    @{recipe.authorUsername}
+                  </Link>
+                ) : (
+                  <strong className="font-mono text-zinc-800">
+                    @comunidade
+                  </strong>
+                )}{" "}
                 · somente leitura
               </span>
             </div>
@@ -174,9 +183,12 @@ export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
             {recipe.authorUsername && (
               <span className="inline-flex items-center gap-1 text-xs text-zinc-500">
                 por{" "}
-                <strong className="font-mono font-medium text-zinc-700">
+                <Link
+                  href={`/perfil/${encodeURIComponent(recipe.authorUsername)}`}
+                  className="font-mono font-medium text-zinc-700 transition-colors hover:text-amber-800 hover:underline"
+                >
                   @{recipe.authorUsername}
-                </strong>
+                </Link>
               </span>
             )}
           </div>

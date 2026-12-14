@@ -16,6 +16,7 @@ export interface CommitRecipePayload {
   instructions: string;
   ingredients: FormulaIngredientInput[];
   isPublic?: boolean;
+  forkedFromId?: string | null;
 }
 
 export interface ActionResult<T = undefined> {
@@ -89,9 +90,21 @@ export async function createRecipeAction(
   const cleanCommit = payload.commitMessage.trim();
   const cleanInstructions = payload.instructions.trim();
   const cleanIngredients = normalizeIngredients(payload.ingredients);
+  const cleanForkedFromId = payload.forkedFromId?.trim() || null;
 
   try {
     const created = await prisma.$transaction(async (tx) => {
+      if (cleanForkedFromId) {
+        const source = await tx.recipe.findUnique({
+          where: { id: cleanForkedFromId },
+          select: { id: true, isPublic: true, authorId: true },
+        });
+
+        if (!source || (!source.isPublic && source.authorId !== user.id)) {
+          throw new Error("FORK_SOURCE_INVALID");
+        }
+      }
+
       const recipe = await tx.recipe.create({
         data: {
           authorId: user.id,
@@ -99,6 +112,7 @@ export async function createRecipeAction(
           category: cleanCategory,
           isPublic: Boolean(payload.isPublic),
           currentVersionNumber: 1,
+          ...(cleanForkedFromId ? { forkedFromId: cleanForkedFromId } : {}),
         },
       });
 
@@ -122,11 +136,20 @@ export async function createRecipeAction(
     revalidatePath("/");
     revalidatePath("/explorar");
     revalidatePath(`/perfil/${user.username}`);
+    if (cleanForkedFromId) {
+      revalidatePath(`/recipes/${cleanForkedFromId}`);
+    }
     return {
       ok: true,
       data: { recipeId: created.id, versionNumber: 1 },
     };
   } catch (err) {
+    if (err instanceof Error && err.message === "FORK_SOURCE_INVALID") {
+      return {
+        ok: false,
+        error: "A fórmula original selecionada para fork não existe ou é privada.",
+      };
+    }
     console.error("Erro ao criar receita:", err);
     return {
       ok: false,

@@ -19,8 +19,16 @@ export interface DashboardRecipeItem {
   versionsCount: number;
   bakeLogsCount: number;
   likesCount: number;
+  forksCount: number;
   likedByCurrentUser: boolean;
   lastOutcome: string | null;
+}
+
+export interface RecipeForkOrigin {
+  id: string;
+  title: string;
+  authorUsername: string | null;
+  isAccessible: boolean;
 }
 
 export interface RecipeDetailData {
@@ -32,6 +40,8 @@ export interface RecipeDetailData {
   category: string;
   isPublic: boolean;
   currentVersionNumber: number;
+  forksCount: number;
+  forkedFrom: RecipeForkOrigin | null;
   createdAt: string;
   updatedAt: string;
   versions: Array<{
@@ -220,6 +230,7 @@ export async function getDashboardRecipes(
             versions: true,
             bakeLogs: true,
             likes: true,
+            forks: true,
           },
         },
       },
@@ -280,6 +291,7 @@ export async function getDashboardRecipes(
         versionsCount: recipe._count.versions,
         bakeLogsCount: recipe._count.bakeLogs,
         likesCount: recipe._count.likes,
+        forksCount: recipe._count.forks,
         likedByCurrentUser: likedRecipeIds.has(recipe.id),
         lastOutcome: recipe.bakeLogs[0]?.outcome ?? null,
       };
@@ -336,6 +348,24 @@ export async function getRecipeById(
             username: true,
           },
         },
+        forkedFrom: {
+          select: {
+            id: true,
+            title: true,
+            isPublic: true,
+            authorId: true,
+            author: {
+              select: {
+                username: true,
+              },
+            },
+          },
+        },
+        _count: {
+          select: {
+            forks: true,
+          },
+        },
         versions: {
           orderBy: { versionNumber: "desc" },
           include: {
@@ -363,6 +393,10 @@ export async function getRecipeById(
       return { status: { ready: true }, recipe: null };
     }
 
+    const forkOriginAccessible = row.forkedFrom
+      ? canViewRecipe(row.forkedFrom, viewerUserId)
+      : false;
+
     const recipe: RecipeDetailData = {
       id: row.id,
       authorId: row.authorId ?? null,
@@ -372,6 +406,17 @@ export async function getRecipeById(
       category: row.category,
       isPublic: row.isPublic,
       currentVersionNumber: row.currentVersionNumber,
+      forksCount: row._count.forks,
+      forkedFrom: row.forkedFrom
+        ? {
+            id: row.forkedFrom.id,
+            title: forkOriginAccessible
+              ? row.forkedFrom.title
+              : "Fórmula privada",
+            authorUsername: row.forkedFrom.author?.username ?? null,
+            isAccessible: forkOriginAccessible,
+          }
+        : null,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
       versions: row.versions.map((v) => ({

@@ -12,7 +12,7 @@
     "db:migrate": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
-    "test:core": "tsx src/lib/__tests__/formula.test.ts && tsx src/lib/__tests__/auth.test.ts"
+    "test:core": "tsx src/lib/__tests__/formula.test.ts && tsx src/lib/__tests__/auth.test.ts && tsx src/lib/__tests__/recipe-draft.test.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.5.0",

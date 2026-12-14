@@ -88,6 +88,7 @@ export default async function EditRecipePage({
   return (
     <FormulaEditor
       mode="edit"
+      userId={user.id}
       recipeId={recipe.id}
       currentVersionNumber={recipe.currentVersionNumber}
       initialTitle={recipe.title}

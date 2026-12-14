@@ -10,5 +10,5 @@ export default async function NewRecipePage() {
     redirect("/login?next=/recipes/new");
   }
 
-  return <FormulaEditor mode="create" />;
+  return <FormulaEditor mode="create" userId={user.id} />;
 }

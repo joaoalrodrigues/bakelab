@@ -43,6 +43,7 @@ model Recipe {
   author               User?           @relation(fields: [authorId], references: [id], onDelete: Cascade)
   title                String
   category             String
+  isPublic             Boolean         @default(false)
   currentVersionNumber Int             @default(1)
   versions             RecipeVersion[]
   bakeLogs             BakeLog[]
@@ -51,6 +52,8 @@ model Recipe {
   updatedAt            DateTime        @updatedAt
 
   @@index([authorId])
+  @@index([authorId, isPublic])
+  @@index([isPublic, updatedAt])
   @@index([category])
   @@index([updatedAt])
 }

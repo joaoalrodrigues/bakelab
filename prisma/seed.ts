@@ -46,6 +46,7 @@ async function main() {
       authorId: clara.id,
       title: "Pão Campagne Rústico (Levain)",
       category: "Fermentação Natural",
+      isPublic: true,
       currentVersionNumber: 3,
     },
   });
@@ -189,6 +190,7 @@ async function main() {
       authorId: clara.id,
       title: "Brioche Nanterre de Manteiga",
       category: "Viennoiserie",
+      isPublic: true,
       currentVersionNumber: 2,
     },
   });
@@ -291,6 +293,7 @@ async function main() {
       authorId: lucas.id,
       title: "Financier de Amêndoas e Beurre Noisette",
       category: "Confeitaria",
+      isPublic: true,
       currentVersionNumber: 1,
     },
   });

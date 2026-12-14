@@ -11,7 +11,11 @@ export default async function HomePage() {
   const user = await getCurrentUser();
 
   const { status, recipes } = user
-    ? await getDashboardRecipes({ authorId: user.id, currentUserId: user.id })
+    ? await getDashboardRecipes({
+        authorId: user.id,
+        currentUserId: user.id,
+        includePrivate: true,
+      })
     : await getDashboardRecipes({ limit: 6 });
 
   const dbBanner = !status.ready ? (

@@ -8,6 +8,7 @@ export interface DashboardRecipeItem {
   authorUsername: string | null;
   title: string;
   category: string;
+  isPublic: boolean;
   currentVersionNumber: number;
   updatedAt: string;
   latestCommitMessage: string | null;
@@ -28,6 +29,7 @@ export interface RecipeDetailData {
   authorUsername: string | null;
   title: string;
   category: string;
+  isPublic: boolean;
   currentVersionNumber: number;
   createdAt: string;
   updatedAt: string;
@@ -80,9 +82,20 @@ function classifyPrismaError(err: unknown): DatabaseStatus {
   };
 }
 
+export function canViewRecipe(
+  recipe: { isPublic: boolean; authorId: string | null },
+  viewerUserId?: string | null
+): boolean {
+  if (recipe.isPublic) return true;
+  return Boolean(
+    viewerUserId && recipe.authorId && recipe.authorId === viewerUserId
+  );
+}
+
 export interface GetRecipesOptions {
   authorId?: string;
   currentUserId?: string | null;
+  includePrivate?: boolean;
   followedByUserId?: string | null;
   onlyFollowed?: boolean;
   sortBy?: "recent" | "trending30d";
@@ -104,9 +117,16 @@ export async function getDashboardRecipes(
         ? options.category.trim()
         : undefined;
     const isTrending = options.sortBy === "trending30d";
+    const allowPrivateForOwner = Boolean(
+      options.includePrivate &&
+        options.authorId &&
+        options.currentUserId &&
+        options.authorId === options.currentUserId
+    );
 
     const rows = await prisma.recipe.findMany({
       where: {
+        ...(!allowPrivateForOwner ? { isPublic: true } : {}),
         ...(options.authorId ? { authorId: options.authorId } : {}),
         ...(options.onlyFollowed
           ? {
@@ -232,6 +252,7 @@ export async function getDashboardRecipes(
         authorUsername: recipe.author?.username ?? null,
         title: recipe.title,
         category: recipe.category,
+        isPublic: recipe.isPublic,
         currentVersionNumber: recipe.currentVersionNumber,
         updatedAt: recipe.updatedAt.toISOString(),
         latestCommitMessage: latestVersion?.commitMessage ?? null,
@@ -267,7 +288,10 @@ export async function getDashboardRecipes(
   }
 }
 
-export async function getRecipeById(id: string): Promise<{
+export async function getRecipeById(
+  id: string,
+  viewerUserId?: string | null
+): Promise<{
   status: DatabaseStatus;
   recipe: RecipeDetailData | null;
 }> {
@@ -305,7 +329,7 @@ export async function getRecipeById(id: string): Promise<{
       },
     });
 
-    if (!row) {
+    if (!row || !canViewRecipe(row, viewerUserId)) {
       return { status: { ready: true }, recipe: null };
     }
 
@@ -316,6 +340,7 @@ export async function getRecipeById(id: string): Promise<{
       authorUsername: row.author?.username ?? null,
       title: row.title,
       category: row.category,
+      isPublic: row.isPublic,
       currentVersionNumber: row.currentVersionNumber,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),

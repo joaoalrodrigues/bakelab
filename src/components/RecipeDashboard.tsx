@@ -7,6 +7,8 @@ import {
   Calendar,
   Flame,
   GitCommitHorizontal,
+  Globe,
+  Lock,
   Plus,
   Scale,
   Search,
@@ -228,6 +230,27 @@ export function RecipeDashboard({
                       <span className="rounded-md border border-stone-200 bg-stone-50 px-2 py-0.5 text-xs font-medium text-zinc-700">
                         {recipe.category}
                       </span>
+                      {isOwner && (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+                            recipe.isPublic
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                              : "border-stone-300 bg-stone-100 text-zinc-700"
+                          }`}
+                        >
+                          {recipe.isPublic ? (
+                            <>
+                              <Globe className="h-3 w-3 text-emerald-700" />
+                              Pública
+                            </>
+                          ) : (
+                            <>
+                              <Lock className="h-3 w-3 text-zinc-600" />
+                              Privada
+                            </>
+                          )}
+                        </span>
+                      )}
                       <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 font-mono text-xs font-semibold text-amber-900">
                         <GitCommitHorizontal className="h-3.5 w-3.5 text-amber-700" />
                         v{recipe.currentVersionNumber}

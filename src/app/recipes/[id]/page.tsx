@@ -13,11 +13,8 @@ interface RecipeDetailPageProps {
 export default async function RecipeDetailPage({
   params,
 }: RecipeDetailPageProps) {
-  const { id } = await params;
-  const [{ status, recipe }, user] = await Promise.all([
-    getRecipeById(id),
-    getCurrentUser(),
-  ]);
+  const [{ id }, user] = await Promise.all([params, getCurrentUser()]);
+  const { status, recipe } = await getRecipeById(id, user?.id ?? null);
 
   if (!status.ready) {
     return (

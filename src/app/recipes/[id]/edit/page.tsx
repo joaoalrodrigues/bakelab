@@ -24,7 +24,7 @@ export default async function EditRecipePage({
     redirect(`/login?next=/recipes/${id}/edit`);
   }
 
-  const { status, recipe } = await getRecipeById(id);
+  const { status, recipe } = await getRecipeById(id, user.id);
 
   if (!status.ready) {
     return (
@@ -92,6 +92,7 @@ export default async function EditRecipePage({
       currentVersionNumber={recipe.currentVersionNumber}
       initialTitle={recipe.title}
       initialCategory={recipe.category}
+      initialIsPublic={recipe.isPublic}
       initialInstructions={sourceVersion.instructions}
       initialIngredients={sourceVersion.ingredients.map((ing) => ({
         name: ing.name,

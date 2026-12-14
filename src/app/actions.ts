@@ -15,6 +15,7 @@ export interface CommitRecipePayload {
   commitMessage: string;
   instructions: string;
   ingredients: FormulaIngredientInput[];
+  isPublic?: boolean;
 }
 
 export interface ActionResult<T = undefined> {
@@ -96,6 +97,7 @@ export async function createRecipeAction(
           authorId: user.id,
           title: cleanTitle,
           category: cleanCategory,
+          isPublic: Boolean(payload.isPublic),
           currentVersionNumber: 1,
         },
       });
@@ -201,6 +203,9 @@ export async function commitNewVersionAction(
         data: {
           title: cleanTitle,
           category: cleanCategory,
+          ...(typeof payload.isPublic === "boolean"
+            ? { isPublic: payload.isPublic }
+            : {}),
           currentVersionNumber: nextVersionNumber,
         },
       });
@@ -261,10 +266,10 @@ export async function addBakeLogAction(
   try {
     const recipe = await prisma.recipe.findUnique({
       where: { id: recipeId },
-      select: { id: true },
+      select: { id: true, isPublic: true, authorId: true },
     });
 
-    if (!recipe) {
+    if (!recipe || (!recipe.isPublic && recipe.authorId !== user.id)) {
       return { ok: false, error: "Receita não encontrada." };
     }
 
@@ -571,10 +576,10 @@ export async function toggleRecipeLikeAction(
   try {
     const recipe = await prisma.recipe.findUnique({
       where: { id: cleanRecipeId },
-      select: { id: true },
+      select: { id: true, isPublic: true, authorId: true },
     });
 
-    if (!recipe) {
+    if (!recipe || (!recipe.isPublic && recipe.authorId !== user.id)) {
       return { ok: false, error: "Receita não encontrada." };
     }
 
@@ -746,6 +751,57 @@ export async function updateProfileAction(
     return {
       ok: false,
       error: "Não foi possível salvar as alterações do perfil.",
+    };
+  }
+}
+
+export async function updateRecipeVisibilityAction(
+  recipeId: string,
+  isPublic: boolean
+): Promise<ActionResult<{ isPublic: boolean }>> {
+  const user = await getCurrentUser();
+  if (!user) {
+    return {
+      ok: false,
+      error: "Você precisa estar autenticado para alterar a visibilidade.",
+    };
+  }
+
+  try {
+    const existing = await prisma.recipe.findUnique({
+      where: { id: recipeId },
+      select: { authorId: true },
+    });
+
+    if (!existing) {
+      return { ok: false, error: "Receita não encontrada." };
+    }
+
+    if (existing.authorId !== user.id) {
+      return {
+        ok: false,
+        error: "Apenas o autor da fórmula pode alterar a visibilidade.",
+      };
+    }
+
+    const updated = await prisma.recipe.update({
+      where: { id: recipeId },
+      data: { isPublic: Boolean(isPublic) },
+      select: { isPublic: true },
+    });
+
+    revalidatePath("/");
+    revalidatePath("/explorar");
+    revalidatePath(`/recipes/${recipeId}`);
+    revalidatePath(`/recipes/${recipeId}/edit`);
+    revalidatePath(`/perfil/${user.username}`);
+
+    return { ok: true, data: updated };
+  } catch (err) {
+    console.error("Erro ao alterar visibilidade da receita:", err);
+    return {
+      ok: false,
+      error: "Não foi possível alterar a visibilidade da receita.",
     };
   }
 }

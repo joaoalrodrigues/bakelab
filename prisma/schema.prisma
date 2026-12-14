@@ -45,6 +45,9 @@ model Recipe {
   category             String
   isPublic             Boolean         @default(false)
   currentVersionNumber Int             @default(1)
+  forkedFromId         String?
+  forkedFrom           Recipe?         @relation("RecipeForks", fields: [forkedFromId], references: [id], onDelete: SetNull)
+  forks                Recipe[]        @relation("RecipeForks")
   versions             RecipeVersion[]
   bakeLogs             BakeLog[]
   likes                RecipeLike[]
@@ -54,6 +57,7 @@ model Recipe {
   @@index([authorId])
   @@index([authorId, isPublic])
   @@index([isPublic, updatedAt])
+  @@index([forkedFromId])
   @@index([category])
   @@index([updatedAt])
 }

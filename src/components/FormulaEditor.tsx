@@ -439,9 +439,9 @@ export function FormulaEditor({
 
       {/* Dynamic Ingredients Table + Live Baker's Percentage & Scaler */}
       <section className="overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm">
-        <div className="flex flex-col gap-3 border-b border-stone-200 bg-stone-50/80 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-col gap-3 border-b border-stone-200 bg-stone-50/80 px-4 py-3 sm:px-5 sm:py-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-center gap-2">
-            <Wheat className="h-4 w-4 text-amber-700" />
+            <Wheat className="h-4 w-4 shrink-0 text-amber-700" />
             <div>
               <h2 className="text-sm font-semibold text-zinc-900">
                 Ingredientes &amp; Porcentagem do Padeiro
@@ -456,7 +456,7 @@ export function FormulaEditor({
 
           {/* Non-destructive Scaler */}
           <div className="flex flex-wrap items-center gap-2.5 rounded-lg border border-stone-200 bg-white px-3 py-2">
-            <Scale className="h-4 w-4 text-amber-700" />
+            <Scale className="h-4 w-4 shrink-0 text-amber-700" />
             <label className="flex items-center gap-1.5 text-xs text-zinc-600">
               <span>Multiplicador:</span>
               <input
@@ -473,7 +473,7 @@ export function FormulaEditor({
                 className="w-16 rounded border border-stone-200 px-2 py-1 font-mono text-xs font-semibold text-zinc-900 tabular-nums focus:border-amber-600 focus:outline-none"
               />
             </label>
-            <span className="text-stone-300">|</span>
+            <span className="hidden text-stone-300 sm:inline">|</span>
             <label className="flex items-center gap-1.5 text-xs text-zinc-600">
               <span>Peso Total Desejado (g):</span>
               <input
@@ -490,7 +490,7 @@ export function FormulaEditor({
               <button
                 type="button"
                 onClick={resetPreviewScale}
-                className="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-900 hover:bg-amber-100"
+                className="inline-flex min-h-[36px] items-center gap-1 rounded border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-900 hover:bg-amber-100"
               >
                 <RotateCcw className="h-3 w-3" />
                 1x
@@ -500,7 +500,7 @@ export function FormulaEditor({
         </div>
 
         {isPreviewScaled && (
-          <div className="border-b border-amber-200 bg-amber-50/75 px-5 py-2 text-xs text-amber-900">
+          <div className="border-b border-amber-200 bg-amber-50/75 px-4 py-2 text-xs text-amber-900 sm:px-5">
             Visualizando escala proporcional temporária de{" "}
             <strong className="font-mono">{previewScaleFactor.toFixed(2)}x</strong>{" "}
             ({formatGrams(scaledSummary.scaledTotalWeightGrams)}).{" "}
@@ -509,13 +509,197 @@ export function FormulaEditor({
         )}
 
         {!baseSummary.hasBaseFlour && (
-          <div className="border-b border-rose-200 bg-rose-50/80 px-5 py-2.5 text-xs font-medium text-rose-800">
+          <div className="border-b border-rose-200 bg-rose-50/80 px-4 py-2.5 text-xs font-medium text-rose-800 sm:px-5">
             Marque pelo menos um ingrediente com peso &gt; 0 g como{" "}
             <strong>Farinha Base (100%)</strong> para calcular a Porcentagem do Padeiro.
           </div>
         )}
 
-        <div className="overflow-x-auto">
+        {/* Mobile Stacked Ingredient List (< md) */}
+        <div className="md:hidden">
+          <div className="divide-y divide-stone-200">
+            {rows.map((row, index) => {
+              const computed = scaledSummary.ingredients[index];
+              return (
+                <div
+                  key={row.localId}
+                  className={`space-y-2.5 p-3.5 ${
+                    row.isBaseFlour ? "bg-amber-50/35" : "bg-white"
+                  }`}
+                >
+                  {/* Line 1: Ingredient Name */}
+                  <div>
+                    <input
+                      type="text"
+                      aria-label={`Nome do ingrediente ${index + 1}`}
+                      value={row.name}
+                      onChange={(e) =>
+                        updateRow(row.localId, { name: e.target.value })
+                      }
+                      placeholder="Ex: Farinha T65, Água, Levain..."
+                      className="w-full min-w-0 rounded-lg border border-stone-200 bg-white px-3 py-2 text-base text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none"
+                    />
+                  </div>
+
+                  {/* Line 2: Weight + % Padeiro + Base */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex min-w-[120px] flex-1 items-center rounded-lg border border-stone-200 bg-white focus-within:border-amber-600">
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        step="any"
+                        min="0"
+                        aria-label={`Peso em gramas do ingrediente ${index + 1}`}
+                        value={row.weightGrams}
+                        onChange={(e) =>
+                          updateRow(row.localId, {
+                            weightGrams: e.target.value,
+                          })
+                        }
+                        placeholder="0"
+                        className="min-w-0 flex-1 bg-transparent py-2 pr-1 pl-2.5 text-right font-mono text-base font-semibold text-zinc-900 tabular-nums focus:outline-none"
+                      />
+                      <span className="shrink-0 pr-2.5 font-mono text-xs text-zinc-400 select-none">
+                        g
+                      </span>
+                    </div>
+
+                    <div
+                      className="min-w-[54px] shrink-0 text-right font-mono text-sm font-semibold text-zinc-800 tabular-nums"
+                      aria-label="Porcentagem do padeiro"
+                    >
+                      {formatPct(computed?.bakersPct ?? null)}
+                    </div>
+
+                    <label
+                      className={`inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+                        row.isBaseFlour
+                          ? "border-amber-300 bg-amber-50 text-amber-900"
+                          : "border-stone-200 bg-white text-zinc-700 hover:bg-stone-50"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={row.isBaseFlour}
+                        onChange={(e) =>
+                          updateRow(row.localId, {
+                            isBaseFlour: e.target.checked,
+                          })
+                        }
+                        className="h-4 w-4 rounded border-stone-300 text-amber-700 focus:ring-amber-600"
+                      />
+                      <span className="font-mono text-xs">
+                        {row.isBaseFlour ? "100% Base" : "Base"}
+                      </span>
+                    </label>
+                  </div>
+
+                  {isPreviewScaled && (
+                    <div className="flex items-center justify-between rounded-md bg-amber-50/80 px-2.5 py-1 text-xs text-amber-900">
+                      <span>Na escala ({previewScaleFactor.toFixed(2)}x):</span>
+                      <span className="font-mono font-semibold tabular-nums">
+                        {formatGrams(computed?.scaledWeightGrams ?? 0)}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Line 3: Reorder & Remove Actions (>= 44px touch targets) */}
+                  <div className="flex items-center justify-between pt-0.5">
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => moveRow(index, -1)}
+                        disabled={index === 0}
+                        aria-label={`Mover ingrediente ${index + 1} para cima`}
+                        title="Mover para cima"
+                        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-stone-200 bg-white text-zinc-600 hover:bg-stone-100 hover:text-zinc-900 disabled:opacity-30"
+                      >
+                        <ArrowUp className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moveRow(index, 1)}
+                        disabled={index === rows.length - 1}
+                        aria-label={`Mover ingrediente ${index + 1} para baixo`}
+                        title="Mover para baixo"
+                        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-stone-200 bg-white text-zinc-600 hover:bg-stone-100 hover:text-zinc-900 disabled:opacity-30"
+                      >
+                        <ArrowDown className="h-4 w-4" />
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => removeRow(row.localId)}
+                      disabled={rows.length <= 1}
+                      aria-label={`Remover ingrediente ${index + 1}`}
+                      title="Remover ingrediente"
+                      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-stone-200 bg-white text-zinc-500 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-30"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Mobile Footer: Add Button + Summary */}
+          <div className="space-y-3 border-t border-stone-200 bg-stone-50/90 p-3.5 text-xs">
+            <button
+              type="button"
+              onClick={addRow}
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-zinc-800 shadow-sm hover:bg-stone-50"
+            >
+              <Plus className="h-4 w-4" />
+              Adicionar ingrediente
+            </button>
+
+            <div className="grid grid-cols-2 gap-2 rounded-lg border border-stone-200 bg-white p-3">
+              <div>
+                <div className="text-[11px] text-zinc-500">Peso Total</div>
+                <div className="font-mono text-sm font-bold text-zinc-900 tabular-nums">
+                  {formatGrams(baseSummary.totalWeightGrams)}
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="text-[11px] text-zinc-500">Farinha Base</div>
+                <div className="font-mono text-sm font-semibold text-zinc-800 tabular-nums">
+                  {formatGrams(baseSummary.totalBaseFlourGrams)}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-zinc-500">Status da Base</div>
+                <div className="font-mono font-semibold text-amber-800">
+                  {baseSummary.hasBaseFlour ? "Base = 100%" : "Sem base"}
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="text-[11px] text-zinc-500">% Total</div>
+                <div className="font-mono font-semibold text-zinc-700 tabular-nums">
+                  {baseSummary.hasBaseFlour && baseSummary.totalBaseFlourGrams > 0
+                    ? formatPct(
+                        (baseSummary.totalWeightGrams /
+                          baseSummary.totalBaseFlourGrams) *
+                          100
+                      )
+                    : "—"}
+                </div>
+              </div>
+              {isPreviewScaled && (
+                <div className="col-span-2 flex items-center justify-between border-t border-stone-100 pt-2 text-amber-900">
+                  <span>Total na escala ({previewScaleFactor.toFixed(2)}x)</span>
+                  <span className="font-mono font-bold tabular-nums">
+                    {formatGrams(scaledSummary.scaledTotalWeightGrams)}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Desktop Table (>= md) */}
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="border-b border-stone-200 bg-stone-50/50 text-[11px] font-semibold tracking-wider text-zinc-500 uppercase">
@@ -578,7 +762,7 @@ export function FormulaEditor({
                     </td>
 
                     <td className="px-3 py-2">
-                      <div className="relative">
+                      <div className="flex items-center rounded-lg border border-stone-200 bg-white focus-within:border-amber-600">
                         <input
                           type="number"
                           step="any"
@@ -590,9 +774,9 @@ export function FormulaEditor({
                             })
                           }
                           placeholder="0"
-                          className="w-full rounded-lg border border-stone-200 bg-white py-1.5 pr-7 pl-2.5 text-right font-mono text-sm font-medium text-zinc-900 tabular-nums focus:border-amber-600 focus:outline-none"
+                          className="min-w-0 flex-1 bg-transparent py-1.5 pr-1 pl-2.5 text-right font-mono text-sm font-medium text-zinc-900 tabular-nums focus:outline-none"
                         />
-                        <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 font-mono text-xs text-zinc-400">
+                        <span className="shrink-0 pr-2.5 font-mono text-xs text-zinc-400 select-none">
                           g
                         </span>
                       </div>

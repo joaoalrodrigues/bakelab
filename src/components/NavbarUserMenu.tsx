@@ -44,10 +44,10 @@ export function NavbarUserMenu({ user }: NavbarUserMenuProps) {
         onClick={() => setOpen((prev) => !prev)}
         aria-expanded={open}
         aria-haspopup="menu"
-        className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:border-stone-300 hover:bg-stone-100 hover:text-zinc-900 sm:text-sm"
+        className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-stone-50 px-2 py-1 text-xs font-medium text-zinc-700 transition-colors hover:border-stone-300 hover:bg-stone-100 hover:text-zinc-900 sm:gap-1.5 sm:px-2.5 sm:py-1.5 sm:text-sm"
       >
-        <User className="h-3.5 w-3.5 text-amber-700" />
-        <span className="max-w-[120px] truncate font-mono text-xs">
+        <User className="h-3.5 w-3.5 shrink-0 text-amber-700" />
+        <span className="max-w-[76px] truncate font-mono text-xs sm:max-w-[120px]">
           @{user.username}
         </span>
         <ChevronDown

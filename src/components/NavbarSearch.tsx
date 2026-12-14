@@ -160,7 +160,7 @@ export function NavbarSearch() {
   const handleOnly = trimmedQuery.replace(/^@+/, "").trim();
 
   return (
-    <div ref={containerRef} className="relative w-full max-w-xs sm:max-w-sm">
+    <div ref={containerRef} className="relative w-full sm:max-w-sm">
       <form onSubmit={handleSubmit} className="relative">
         <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
         <input

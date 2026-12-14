@@ -8,6 +8,7 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from "react";
+import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   BookOpen,
@@ -16,8 +17,8 @@ import {
   Check,
   Heart,
   Image as ImageIcon,
-  Mail,
   Pencil,
+  Settings,
   Trash2,
   UserCheck,
   UserPlus,
@@ -511,19 +512,8 @@ export function ProfileSidebar({
         </span>
       </div>
 
-      {/* Contact & Account Details */}
+      {/* Account Details (public only — email is strictly private in /conta) */}
       <div className="space-y-2.5 border-t border-stone-200 pt-4 text-sm text-zinc-600">
-        <div className="flex items-center gap-2.5">
-          <Mail className="h-4 w-4 shrink-0 text-zinc-400" />
-          <a
-            href={`mailto:${profile.email}`}
-            title={profile.email}
-            className="truncate text-zinc-700 hover:text-amber-800 hover:underline"
-          >
-            {profile.email}
-          </a>
-        </div>
-
         <div className="flex items-center gap-2.5">
           <BookOpen className="h-4 w-4 shrink-0 text-zinc-400" />
           <span className="tabular-nums">
@@ -552,6 +542,18 @@ export function ProfileSidebar({
           <Calendar className="h-4 w-4 shrink-0 text-zinc-400" />
           <span>No FornoLab desde {formatMemberSincePt(profile.createdAt)}</span>
         </div>
+
+        {isOwner && (
+          <div className="pt-1">
+            <Link
+              href="/conta"
+              className="inline-flex items-center gap-2 text-xs font-medium text-zinc-600 transition-colors hover:text-amber-800 hover:underline"
+            >
+              <Settings className="h-3.5 w-3.5 text-amber-700" />
+              Configurações da conta e privacidade
+            </Link>
+          </div>
+        )}
       </div>
     </aside>
   );

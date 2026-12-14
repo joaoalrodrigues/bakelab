@@ -10,7 +10,6 @@ export interface ProfileUserData {
   id: string;
   name: string;
   username: string;
-  email: string;
   avatarUrl: string | null;
   bio: string | null;
   createdAt: string;
@@ -19,6 +18,18 @@ export interface ProfileUserData {
   recipesCount: number;
   totalLikesReceived: number;
   isFollowing: boolean;
+}
+
+export interface UserAccountDetails {
+  id: string;
+  name: string;
+  username: string;
+  email: string;
+  avatarUrl: string | null;
+  bio: string | null;
+  createdAt: string;
+  publicRecipesCount: number;
+  privateRecipesCount: number;
 }
 
 export interface ContributionDay {
@@ -357,7 +368,6 @@ export async function getPublicProfileByUsername(
         id: true,
         name: true,
         username: true,
-        email: true,
         avatarUrl: true,
         bio: true,
         createdAt: true,
@@ -365,7 +375,9 @@ export async function getPublicProfileByUsername(
           select: {
             followers: true,
             following: true,
-            recipes: true,
+            recipes: {
+              where: { isPublic: true },
+            },
           },
         },
       },
@@ -404,7 +416,7 @@ export async function getPublicProfileByUsername(
           })
         : Promise.resolve(null),
       prisma.recipe.findMany({
-        where: { authorId: userRow.id },
+        where: { authorId: userRow.id, isPublic: true },
         orderBy: { createdAt: "desc" },
         take: 15,
         select: {
@@ -415,7 +427,7 @@ export async function getPublicProfileByUsername(
         },
       }),
       prisma.recipeVersion.findMany({
-        where: { recipe: { authorId: userRow.id } },
+        where: { recipe: { authorId: userRow.id, isPublic: true } },
         orderBy: { createdAt: "desc" },
         take: 20,
         select: {
@@ -434,6 +446,7 @@ export async function getPublicProfileByUsername(
       }),
       prisma.bakeLog.findMany({
         where: {
+          recipe: { isPublic: true },
           OR: [
             { authorId: userRow.id },
             { authorId: null, recipe: { authorId: userRow.id } },
@@ -459,19 +472,21 @@ export async function getPublicProfileByUsername(
       prisma.recipe.findMany({
         where: {
           authorId: userRow.id,
+          isPublic: true,
           createdAt: { gte: sixMonthsAgo },
         },
         select: { createdAt: true },
       }),
       prisma.recipeVersion.findMany({
         where: {
-          recipe: { authorId: userRow.id },
+          recipe: { authorId: userRow.id, isPublic: true },
           createdAt: { gte: sixMonthsAgo },
         },
         select: { createdAt: true },
       }),
       prisma.bakeLog.findMany({
         where: {
+          recipe: { isPublic: true },
           OR: [
             { authorId: userRow.id },
             { authorId: null, recipe: { authorId: userRow.id } },
@@ -558,7 +573,6 @@ export async function getPublicProfileByUsername(
           id: userRow.id,
           name: userRow.name,
           username: userRow.username,
-          email: userRow.email,
           avatarUrl: userRow.avatarUrl,
           bio: userRow.bio,
           createdAt: userRow.createdAt.toISOString(),
@@ -595,7 +609,7 @@ export async function searchUsersByHandle(
           }
         : undefined,
       take: Math.max(limit * 2, 12),
-      orderBy: [{ recipes: { _count: "desc" } }, { username: "asc" }],
+      orderBy: [{ username: "asc" }],
       select: {
         id: true,
         name: true,
@@ -603,7 +617,9 @@ export async function searchUsersByHandle(
         avatarUrl: true,
         _count: {
           select: {
-            recipes: true,
+            recipes: {
+              where: { isPublic: true },
+            },
           },
         },
       },
@@ -618,7 +634,9 @@ export async function searchUsersByHandle(
     }));
 
     if (!cleanQuery) {
-      return mapped.slice(0, limit);
+      return mapped
+        .sort((a, b) => b.recipesCount - a.recipesCount)
+        .slice(0, limit);
     }
 
     return mapped
@@ -633,5 +651,53 @@ export async function searchUsersByHandle(
       .slice(0, limit);
   } catch {
     return [];
+  }
+}
+
+export async function getPrivateAccountDetails(
+  userId: string
+): Promise<{ status: DatabaseStatus; account: UserAccountDetails | null }> {
+  try {
+    const [userRow, publicCount, privateCount] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          name: true,
+          username: true,
+          email: true,
+          avatarUrl: true,
+          bio: true,
+          createdAt: true,
+        },
+      }),
+      prisma.recipe.count({
+        where: { authorId: userId, isPublic: true },
+      }),
+      prisma.recipe.count({
+        where: { authorId: userId, isPublic: false },
+      }),
+    ]);
+
+    if (!userRow) {
+      return { status: { ready: true }, account: null };
+    }
+
+    return {
+      status: { ready: true },
+      account: {
+        id: userRow.id,
+        name: userRow.name,
+        username: userRow.username,
+        email: userRow.email,
+        avatarUrl: userRow.avatarUrl,
+        bio: userRow.bio,
+        createdAt: userRow.createdAt.toISOString(),
+        publicRecipesCount: publicCount,
+        privateRecipesCount: privateCount,
+      },
+    };
+  } catch (err) {
+    return { status: classifyPrismaError(err), account: null };
   }
 }

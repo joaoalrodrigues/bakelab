@@ -128,9 +128,6 @@ export function NavbarSearch() {
 
     setIsDropdownOpen(false);
     const params = new URLSearchParams();
-    if (pathname === "/explorar" && searchParams.get("aba") === "em-alta") {
-      params.set("aba", "em-alta");
-    }
     if (trimmed.length > 0) {
       params.set("q", trimmed);
     }

@@ -15,6 +15,7 @@ export interface DashboardRecipeItem {
   totalWeightGrams: number;
   baseFlourGrams: number;
   ingredientCount: number;
+  ingredientNames: string[];
   versionsCount: number;
   bakeLogsCount: number;
   likesCount: number;
@@ -98,7 +99,7 @@ export interface GetRecipesOptions {
   includePrivate?: boolean;
   followedByUserId?: string | null;
   onlyFollowed?: boolean;
-  sortBy?: "recent" | "trending30d";
+  sortBy?: "recent" | "trending7d";
   query?: string;
   category?: string;
   limit?: number;
@@ -116,7 +117,7 @@ export async function getDashboardRecipes(
       options.category && options.category !== "Todas"
         ? options.category.trim()
         : undefined;
-    const isTrending = options.sortBy === "trending30d";
+    const isTrending = options.sortBy === "trending7d";
     const allowPrivateForOwner = Boolean(
       options.includePrivate &&
         options.authorId &&
@@ -165,10 +166,24 @@ export async function getDashboardRecipes(
                 {
                   versions: {
                     some: {
-                      commitMessage: {
-                        contains: cleanQuery,
-                        mode: "insensitive",
-                      },
+                      OR: [
+                        {
+                          commitMessage: {
+                            contains: cleanQuery,
+                            mode: "insensitive",
+                          },
+                        },
+                        {
+                          ingredients: {
+                            some: {
+                              name: {
+                                contains: cleanQuery,
+                                mode: "insensitive",
+                              },
+                            },
+                          },
+                        },
+                      ],
                     },
                   },
                 },
@@ -228,7 +243,7 @@ export async function getDashboardRecipes(
             where: {
               recipeId: { in: recipeIds },
               createdAt: {
-                gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000),
+                gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000),
               },
             },
             _count: { recipeId: true },
@@ -259,6 +274,9 @@ export async function getDashboardRecipes(
         totalWeightGrams: summary.totalWeightGrams,
         baseFlourGrams: summary.totalBaseFlourGrams,
         ingredientCount: latestVersion?.ingredients.length ?? 0,
+        ingredientNames: (latestVersion?.ingredients ?? []).map(
+          (ing) => ing.name
+        ),
         versionsCount: recipe._count.versions,
         bakeLogsCount: recipe._count.bakeLogs,
         likesCount: recipe._count.likes,
@@ -285,6 +303,18 @@ export async function getDashboardRecipes(
     return { status: { ready: true }, recipes };
   } catch (err) {
     return { status: classifyPrismaError(err), recipes: [] };
+  }
+}
+
+export async function getUserFollowingIds(userId: string): Promise<string[]> {
+  try {
+    const rows = await prisma.follow.findMany({
+      where: { followerId: userId },
+      select: { followingId: true },
+    });
+    return rows.map((row) => row.followingId);
+  } catch {
+    return [];
   }
 }
 

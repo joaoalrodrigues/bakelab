@@ -1,10 +1,13 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import {
   BookOpen,
   Calendar,
+  ChevronLeft,
+  ChevronRight,
   Flame,
   GitCommitHorizontal,
   Globe,
@@ -24,9 +27,13 @@ import { RecipeLikeButton } from "@/components/RecipeLikeButton";
 
 interface RecipeDashboardProps {
   recipes: DashboardRecipeItem[];
+  allRecipesForSearch?: DashboardRecipeItem[];
   currentUserId?: string | null;
   showAuthor?: boolean;
   initialCategory?: string;
+  initialSearchQuery?: string;
+  pageSize?: number;
+  syncSearchToUrl?: boolean;
   showCreateCta?: boolean;
   emptyTitle?: string;
   emptyDescription?: string;
@@ -60,43 +67,140 @@ function formatDatePt(iso: string): string {
   }).format(new Date(iso));
 }
 
+function getVisiblePageNumbers(
+  current: number,
+  total: number
+): Array<number | "..."> {
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, idx) => idx + 1);
+  }
+
+  const pages: Array<number | "..."> = [1];
+  const start = Math.max(2, current - 1);
+  const end = Math.min(total - 1, current + 1);
+
+  if (start > 2) {
+    pages.push("...");
+  }
+  for (let p = start; p <= end; p++) {
+    pages.push(p);
+  }
+  if (end < total - 1) {
+    pages.push("...");
+  }
+  pages.push(total);
+
+  return pages;
+}
+
 export function RecipeDashboard({
   recipes,
+  allRecipesForSearch,
   currentUserId = null,
   showAuthor = false,
   initialCategory = "Todas",
+  initialSearchQuery = "",
+  pageSize,
+  syncSearchToUrl = false,
   showCreateCta = true,
   emptyTitle,
   emptyDescription,
   emptyAction,
 }: RecipeDashboardProps) {
+  const router = useRouter();
+  const pathname = usePathname();
   const [selectedCategory, setSelectedCategory] = useState<string>(
     initialCategory || "Todas"
   );
-  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [searchQuery, setSearchQuery] = useState<string>(initialSearchQuery);
+  const [currentPage, setCurrentPage] = useState<number>(1);
   const [editingRecipeId, setEditingRecipeId] = useState<string | null>(null);
+  const lastUrlQueryRef = useRef<string>(initialSearchQuery);
+
+  useEffect(() => {
+    if (initialSearchQuery !== lastUrlQueryRef.current) {
+      lastUrlQueryRef.current = initialSearchQuery;
+      setSearchQuery(initialSearchQuery);
+    }
+  }, [initialSearchQuery]);
+
+  useEffect(() => {
+    setSelectedCategory(initialCategory || "Todas");
+  }, [initialCategory]);
+
+  const trimmedSearch = searchQuery.trim();
+
+  useEffect(() => {
+    if (!syncSearchToUrl) return;
+    if (trimmedSearch === lastUrlQueryRef.current.trim()) return;
+
+    const timer = window.setTimeout(() => {
+      lastUrlQueryRef.current = trimmedSearch;
+      if (typeof window === "undefined") return;
+      const params = new URLSearchParams(window.location.search);
+      if (trimmedSearch.length > 0) {
+        params.set("q", trimmedSearch);
+        params.delete("aba");
+      } else {
+        params.delete("q");
+      }
+      const qs = params.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    }, 350);
+
+    return () => window.clearTimeout(timer);
+  }, [trimmedSearch, syncSearchToUrl, pathname, router]);
+
+  const isSearchingAllCommunity = Boolean(
+    trimmedSearch.length > 0 && allRecipesForSearch
+  );
+  const activePool = isSearchingAllCommunity
+    ? (allRecipesForSearch ?? recipes)
+    : recipes;
+  const hasActiveFilters =
+    trimmedSearch.length > 0 || selectedCategory !== "Todas";
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [selectedCategory, trimmedSearch, recipes]);
+
+  const handleClearFilters = () => {
+    lastUrlQueryRef.current = "";
+    setSelectedCategory("Todas");
+    setSearchQuery("");
+    setCurrentPage(1);
+    if (typeof window !== "undefined") {
+      const currentParams = new URLSearchParams(window.location.search);
+      if (currentParams.has("q") || currentParams.has("categoria")) {
+        currentParams.delete("q");
+        currentParams.delete("categoria");
+        const qs = currentParams.toString();
+        router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+      }
+    }
+  };
 
   const categories = useMemo(() => {
     const set = new Set<string>(RECIPE_CATEGORIES);
-    for (const r of recipes) {
+    for (const r of activePool) {
       if (r.category) set.add(r.category);
     }
     // Keep categories that exist in recipes first, or show standard ones with counts
     return ["Todas", ...Array.from(set)];
-  }, [recipes]);
+  }, [activePool]);
 
   const categoryCounts = useMemo(() => {
     const counts = new Map<string, number>();
-    counts.set("Todas", recipes.length);
-    for (const r of recipes) {
+    counts.set("Todas", activePool.length);
+    for (const r of activePool) {
       counts.set(r.category, (counts.get(r.category) ?? 0) + 1);
     }
     return counts;
-  }, [recipes]);
+  }, [activePool]);
 
   const filteredRecipes = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return recipes.filter((recipe) => {
+    const q = trimmedSearch.toLowerCase();
+    return activePool.filter((recipe) => {
       const matchesCategory =
         selectedCategory === "Todas" || recipe.category === selectedCategory;
       const matchesQuery =
@@ -106,10 +210,26 @@ export function RecipeDashboard({
         (recipe.authorUsername?.toLowerCase().includes(q.replace(/^@/, "")) ??
           false) ||
         (recipe.authorName?.toLowerCase().includes(q) ?? false) ||
-        (recipe.latestCommitMessage?.toLowerCase().includes(q) ?? false);
+        (recipe.latestCommitMessage?.toLowerCase().includes(q) ?? false) ||
+        recipe.ingredientNames.some((name) => name.toLowerCase().includes(q));
       return matchesCategory && matchesQuery;
     });
-  }, [recipes, selectedCategory, searchQuery]);
+  }, [activePool, selectedCategory, trimmedSearch]);
+
+  const totalPages = pageSize
+    ? Math.max(1, Math.ceil(filteredRecipes.length / pageSize))
+    : 1;
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedRecipes = useMemo(() => {
+    if (!pageSize) return filteredRecipes;
+    const start = (safePage - 1) * pageSize;
+    return filteredRecipes.slice(start, start + pageSize);
+  }, [filteredRecipes, pageSize, safePage]);
+
+  const rangeStart = pageSize ? (safePage - 1) * pageSize + 1 : 1;
+  const rangeEnd = pageSize
+    ? Math.min(safePage * pageSize, filteredRecipes.length)
+    : filteredRecipes.length;
 
   return (
     <div className="space-y-6">
@@ -122,13 +242,18 @@ export function RecipeDashboard({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar fórmula por nome, categoria ou nota da revisão..."
+              placeholder="Buscar fórmula por nome, ingrediente, categoria ou @padeiro..."
               className="w-full rounded-lg border border-stone-200 bg-stone-50/70 py-2 pr-3 pl-9 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:bg-white focus:outline-none"
             />
           </div>
           <div className="text-xs font-medium text-zinc-500 tabular-nums">
-            {filteredRecipes.length} de {recipes.length}{" "}
-            {recipes.length === 1 ? "fórmula" : "fórmulas"}
+            {filteredRecipes.length} de {activePool.length}{" "}
+            {activePool.length === 1 ? "fórmula" : "fórmulas"}
+            {isSearchingAllCommunity && activePool !== recipes && (
+              <span className="ml-1.5 text-amber-700">
+                (todas as públicas)
+              </span>
+            )}
           </div>
         </div>
 
@@ -171,17 +296,17 @@ export function RecipeDashboard({
         <div className="rounded-xl border border-dashed border-stone-300 bg-white/70 px-6 py-12 text-center">
           <Wheat className="mx-auto h-9 w-9 text-stone-400" />
           <h3 className="mt-3 text-base font-semibold text-zinc-900">
-            {recipes.length === 0
+            {activePool.length === 0 && !hasActiveFilters
               ? (emptyTitle ?? "Nenhuma fórmula cadastrada ainda")
               : "Nenhuma receita encontrada com esse filtro"}
           </h3>
           <p className="mx-auto mt-1 max-w-md text-sm text-zinc-600">
-            {recipes.length === 0
+            {activePool.length === 0 && !hasActiveFilters
               ? (emptyDescription ??
                 "Crie sua primeira fórmula de pão ou confeitaria para começar a acompanhar ingredientes, porcentagens e fornadas.")
               : "Tente limpar a busca ou selecionar outra categoria acima."}
           </p>
-          {recipes.length === 0 ? (
+          {activePool.length === 0 && !hasActiveFilters ? (
             emptyAction ? (
               <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
                 {emptyAction}
@@ -198,10 +323,7 @@ export function RecipeDashboard({
           ) : (
             <button
               type="button"
-              onClick={() => {
-                setSelectedCategory("Todas");
-                setSearchQuery("");
-              }}
+              onClick={handleClearFilters}
               className="mt-4 inline-flex items-center rounded-lg border border-stone-300 bg-white px-3.5 py-1.5 text-sm font-medium text-zinc-700 hover:bg-stone-50"
             >
               Limpar filtros
@@ -209,8 +331,9 @@ export function RecipeDashboard({
           )}
         </div>
       ) : (
-        <div className="grid gap-3.5 sm:grid-cols-2">
-          {filteredRecipes.map((recipe) => {
+        <>
+          <div className="grid gap-3.5 sm:grid-cols-2">
+            {paginatedRecipes.map((recipe) => {
             const outcomeInfo = recipe.lastOutcome
               ? OUTCOME_BADGE[recipe.lastOutcome]
               : null;
@@ -362,7 +485,76 @@ export function RecipeDashboard({
               </div>
             );
           })}
-        </div>
+          </div>
+
+          {pageSize && totalPages > 1 && (
+            <nav
+              aria-label="Paginação de fórmulas"
+              className="flex flex-col items-center justify-between gap-3 rounded-xl border border-stone-200 bg-white px-4 py-3 shadow-sm sm:flex-row"
+            >
+              <p className="text-xs text-zinc-500 tabular-nums">
+                Mostrando{" "}
+                <strong className="font-semibold text-zinc-800">
+                  {rangeStart}–{rangeEnd}
+                </strong>{" "}
+                de{" "}
+                <strong className="font-semibold text-zinc-800">
+                  {filteredRecipes.length}
+                </strong>{" "}
+                {filteredRecipes.length === 1 ? "fórmula" : "fórmulas"}
+              </p>
+
+              <div className="flex flex-wrap items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  disabled={safePage <= 1}
+                  className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  Anterior
+                </button>
+
+                {getVisiblePageNumbers(safePage, totalPages).map((item, idx) =>
+                  item === "..." ? (
+                    <span
+                      key={`ellipsis-${idx}`}
+                      className="px-2 text-xs text-zinc-400"
+                    >
+                      …
+                    </span>
+                  ) : (
+                    <button
+                      key={item}
+                      type="button"
+                      onClick={() => setCurrentPage(item)}
+                      aria-current={item === safePage ? "page" : undefined}
+                      className={`min-w-[2rem] rounded-lg px-2.5 py-1.5 text-xs font-medium tabular-nums transition-colors ${
+                        item === safePage
+                          ? "bg-zinc-900 text-white"
+                          : "border border-stone-200 bg-white text-zinc-700 hover:bg-stone-50"
+                      }`}
+                    >
+                      {item}
+                    </button>
+                  )
+                )}
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCurrentPage((p) => Math.min(totalPages, p + 1))
+                  }
+                  disabled={safePage >= totalPages}
+                  className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  Próxima
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </nav>
+          )}
+        </>
       )}
     </div>
   );

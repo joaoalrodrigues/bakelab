@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   Compass,
   Database,
+  Globe,
   Plus,
   TrendingUp,
   User,
@@ -16,7 +17,7 @@ import { RecipeDashboard } from "@/components/RecipeDashboard";
 
 export const dynamic = "force-dynamic";
 
-type ExplorarTab = "seguindo" | "em-alta";
+type ExplorarTab = "geral" | "seguindo" | "em-alta";
 
 interface ExplorarPageProps {
   searchParams: Promise<{ q?: string; categoria?: string; aba?: string }>;
@@ -28,10 +29,10 @@ function buildTabHref(
   category: string
 ): string {
   const params = new URLSearchParams();
-  if (tab === "em-alta") {
-    params.set("aba", "em-alta");
+  if (tab !== "geral") {
+    params.set("aba", tab);
   }
-  if (query) {
+  if (query && tab === "geral") {
     params.set("q", query);
   }
   if (category && category !== "Todas") {
@@ -51,18 +52,40 @@ export default async function ExplorarPage({
 
   const query = q?.trim() ?? "";
   const category = categoria?.trim() ?? "Todas";
-  const activeTab: ExplorarTab = aba === "em-alta" ? "em-alta" : "seguindo";
+  const hasQuery = query.length > 0;
   const isHandleSearch = query.startsWith("@");
 
+  const requestedTab: ExplorarTab =
+    aba === "em-alta"
+      ? "em-alta"
+      : aba === "seguindo"
+        ? "seguindo"
+        : "geral";
+
+  // Buscas pela barra de pesquisa sempre exibem resultados na aba "Geral",
+  // abrangendo todo o acervo da comunidade sem a limitação de 1000 receitas.
+  const activeTab: ExplorarTab = hasQuery ? "geral" : requestedTab;
+
   const [{ status, recipes }, matchedUsers] = await Promise.all([
-    getDashboardRecipes({
-      query: query || undefined,
-      category: category !== "Todas" ? category : undefined,
-      currentUserId: user?.id ?? null,
-      onlyFollowed: activeTab === "seguindo",
-      followedByUserId: activeTab === "seguindo" ? (user?.id ?? null) : null,
-      sortBy: activeTab === "em-alta" ? "trending30d" : "recent",
-    }),
+    activeTab === "geral"
+      ? getDashboardRecipes({
+          currentUserId: user?.id ?? null,
+          query: hasQuery ? query : undefined,
+          sortBy: "recent",
+          ...(hasQuery ? {} : { limit: 1000 }),
+        })
+      : activeTab === "seguindo"
+        ? getDashboardRecipes({
+            currentUserId: user?.id ?? null,
+            onlyFollowed: true,
+            followedByUserId: user?.id ?? null,
+            sortBy: "recent",
+          })
+        : getDashboardRecipes({
+            currentUserId: user?.id ?? null,
+            sortBy: "trending7d",
+            limit: 100,
+          }),
     isHandleSearch ? searchUsersByHandle(query, 8) : Promise.resolve([]),
   ]);
 
@@ -78,6 +101,7 @@ export default async function ExplorarPage({
     }
   }
 
+  const geralHref = buildTabHref("geral", query, category);
   const seguindoHref = buildTabHref("seguindo", query, category);
   const emAltaHref = buildTabHref("em-alta", query, category);
 
@@ -90,11 +114,11 @@ export default async function ExplorarPage({
       : "Nenhuma fórmula publicada ainda";
 
   const emptyDescription = query
-    ? "Tente buscar por outro termo, categoria ou alterne entre as abas acima."
+    ? "Tente buscar por outro termo, categoria ou limpe os filtros abaixo."
     : activeTab === "seguindo"
       ? user
-        ? "Você ainda não segue outros padeiros ou eles ainda não publicaram receitas. Explore o que está em alta nos últimos 30 dias!"
-        : "Na aba Seguindo aparecem as receitas recentes dos padeiros que você acompanha. Entre na sua conta ou confira os destaques em alta."
+        ? "Você ainda não segue outros padeiros ou eles ainda não publicaram receitas. Explore a aba Geral ou os destaques da semana!"
+        : "Na aba Seguindo aparecem as receitas recentes dos padeiros que você acompanha. Entre na sua conta ou confira a aba Geral."
       : "Crie sua conta e publique a primeira receita no FornoLab.";
 
   const emptyAction =
@@ -109,11 +133,18 @@ export default async function ExplorarPage({
           </Link>
         )}
         <Link
+          href={geralHref}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-stone-50"
+        >
+          <Globe className="h-4 w-4 text-amber-700" />
+          Ver receitas em Geral
+        </Link>
+        <Link
           href={emAltaHref}
           className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-stone-50"
         >
           <TrendingUp className="h-4 w-4 text-amber-700" />
-          Ver receitas Em alta
+          Ver Em alta da semana
         </Link>
       </>
     ) : undefined;
@@ -155,12 +186,26 @@ export default async function ExplorarPage({
         )}
       </div>
 
-      {/* Feed Tabs: Seguindo (padrão) / Em alta (últimos 30 dias) */}
+      {/* Feed Tabs: Geral (padrão) / Seguindo / Em alta (esta semana) */}
       <div
         role="tablist"
         aria-label="Filtro de feed do Explorar"
         className="flex flex-wrap items-center gap-2 border-b border-stone-200 pb-3"
       >
+        <Link
+          href={geralHref}
+          role="tab"
+          aria-selected={activeTab === "geral"}
+          className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors ${
+            activeTab === "geral"
+              ? "bg-zinc-900 text-white shadow-sm"
+              : "border border-stone-200 bg-white text-zinc-700 hover:bg-stone-50 hover:text-zinc-900"
+          }`}
+        >
+          <Globe className="h-4 w-4" />
+          <span>Geral</span>
+        </Link>
+
         <Link
           href={seguindoHref}
           role="tab"
@@ -194,7 +239,7 @@ export default async function ExplorarPage({
                 : "bg-amber-50 text-amber-800"
             }`}
           >
-            30 dias
+            esta semana
           </span>
         </Link>
       </div>
@@ -261,6 +306,9 @@ export default async function ExplorarPage({
         currentUserId={user?.id ?? null}
         showAuthor
         initialCategory={category}
+        initialSearchQuery={query}
+        pageSize={10}
+        syncSearchToUrl
         showCreateCta={Boolean(user)}
         emptyTitle={emptyTitle}
         emptyDescription={emptyDescription}

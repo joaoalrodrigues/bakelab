@@ -396,8 +396,9 @@ export function FormulaEditor({
       }
 
       if (
-        nextUrl.pathname === currentUrl.pathname &&
-        nextUrl.search === currentUrl.search
+        nextUrl.origin !== currentUrl.origin ||
+        (nextUrl.pathname === currentUrl.pathname &&
+          nextUrl.search === currentUrl.search)
       ) {
         return;
       }

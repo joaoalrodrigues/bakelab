@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   BookOpen,
   GitCommitHorizontal,
+  GitFork,
   Globe,
   History,
   Lock,
@@ -198,24 +199,48 @@ export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
               )}
             </div>
           ) : (
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-stone-50 px-3 py-1 text-xs text-zinc-600">
-              <User className="h-3.5 w-3.5 text-amber-700" />
-              <span>
-                Fórmula de{" "}
-                {recipe.authorUsername ? (
-                  <Link
-                    href={`/perfil/${encodeURIComponent(recipe.authorUsername)}`}
-                    className="font-mono font-semibold text-zinc-800 transition-colors hover:text-amber-800 hover:underline"
-                  >
-                    @{recipe.authorUsername}
-                  </Link>
-                ) : (
-                  <strong className="font-mono text-zinc-800">
-                    @comunidade
-                  </strong>
-                )}{" "}
-                · somente leitura
-              </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-stone-50 px-3 py-1 text-xs text-zinc-600">
+                <User className="h-3.5 w-3.5 text-amber-700" />
+                <span>
+                  Fórmula de{" "}
+                  {recipe.authorUsername ? (
+                    <Link
+                      href={`/perfil/${encodeURIComponent(recipe.authorUsername)}`}
+                      className="font-mono font-semibold text-zinc-800 transition-colors hover:text-amber-800 hover:underline"
+                    >
+                      @{recipe.authorUsername}
+                    </Link>
+                  ) : (
+                    <strong className="font-mono text-zinc-800">
+                      @comunidade
+                    </strong>
+                  )}{" "}
+                  · somente leitura
+                </span>
+              </div>
+
+              <Link
+                href={
+                  currentUser
+                    ? `/recipes/new?forkFrom=${recipe.id}${
+                        isHistoricalView
+                          ? `&version=${activeVersion.versionNumber}`
+                          : ""
+                      }`
+                    : `/login?next=${encodeURIComponent(`/recipes/${recipe.id}`)}`
+                }
+                title="Duplicar para meu caderno"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white shadow-sm transition-colors hover:bg-zinc-800"
+              >
+                <GitFork className="h-3.5 w-3.5 text-amber-300" />
+                <span>Fork</span>
+                {recipe.forksCount > 0 && (
+                  <span className="rounded-full bg-white/15 px-1.5 py-0.5 font-mono text-[11px] tabular-nums">
+                    {recipe.forksCount}
+                  </span>
+                )}
+              </Link>
             </div>
           )}
         </div>
@@ -255,6 +280,12 @@ export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
                 versão atual
               </span>
             )}
+            {recipe.forksCount > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-stone-50 px-2 py-0.5 font-mono text-xs font-medium text-zinc-700 tabular-nums">
+                <GitFork className="h-3.5 w-3.5 text-amber-700" />
+                {recipe.forksCount} {recipe.forksCount === 1 ? "fork" : "forks"}
+              </span>
+            )}
             {recipe.authorUsername && (
               <span className="inline-flex items-center gap-1 text-xs text-zinc-500">
                 por{" "}
@@ -271,6 +302,36 @@ export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
           <h1 className="mt-2 text-2xl font-bold tracking-tight text-zinc-900 sm:text-3xl">
             {recipe.title}
           </h1>
+
+          {recipe.forkedFrom && (
+            <div className="mt-2 inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50/80 px-2.5 py-1 text-xs text-zinc-600">
+              <GitFork className="h-3.5 w-3.5 shrink-0 text-amber-700" />
+              <span>Fork de</span>
+              {recipe.forkedFrom.isAccessible ? (
+                <Link
+                  href={`/recipes/${recipe.forkedFrom.id}`}
+                  className="font-semibold text-zinc-900 underline decoration-amber-400/80 underline-offset-2 hover:text-amber-800"
+                >
+                  {recipe.forkedFrom.title}
+                </Link>
+              ) : (
+                <span className="font-medium text-zinc-700">
+                  {recipe.forkedFrom.title}
+                </span>
+              )}
+              {recipe.forkedFrom.authorUsername && (
+                <>
+                  <span>por</span>
+                  <Link
+                    href={`/perfil/${encodeURIComponent(recipe.forkedFrom.authorUsername)}`}
+                    className="font-mono font-medium text-zinc-800 hover:text-amber-800 hover:underline"
+                  >
+                    @{recipe.forkedFrom.authorUsername}
+                  </Link>
+                </>
+              )}
+            </div>
+          )}
 
           <p className="mt-1.5 text-sm text-zinc-600">
             <span className="font-mono text-xs font-semibold text-zinc-500">

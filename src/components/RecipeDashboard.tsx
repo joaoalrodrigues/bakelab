@@ -10,6 +10,7 @@ import {
   ChevronRight,
   Flame,
   GitCommitHorizontal,
+  GitFork,
   Globe,
   Lock,
   Plus,
@@ -30,6 +31,7 @@ interface RecipeDashboardProps {
   allRecipesForSearch?: DashboardRecipeItem[];
   currentUserId?: string | null;
   showAuthor?: boolean;
+  showForkButton?: boolean;
   initialCategory?: string;
   initialSearchQuery?: string;
   pageSize?: number;
@@ -98,6 +100,7 @@ export function RecipeDashboard({
   allRecipesForSearch,
   currentUserId = null,
   showAuthor = false,
+  showForkButton = false,
   initialCategory = "Todas",
   initialSearchQuery = "",
   pageSize,
@@ -473,6 +476,35 @@ export function RecipeDashboard({
                       initialCount={recipe.likesCount}
                       isAuthenticated={Boolean(currentUserId)}
                     />
+                    {showForkButton && !isOwner ? (
+                      <Link
+                        href={
+                          currentUserId
+                            ? `/recipes/new?forkFrom=${recipe.id}`
+                            : `/login?next=${encodeURIComponent(`/recipes/${recipe.id}`)}`
+                        }
+                        title="Duplicar para meu caderno"
+                        className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-stone-50/80 px-2 py-0.5 text-xs font-medium text-zinc-600 tabular-nums transition-colors hover:border-amber-300 hover:bg-amber-50 hover:text-amber-900"
+                      >
+                        <GitFork className="h-3.5 w-3.5" />
+                        <span>Fork</span>
+                        {recipe.forksCount > 0 && (
+                          <span className="font-mono text-[11px] text-zinc-500">
+                            {recipe.forksCount}
+                          </span>
+                        )}
+                      </Link>
+                    ) : (
+                      recipe.forksCount > 0 && (
+                        <span
+                          title={`${recipe.forksCount} ${recipe.forksCount === 1 ? "fork" : "forks"}`}
+                          className="inline-flex items-center gap-1 text-xs text-zinc-500 tabular-nums"
+                        >
+                          <GitFork className="h-3.5 w-3.5 text-zinc-400" />
+                          {recipe.forksCount}
+                        </span>
+                      )
+                    )}
                     <Link
                       href={`/recipes/${recipe.id}`}
                       className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-zinc-600"

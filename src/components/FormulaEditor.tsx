@@ -9,6 +9,7 @@ import {
   ArrowUp,
   Eye,
   GitCommitHorizontal,
+  GitFork,
   Globe,
   Lock,
   PenLine,
@@ -36,6 +37,12 @@ interface EditorIngredientRow {
   isBaseFlour: boolean;
 }
 
+interface ForkSourceInfo {
+  id: string;
+  title: string;
+  authorUsername: string | null;
+}
+
 interface FormulaEditorProps {
   mode: "create" | "edit";
   recipeId?: string;
@@ -43,6 +50,7 @@ interface FormulaEditorProps {
   initialTitle?: string;
   initialCategory?: string;
   initialIsPublic?: boolean;
+  initialCommitMessage?: string;
   initialInstructions?: string;
   initialIngredients?: Array<{
     name: string;
@@ -50,6 +58,7 @@ interface FormulaEditorProps {
     isBaseFlour: boolean;
   }>;
   forkedFromVersion?: number | null;
+  forkSource?: ForkSourceInfo | null;
 }
 
 function makeRow(
@@ -85,9 +94,11 @@ export function FormulaEditor({
   initialTitle = "",
   initialCategory = RECIPE_CATEGORIES[0],
   initialIsPublic = false,
+  initialCommitMessage,
   initialInstructions = DEFAULT_MARKDOWN_TEMPLATE,
   initialIngredients,
   forkedFromVersion = null,
+  forkSource = null,
 }: FormulaEditorProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -102,11 +113,12 @@ export function FormulaEditor({
   );
 
   const [commitMessage, setCommitMessage] = useState(
-    mode === "create"
-      ? "Versão inicial da fórmula"
-      : forkedFromVersion
-        ? `Nova versão baseada em v${forkedFromVersion}`
-        : ""
+    initialCommitMessage ??
+      (mode === "create"
+        ? "Versão inicial da fórmula"
+        : forkedFromVersion
+          ? `Nova versão baseada em v${forkedFromVersion}`
+          : "")
   );
 
   const [isPublic, setIsPublic] = useState<boolean>(initialIsPublic);
@@ -223,6 +235,7 @@ export function FormulaEditor({
       commitMessage,
       instructions,
       isPublic,
+      ...(mode === "create" && forkSource ? { forkedFromId: forkSource.id } : {}),
       ingredients: parsedIngredients.map(({ name, weightGrams, isBaseFlour }) => ({
         name,
         weightGrams,
@@ -266,31 +279,71 @@ export function FormulaEditor({
       <div className="rounded-xl border border-stone-200 bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link
-            href={mode === "edit" && recipeId ? `/recipes/${recipeId}` : "/"}
+            href={
+              mode === "edit" && recipeId
+                ? `/recipes/${recipeId}`
+                : forkSource
+                  ? `/recipes/${forkSource.id}`
+                  : "/"
+            }
             className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-900"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            {mode === "edit" ? "Voltar para a receita" : "Voltar para Receitas"}
+            {mode === "edit"
+              ? "Voltar para a receita"
+              : forkSource
+                ? "Voltar para a fórmula original"
+                : "Voltar para Receitas"}
           </Link>
 
           <span className="inline-flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 font-mono text-xs font-semibold text-amber-900">
             <GitCommitHorizontal className="h-3.5 w-3.5 text-amber-700" />
             {mode === "create"
-              ? "Nova ficha: v1"
+              ? forkSource
+                ? "Novo fork: v1"
+                : "Nova ficha: v1"
               : `Nova revisão: v${nextVersionNumber}`}
           </span>
         </div>
 
         <h1 className="mt-3 text-2xl font-bold tracking-tight text-zinc-900">
           {mode === "create"
-            ? "Nova Fórmula de Bancada"
+            ? forkSource
+              ? "Duplicar Fórmula para Meu Caderno"
+              : "Nova Fórmula de Bancada"
             : `Editar Fórmula — Revisão v${nextVersionNumber}`}
         </h1>
         <p className="mt-1 text-sm text-zinc-500">
           {mode === "create"
-            ? "Defina a farinha base (100%) e os pesos em gramas para calcular automaticamente todas as porcentagens."
+            ? forkSource
+              ? "Revise ou personalize o título, ingredientes, preparo e nota da revisão antes de salvar esta cópia privada no seu caderno."
+              : "Defina a farinha base (100%) e os pesos em gramas para calcular automaticamente todas as porcentagens."
             : "Cada salvamento registra uma nova revisão da receita, preservando todas as versões anteriores no caderno."}
         </p>
+
+        {forkSource && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50/75 px-3 py-2 text-xs text-amber-950">
+            <GitFork className="h-3.5 w-3.5 shrink-0 text-amber-700" />
+            <span>Fork de</span>
+            <Link
+              href={`/recipes/${forkSource.id}`}
+              className="font-semibold underline decoration-amber-400 underline-offset-2 hover:text-amber-800"
+            >
+              {forkSource.title}
+            </Link>
+            {forkSource.authorUsername && (
+              <span>
+                por{" "}
+                <strong className="font-mono">
+                  @{forkSource.authorUsername}
+                </strong>
+              </span>
+            )}
+            <span className="text-amber-800/80">
+              · será criado na versão 1 com visibilidade privada por padrão
+            </span>
+          </div>
+        )}
 
         {/* Metadata Inputs */}
         <div className="mt-5 grid gap-4 sm:grid-cols-12">
@@ -975,7 +1028,13 @@ export function FormulaEditor({
 
       <div className="flex flex-wrap items-center justify-end gap-3">
         <Link
-          href={mode === "edit" && recipeId ? `/recipes/${recipeId}` : "/"}
+          href={
+            mode === "edit" && recipeId
+              ? `/recipes/${recipeId}`
+              : forkSource
+                ? `/recipes/${forkSource.id}`
+                : "/"
+          }
           className="rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-stone-50"
         >
           Cancelar
@@ -989,7 +1048,9 @@ export function FormulaEditor({
           {isPending
             ? "Salvando revisão..."
             : mode === "create"
-              ? "Criar Fórmula (v1)"
+              ? forkSource
+                ? "Salvar Fork no Meu Caderno (v1)"
+                : "Criar Fórmula (v1)"
               : `Salvar Nova Versão (v${nextVersionNumber})`}
         </button>
       </div>

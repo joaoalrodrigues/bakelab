@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import {
+  isDemoPlanSwitcherEnabled,
   SUPPORTED_CURRENCIES,
   USER_PLANS,
   type CurrencyCode,
@@ -1023,6 +1024,13 @@ export async function updateUserCurrencyAction(
 export async function updateUserPlanAction(
   rawPlan: string
 ): Promise<ActionResult<{ plan: UserPlan }>> {
+  if (!isDemoPlanSwitcherEnabled()) {
+    return {
+      ok: false,
+      error: "A troca manual de plano está desabilitada neste ambiente.",
+    };
+  }
+
   const user = await getCurrentUser();
   if (!user) {
     return {

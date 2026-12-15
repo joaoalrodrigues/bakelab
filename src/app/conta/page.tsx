@@ -14,6 +14,7 @@ import {
   User,
 } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
+import { isDemoPlanSwitcherEnabled } from "@/lib/constants";
 import { getPrivateAccountDetails } from "@/lib/profile-data";
 import { CurrencySettingsForm } from "@/components/CurrencySettingsForm";
 import { PlanSettingsForm } from "@/components/PlanSettingsForm";
@@ -142,7 +143,7 @@ export default async function AccountSettingsPage() {
         </dl>
       </section>
 
-      {/* Plan Settings (Demo/Test Switcher) */}
+      {/* Plan Settings */}
       <section className="overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 bg-stone-50/80 px-5 py-3.5">
           <div>
@@ -150,8 +151,9 @@ export default async function AccountSettingsPage() {
               Plano da Conta
             </h2>
             <p className="mt-0.5 text-xs text-zinc-500">
-              Compare o fluxo de precificação por receita (Gratuito) e o
-              catálogo global sincronizado (PRO).
+              {isDemoPlanSwitcherEnabled()
+                ? "Compare o fluxo de precificação por receita (Gratuito) e o catálogo global sincronizado (PRO)."
+                : "Seu plano atual no FornoLab."}
             </p>
           </div>
           <span
@@ -166,7 +168,26 @@ export default async function AccountSettingsPage() {
         </div>
 
         <div className="p-5">
-          <PlanSettingsForm initialPlan={account.plan} />
+          {isDemoPlanSwitcherEnabled() ? (
+            <PlanSettingsForm initialPlan={account.plan} />
+          ) : (
+            <div className="flex flex-col gap-2 text-xs text-zinc-600 sm:flex-row sm:items-center sm:justify-between">
+              <p>
+                {account.plan === "PRO"
+                  ? "Seu plano PRO inclui o catálogo global Meus Insumos sincronizado com todas as suas fórmulas."
+                  : "Seu plano Gratuito permite cadastrar e atualizar o preço por kg diretamente em cada receita."}
+              </p>
+              {account.plan === "PRO" && (
+                <Link
+                  href="/insumos"
+                  className="inline-flex shrink-0 items-center gap-1 font-semibold text-amber-800 hover:underline"
+                >
+                  Abrir Meus Insumos
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              )}
+            </div>
+          )}
         </div>
       </section>
 

@@ -59,3 +59,10 @@ export function normalizeUserPlan(plan?: string | null): UserPlan {
   const upper = plan.trim().toUpperCase();
   return upper === "PRO" ? "PRO" : DEFAULT_USER_PLAN;
 }
+
+export function isDemoPlanSwitcherEnabled(): boolean {
+  return (
+    process.env.NODE_ENV !== "production" ||
+    process.env.ALLOW_DEMO_PLAN_SWITCHER === "true"
+  );
+}

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowLeft, Database, Lock, Package, Sparkles } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
+import { isDemoPlanSwitcherEnabled } from "@/lib/constants";
 import { getUserIngredientCatalog } from "@/lib/catalog-data";
 import { IngredientCatalogManager } from "@/components/IngredientCatalogManager";
 
@@ -60,13 +61,15 @@ export default async function IngredientsCatalogPage() {
                 automaticamente quando o preço do fornecedor muda.
               </p>
               <div className="flex flex-wrap items-center gap-3 pt-2">
-                <Link
-                  href="/conta"
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-zinc-800 sm:text-sm"
-                >
-                  <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-                  Ativar modo PRO em Conta (teste)
-                </Link>
+                {isDemoPlanSwitcherEnabled() && (
+                  <Link
+                    href="/conta"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-zinc-800 sm:text-sm"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                    Ativar modo PRO em Conta (teste)
+                  </Link>
+                )}
                 <Link
                   href="/"
                   className="rounded-lg border border-stone-300 bg-white px-4 py-2 text-xs font-medium text-zinc-700 hover:bg-stone-50 sm:text-sm"

@@ -9,7 +9,14 @@ import {
   GitCompare,
   Pencil,
 } from "lucide-react";
-import { computeFormulaSummary, formatDelta, formatGrams, formatPct } from "@/lib/formula";
+import {
+  computeFormulaSummary,
+  formatDelta,
+  formatGrams,
+  formatPct,
+  formatYieldSummary,
+  formatYieldUnits,
+} from "@/lib/formula";
 import { diffVersions, type VersionSnapshot } from "@/lib/diff";
 
 interface VersionHistoryDiffProps {
@@ -101,6 +108,7 @@ export function VersionHistoryDiff({
         <div className="divide-y divide-stone-100">
           {versions.map((ver, index) => {
             const summary = computeFormulaSummary(ver.ingredients);
+            const yieldSummary = formatYieldSummary(ver);
             const prevVer = versions[index + 1];
             const isViewing = ver.versionNumber === activeViewVersionNumber;
 
@@ -129,6 +137,14 @@ export function VersionHistoryDiff({
                     <span>Total: {formatGrams(summary.totalWeightGrams)}</span>
                     <span>•</span>
                     <span>{ver.ingredients.length} ingredientes</span>
+                    {yieldSummary && (
+                      <>
+                        <span>•</span>
+                        <span className="text-zinc-600">
+                          Rendimento: {yieldSummary}
+                        </span>
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -255,6 +271,11 @@ export function VersionHistoryDiff({
                 <span className="rounded bg-amber-100 px-2 py-0.5 font-semibold text-amber-900">
                   ~{diff.ingredientStats.modified} alterados
                 </span>
+                {diff.yieldDiff.changed && (
+                  <span className="rounded bg-amber-100 px-2 py-0.5 font-semibold text-amber-900">
+                    ~ rendimento alterado
+                  </span>
+                )}
                 <span className="text-zinc-500 tabular-nums">
                   Peso total: {formatGrams(diff.totalWeightLeft)} →{" "}
                   {formatGrams(diff.totalWeightRight)} (
@@ -293,6 +314,136 @@ export function VersionHistoryDiff({
                     <strong>{diff.rightVersion.title}</strong> •{" "}
                     {diff.rightVersion.category}
                   </div>
+                </div>
+              </div>
+            )}
+
+            {/* Yield changes if any */}
+            {diff.yieldDiff.changed && (
+              <div className="overflow-hidden rounded-lg border border-stone-200">
+                <div className="border-b border-stone-200 bg-stone-50 px-4 py-2.5 text-xs font-semibold text-zinc-700">
+                  Alterações de Rendimento
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs sm:text-sm">
+                    <thead>
+                      <tr className="border-b border-stone-200 bg-stone-50/50 text-[11px] font-semibold text-zinc-500 uppercase">
+                        <th className="px-4 py-2">Campo</th>
+                        <th className="border-l border-stone-200 px-3 py-2">
+                          v{diff.leftVersion.versionNumber} (Base)
+                        </th>
+                        <th className="border-l border-stone-200 px-3 py-2">
+                          v{diff.rightVersion.versionNumber} (Comparada)
+                        </th>
+                        <th className="border-l border-stone-200 px-4 py-2 text-right">
+                          Diferença
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-stone-100">
+                      {diff.yieldDiff.unitsChanged && (
+                        <tr className="bg-amber-50/45">
+                          <td className="px-4 py-2.5 font-medium text-zinc-900">
+                            Unidades / Porções
+                          </td>
+                          <td className="border-l border-stone-200/80 px-3 py-2.5 font-mono text-zinc-700 tabular-nums">
+                            {diff.yieldDiff.left.yieldUnits !== null
+                              ? formatYieldUnits(diff.yieldDiff.left.yieldUnits)
+                              : "—"}
+                          </td>
+                          <td className="border-l border-stone-200/80 px-3 py-2.5 font-mono font-medium text-zinc-900 tabular-nums">
+                            {diff.yieldDiff.right.yieldUnits !== null
+                              ? formatYieldUnits(diff.yieldDiff.right.yieldUnits)
+                              : "—"}
+                          </td>
+                          <td className="border-l border-stone-200/80 px-4 py-2.5 text-right font-mono text-xs font-semibold tabular-nums">
+                            {diff.yieldDiff.deltaUnits !== null ? (
+                              <span
+                                className={
+                                  diff.yieldDiff.deltaUnits > 0
+                                    ? "text-emerald-700"
+                                    : "text-rose-700"
+                                }
+                              >
+                                {diff.yieldDiff.deltaUnits > 0 ? "+" : ""}
+                                {diff.yieldDiff.deltaUnits}
+                              </span>
+                            ) : diff.yieldDiff.right.yieldUnits !== null ? (
+                              <span className="text-emerald-700">definido</span>
+                            ) : (
+                              <span className="text-rose-700">removido</span>
+                            )}
+                          </td>
+                        </tr>
+                      )}
+
+                      {diff.yieldDiff.unitWeightChanged && (
+                        <tr className="bg-amber-50/45">
+                          <td className="px-4 py-2.5 font-medium text-zinc-900">
+                            Peso por unidade
+                          </td>
+                          <td className="border-l border-stone-200/80 px-3 py-2.5 font-mono text-zinc-700 tabular-nums">
+                            {diff.yieldDiff.left.yieldUnitWeightGrams !== null
+                              ? formatGrams(
+                                  diff.yieldDiff.left.yieldUnitWeightGrams
+                                )
+                              : "—"}
+                          </td>
+                          <td className="border-l border-stone-200/80 px-3 py-2.5 font-mono font-medium text-zinc-900 tabular-nums">
+                            {diff.yieldDiff.right.yieldUnitWeightGrams !== null
+                              ? formatGrams(
+                                  diff.yieldDiff.right.yieldUnitWeightGrams
+                                )
+                              : "—"}
+                          </td>
+                          <td className="border-l border-stone-200/80 px-4 py-2.5 text-right font-mono text-xs font-semibold tabular-nums">
+                            {diff.yieldDiff.deltaUnitWeightGrams !== null ? (
+                              <span
+                                className={
+                                  diff.yieldDiff.deltaUnitWeightGrams > 0
+                                    ? "text-emerald-700"
+                                    : "text-rose-700"
+                                }
+                              >
+                                {formatDelta(
+                                  diff.yieldDiff.deltaUnitWeightGrams,
+                                  "g"
+                                )}
+                              </span>
+                            ) : diff.yieldDiff.right.yieldUnitWeightGrams !==
+                              null ? (
+                              <span className="text-emerald-700">definido</span>
+                            ) : (
+                              <span className="text-rose-700">removido</span>
+                            )}
+                          </td>
+                        </tr>
+                      )}
+
+                      {diff.yieldDiff.panSizeChanged && (
+                        <tr className="bg-amber-50/45">
+                          <td className="px-4 py-2.5 font-medium text-zinc-900">
+                            Tamanho de forma
+                          </td>
+                          <td className="border-l border-stone-200/80 px-3 py-2.5 text-zinc-700">
+                            {diff.yieldDiff.left.yieldPanSize ?? "—"}
+                          </td>
+                          <td className="border-l border-stone-200/80 px-3 py-2.5 font-medium text-zinc-900">
+                            {diff.yieldDiff.right.yieldPanSize ?? "—"}
+                          </td>
+                          <td className="border-l border-stone-200/80 px-4 py-2.5 text-right font-mono text-xs font-semibold">
+                            {diff.yieldDiff.left.yieldPanSize === null ? (
+                              <span className="text-emerald-700">definido</span>
+                            ) : diff.yieldDiff.right.yieldPanSize === null ? (
+                              <span className="text-rose-700">removido</span>
+                            ) : (
+                              <span className="text-amber-800">alterado</span>
+                            )}
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
                 </div>
               </div>
             )}

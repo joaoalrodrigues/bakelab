@@ -1,3 +1,9 @@
+export interface FormulaYield {
+  yieldUnits?: number | null;
+  yieldUnitWeightGrams?: number | null;
+  yieldPanSize?: string | null;
+}
+
 export interface FormulaIngredientInput {
   id?: string;
   name: string;
@@ -87,6 +93,83 @@ export function scaleFactorFromTargetWeight(
     return 1;
   }
   return targetTotalGrams / currentTotalGrams;
+}
+
+export function scaleFactorFromTargetUnits(
+  baseUnits: number,
+  targetUnits: number
+): number {
+  if (
+    !Number.isFinite(baseUnits) ||
+    baseUnits <= 0 ||
+    !Number.isFinite(targetUnits) ||
+    targetUnits <= 0
+  ) {
+    return 1;
+  }
+  return targetUnits / baseUnits;
+}
+
+export function hasYieldInfo(yieldInfo?: FormulaYield | null): boolean {
+  if (!yieldInfo) return false;
+  const hasUnits =
+    typeof yieldInfo.yieldUnits === "number" &&
+    Number.isFinite(yieldInfo.yieldUnits) &&
+    yieldInfo.yieldUnits > 0;
+  const hasUnitWeight =
+    typeof yieldInfo.yieldUnitWeightGrams === "number" &&
+    Number.isFinite(yieldInfo.yieldUnitWeightGrams) &&
+    yieldInfo.yieldUnitWeightGrams > 0;
+  const hasPanSize =
+    typeof yieldInfo.yieldPanSize === "string" &&
+    yieldInfo.yieldPanSize.trim().length > 0;
+  return hasUnits || hasUnitWeight || hasPanSize;
+}
+
+export function formatYieldUnits(units: number): string {
+  if (!Number.isFinite(units) || units <= 0) return "0 unidades";
+  const roundedInt = Math.round(units);
+  const displayValue =
+    Math.abs(units - roundedInt) < 0.05
+      ? roundedInt
+      : Number(units.toFixed(1));
+  const label = Math.abs(displayValue - 1) < 0.001 ? "unidade" : "unidades";
+  return `${displayValue} ${label}`;
+}
+
+export function formatYieldSummary(
+  yieldInfo?: FormulaYield | null,
+  scaleFactor = 1
+): string | null {
+  if (!yieldInfo) return null;
+  const safeScale =
+    Number.isFinite(scaleFactor) && scaleFactor > 0 ? scaleFactor : 1;
+  const parts: string[] = [];
+
+  if (
+    typeof yieldInfo.yieldUnits === "number" &&
+    Number.isFinite(yieldInfo.yieldUnits) &&
+    yieldInfo.yieldUnits > 0
+  ) {
+    parts.push(formatYieldUnits(yieldInfo.yieldUnits * safeScale));
+  }
+
+  if (
+    typeof yieldInfo.yieldUnitWeightGrams === "number" &&
+    Number.isFinite(yieldInfo.yieldUnitWeightGrams) &&
+    yieldInfo.yieldUnitWeightGrams > 0
+  ) {
+    parts.push(`${formatGrams(yieldInfo.yieldUnitWeightGrams)}/un`);
+  }
+
+  if (
+    typeof yieldInfo.yieldPanSize === "string" &&
+    yieldInfo.yieldPanSize.trim().length > 0
+  ) {
+    parts.push(yieldInfo.yieldPanSize.trim());
+  }
+
+  return parts.length > 0 ? parts.join(" · ") : null;
 }
 
 export function formatGrams(grams: number): string {

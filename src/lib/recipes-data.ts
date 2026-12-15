@@ -51,6 +51,9 @@ export interface RecipeDetailData {
     category: string;
     commitMessage: string;
     instructions: string;
+    yieldUnits: number | null;
+    yieldUnitWeightGrams: number | null;
+    yieldPanSize: string | null;
     createdAt: string;
     ingredients: Array<FormulaIngredientInput & { id: string }>;
   }>;
@@ -426,6 +429,9 @@ export async function getRecipeById(
         category: v.category,
         commitMessage: v.commitMessage,
         instructions: v.instructions,
+        yieldUnits: v.yieldUnits ?? null,
+        yieldUnitWeightGrams: v.yieldUnitWeightGrams ?? null,
+        yieldPanSize: v.yieldPanSize ?? null,
         createdAt: v.createdAt.toISOString(),
         ingredients: v.ingredients.map((ing) => ({
           id: ing.id,

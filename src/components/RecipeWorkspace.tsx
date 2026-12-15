@@ -463,7 +463,7 @@ export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
 
       {/* Tab Content */}
       {activeTab === "formula" ? (
-        <FormulaBenchView version={activeVersion} />
+        <FormulaBenchView key={activeVersion.id} version={activeVersion} />
       ) : (
         <VersionHistoryDiff
           recipeId={recipe.id}

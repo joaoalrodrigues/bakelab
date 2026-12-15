@@ -1,11 +1,14 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { RotateCcw, Scale, Wheat } from "lucide-react";
+import { Layers, RotateCcw, Scale, Wheat } from "lucide-react";
 import {
   computeFormulaSummary,
   formatGrams,
   formatPct,
+  formatYieldUnits,
+  hasYieldInfo,
+  scaleFactorFromTargetUnits,
   scaleFactorFromTargetWeight,
 } from "@/lib/formula";
 import type { VersionSnapshot } from "@/lib/diff";
@@ -25,6 +28,16 @@ export function FormulaBenchView({ version }: FormulaBenchViewProps) {
 
   const [scaleFactor, setScaleFactor] = useState<number>(1);
   const [targetWeightInput, setTargetWeightInput] = useState<string>("");
+  const [targetUnitsInput, setTargetUnitsInput] = useState<string>("");
+
+  const baseYieldUnits =
+    typeof version.yieldUnits === "number" &&
+    Number.isFinite(version.yieldUnits) &&
+    version.yieldUnits > 0
+      ? version.yieldUnits
+      : null;
+
+  const showYieldCard = hasYieldInfo(version);
 
   const scaledSummary = useMemo(
     () => computeFormulaSummary(version.ingredients, scaleFactor),
@@ -37,10 +50,12 @@ export function FormulaBenchView({ version }: FormulaBenchViewProps) {
     if (!Number.isFinite(value) || value <= 0) return;
     setScaleFactor(value);
     setTargetWeightInput("");
+    setTargetUnitsInput("");
   };
 
   const handleTargetWeightChange = (raw: string) => {
     setTargetWeightInput(raw);
+    setTargetUnitsInput("");
     const parsed = parseFloat(raw.replace(",", "."));
     if (Number.isFinite(parsed) && parsed > 0 && baseSummary.totalWeightGrams > 0) {
       setScaleFactor(
@@ -51,13 +66,82 @@ export function FormulaBenchView({ version }: FormulaBenchViewProps) {
     }
   };
 
+  const handleTargetUnitsChange = (raw: string) => {
+    setTargetUnitsInput(raw);
+    setTargetWeightInput("");
+    const parsed = parseFloat(raw.replace(",", "."));
+    if (Number.isFinite(parsed) && parsed > 0 && baseYieldUnits !== null) {
+      setScaleFactor(scaleFactorFromTargetUnits(baseYieldUnits, parsed));
+    } else if (raw.trim() === "") {
+      setScaleFactor(1);
+    }
+  };
+
   const resetScale = () => {
     setScaleFactor(1);
     setTargetWeightInput("");
+    setTargetUnitsInput("");
   };
 
   return (
     <div className="space-y-5">
+      {/* Yield Summary Card (shown when any yield field is present) */}
+      {showYieldCard && (
+        <div className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-amber-200 bg-amber-50 text-amber-800">
+                <Layers className="h-3.5 w-3.5" />
+              </div>
+              <h3 className="text-sm font-semibold text-zinc-900">
+                Rendimento da Fórmula
+              </h3>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {baseYieldUnits !== null && (
+                <div
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 ${
+                    isScaled
+                      ? "border-amber-300 bg-amber-50 text-amber-950"
+                      : "border-stone-200 bg-stone-50 text-zinc-800"
+                  }`}
+                >
+                  <span className="text-zinc-500">Porções:</span>
+                  <strong className="font-mono font-semibold tabular-nums">
+                    {formatYieldUnits(baseYieldUnits * scaleFactor)}
+                  </strong>
+                  {isScaled && (
+                    <span className="font-mono text-[11px] text-amber-800/80 tabular-nums">
+                      (orig: {formatYieldUnits(baseYieldUnits)})
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {typeof version.yieldUnitWeightGrams === "number" &&
+                version.yieldUnitWeightGrams > 0 && (
+                  <div className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50 px-3 py-1.5 text-zinc-800">
+                    <span className="text-zinc-500">Peso/unidade:</span>
+                    <strong className="font-mono font-semibold tabular-nums">
+                      {formatGrams(version.yieldUnitWeightGrams)}
+                    </strong>
+                  </div>
+                )}
+
+              {version.yieldPanSize && version.yieldPanSize.trim().length > 0 && (
+                <div className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50 px-3 py-1.5 text-zinc-800">
+                  <span className="text-zinc-500">Forma:</span>
+                  <strong className="font-medium text-zinc-900">
+                    {version.yieldPanSize.trim()}
+                  </strong>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Kitchen Counter Scaler Bar */}
       <div className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -70,7 +154,7 @@ export function FormulaBenchView({ version }: FormulaBenchViewProps) {
                 Escala de Bancada (Visualização Proporcional)
               </h3>
               <p className="text-xs text-zinc-500">
-                Multiplique a receita ou defina o peso total desejado sem alterar a versão salva{" "}
+                Multiplique a receita, defina o peso total{baseYieldUnits !== null ? " ou escolha quantas unidades quer fazer" : ""} sem alterar a versão salva{" "}
                 <span className="font-mono font-semibold text-zinc-700">
                   v{version.versionNumber}
                 </span>
@@ -84,7 +168,9 @@ export function FormulaBenchView({ version }: FormulaBenchViewProps) {
             <div className="flex items-center rounded-lg border border-stone-200 bg-stone-50 p-0.5">
               {MULTIPLIER_PRESETS.map((preset) => {
                 const active =
-                  targetWeightInput === "" && Math.abs(scaleFactor - preset) < 0.001;
+                  targetWeightInput === "" &&
+                  targetUnitsInput === "" &&
+                  Math.abs(scaleFactor - preset) < 0.001;
                 return (
                   <button
                     key={preset}
@@ -134,6 +220,22 @@ export function FormulaBenchView({ version }: FormulaBenchViewProps) {
               />
             </label>
 
+            {/* Target Units (when yieldUnits is set) */}
+            {baseYieldUnits !== null && (
+              <label className="flex items-center gap-1.5 text-xs text-zinc-600">
+                <span>Quero fazer (unidades):</span>
+                <input
+                  type="number"
+                  step="1"
+                  min="1"
+                  placeholder={String(baseYieldUnits)}
+                  value={targetUnitsInput}
+                  onChange={(e) => handleTargetUnitsChange(e.target.value)}
+                  className="w-24 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 font-mono text-xs font-medium text-zinc-900 tabular-nums placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none"
+                />
+              </label>
+            )}
+
             {isScaled && (
               <button
                 type="button"
@@ -157,6 +259,14 @@ export function FormulaBenchView({ version }: FormulaBenchViewProps) {
               <strong className="font-mono">
                 {formatGrams(scaledSummary.scaledTotalWeightGrams)}
               </strong>
+              {baseYieldUnits !== null && (
+                <>
+                  {" · "}
+                  <strong className="font-mono">
+                    {formatYieldUnits(baseYieldUnits * scaleFactor)}
+                  </strong>
+                </>
+              )}
               ). A porcentagem do padeiro permanece idêntica.
             </span>
           </div>

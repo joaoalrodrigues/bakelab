@@ -11,6 +11,9 @@ export interface RecipeDraftFormState {
   customCategory: string;
   commitMessage: string;
   isPublic: boolean;
+  yieldUnits: string;
+  yieldUnitWeightGrams: string;
+  yieldPanSize: string;
   instructions: string;
   rows: RecipeDraftIngredient[];
 }
@@ -70,6 +73,9 @@ export function areDraftStatesEqual(
     a.customCategory !== b.customCategory ||
     a.commitMessage !== b.commitMessage ||
     a.isPublic !== b.isPublic ||
+    a.yieldUnits !== b.yieldUnits ||
+    a.yieldUnitWeightGrams !== b.yieldUnitWeightGrams ||
+    a.yieldPanSize !== b.yieldPanSize ||
     a.instructions !== b.instructions ||
     a.rows.length !== b.rows.length
   ) {
@@ -184,6 +190,13 @@ export function parseStoredRecipeDraft(
       customCategory: state.customCategory,
       commitMessage: state.commitMessage,
       isPublic: state.isPublic,
+      yieldUnits: typeof state.yieldUnits === "string" ? state.yieldUnits : "",
+      yieldUnitWeightGrams:
+        typeof state.yieldUnitWeightGrams === "string"
+          ? state.yieldUnitWeightGrams
+          : "",
+      yieldPanSize:
+        typeof state.yieldPanSize === "string" ? state.yieldPanSize : "",
       instructions: state.instructions,
       rows: sanitizedRows,
     },

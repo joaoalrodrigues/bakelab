@@ -95,6 +95,9 @@ export default async function EditRecipePage({
       initialCategory={recipe.category}
       initialIsPublic={recipe.isPublic}
       initialInstructions={sourceVersion.instructions}
+      initialYieldUnits={sourceVersion.yieldUnits}
+      initialYieldUnitWeightGrams={sourceVersion.yieldUnitWeightGrams}
+      initialYieldPanSize={sourceVersion.yieldPanSize}
       initialIngredients={sourceVersion.ingredients.map((ing) => ({
         name: ing.name,
         weightGrams: ing.weightGrams,

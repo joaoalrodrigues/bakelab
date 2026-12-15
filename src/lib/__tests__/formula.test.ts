@@ -2,8 +2,12 @@ import assert from "node:assert/strict";
 import {
   computeFormulaSummary,
   scaleFactorFromTargetWeight,
+  scaleFactorFromTargetUnits,
   formatGrams,
   formatPct,
+  formatYieldUnits,
+  formatYieldSummary,
+  hasYieldInfo,
 } from "../formula";
 import { diffVersions, type VersionSnapshot } from "../diff";
 
@@ -78,5 +82,80 @@ assert.equal(diff.ingredientStats.modified, 1);
 assert.equal(diff.ingredientStats.unchanged, 2);
 assert.equal(diff.instructionStats.addedLines, 2);
 assert.equal(diff.instructionStats.removedLines, 1);
+assert.equal(diff.yieldDiff.changed, false);
+
+// 5. Yield scaling & formatting helpers
+assert.equal(scaleFactorFromTargetUnits(12, 24), 2);
+assert.equal(scaleFactorFromTargetUnits(10, 5), 0.5);
+assert.equal(scaleFactorFromTargetUnits(0, 10), 1);
+assert.equal(scaleFactorFromTargetUnits(10, -2), 1);
+
+const scaledByUnits = computeFormulaSummary(
+  summary.ingredients,
+  scaleFactorFromTargetUnits(12, 18)
+);
+assert.equal(scaledByUnits.scaleFactor, 1.5);
+assert.equal(scaledByUnits.scaledTotalWeightGrams, 1477.5);
+assert.equal(scaledByUnits.ingredients[2].bakersPct, 75);
+
+assert.equal(hasYieldInfo(null), false);
+assert.equal(hasYieldInfo({}), false);
+assert.equal(hasYieldInfo({ yieldPanSize: "   " }), false);
+assert.equal(hasYieldInfo({ yieldUnits: 12 }), true);
+assert.equal(hasYieldInfo({ yieldPanSize: "forma de bolo inglês 22 cm" }), true);
+
+assert.equal(formatYieldUnits(1), "1 unidade");
+assert.equal(formatYieldUnits(12), "12 unidades");
+assert.equal(formatYieldUnits(1.5), "1.5 unidades");
+
+assert.equal(
+  formatYieldSummary({
+    yieldUnits: 12,
+    yieldUnitWeightGrams: 80,
+    yieldPanSize: "forma de bolo inglês 22 cm",
+  }),
+  "12 unidades · 80 g/un · forma de bolo inglês 22 cm"
+);
+assert.equal(
+  formatYieldSummary(
+    { yieldUnits: 12, yieldUnitWeightGrams: 80 },
+    1.5
+  ),
+  "18 unidades · 80 g/un"
+);
+assert.equal(formatYieldSummary({}), null);
+
+// 6. Yield diff across versions (old formula without yield -> new with yield -> updated)
+const vWithYield: VersionSnapshot = {
+  ...v2,
+  versionNumber: 3,
+  yieldUnits: 12,
+  yieldUnitWeightGrams: 80,
+  yieldPanSize: "forma de bolo inglês 22 cm",
+};
+
+const yieldAddedDiff = diffVersions(v1, vWithYield);
+assert.equal(yieldAddedDiff.yieldDiff.changed, true);
+assert.equal(yieldAddedDiff.yieldDiff.unitsChanged, true);
+assert.equal(yieldAddedDiff.yieldDiff.unitWeightChanged, true);
+assert.equal(yieldAddedDiff.yieldDiff.panSizeChanged, true);
+assert.equal(yieldAddedDiff.yieldDiff.left.yieldUnits, null);
+assert.equal(yieldAddedDiff.yieldDiff.right.yieldUnits, 12);
+assert.equal(yieldAddedDiff.yieldDiff.deltaUnits, null);
+
+const vYieldUpdated: VersionSnapshot = {
+  ...vWithYield,
+  versionNumber: 4,
+  yieldUnits: 16,
+  yieldUnitWeightGrams: 75,
+  yieldPanSize: null,
+};
+
+const yieldUpdatedDiff = diffVersions(vWithYield, vYieldUpdated);
+assert.equal(yieldUpdatedDiff.yieldDiff.changed, true);
+assert.equal(yieldUpdatedDiff.yieldDiff.deltaUnits, 4);
+assert.equal(yieldUpdatedDiff.yieldDiff.deltaUnitWeightGrams, -5);
+assert.equal(yieldUpdatedDiff.yieldDiff.panSizeChanged, true);
+assert.equal(yieldUpdatedDiff.yieldDiff.right.yieldPanSize, null);
 
 console.log("All formula & diff tests passed!");

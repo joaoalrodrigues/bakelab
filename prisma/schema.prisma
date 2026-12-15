@@ -69,9 +69,12 @@ model RecipeVersion {
   versionNumber Int
   title         String
   category      String
-  commitMessage String
-  instructions  String       @db.Text
-  ingredients   Ingredient[]
+  commitMessage        String
+  instructions         String       @db.Text
+  yieldUnits           Int?
+  yieldUnitWeightGrams Float?
+  yieldPanSize         String?
+  ingredients          Ingredient[]
   bakeLogs      BakeLog[]
   createdAt     DateTime     @default(now())
 

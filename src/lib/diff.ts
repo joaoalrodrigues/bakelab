@@ -7,8 +7,28 @@ export interface VersionSnapshot {
   category: string;
   commitMessage: string;
   instructions: string;
+  yieldUnits?: number | null;
+  yieldUnitWeightGrams?: number | null;
+  yieldPanSize?: string | null;
   createdAt: Date | string;
   ingredients: FormulaIngredientInput[];
+}
+
+export interface NormalizedYieldSnapshot {
+  yieldUnits: number | null;
+  yieldUnitWeightGrams: number | null;
+  yieldPanSize: string | null;
+}
+
+export interface YieldDiff {
+  changed: boolean;
+  unitsChanged: boolean;
+  unitWeightChanged: boolean;
+  panSizeChanged: boolean;
+  left: NormalizedYieldSnapshot;
+  right: NormalizedYieldSnapshot;
+  deltaUnits: number | null;
+  deltaUnitWeightGrams: number | null;
 }
 
 export interface IngredientDiffSide {
@@ -49,6 +69,7 @@ export interface VersionDiffResult {
   rightVersion: VersionSnapshot;
   titleChanged: boolean;
   categoryChanged: boolean;
+  yieldDiff: YieldDiff;
   totalWeightLeft: number;
   totalWeightRight: number;
   totalWeightDelta: number;
@@ -303,6 +324,66 @@ export function diffInstructionsSideBySide(
   return { rows, addedLines, removedLines };
 }
 
+function normalizeYield(version: VersionSnapshot): NormalizedYieldSnapshot {
+  const yieldUnits =
+    typeof version.yieldUnits === "number" &&
+    Number.isFinite(version.yieldUnits) &&
+    version.yieldUnits > 0
+      ? Math.round(version.yieldUnits)
+      : null;
+
+  const yieldUnitWeightGrams =
+    typeof version.yieldUnitWeightGrams === "number" &&
+    Number.isFinite(version.yieldUnitWeightGrams) &&
+    version.yieldUnitWeightGrams > 0
+      ? version.yieldUnitWeightGrams
+      : null;
+
+  const yieldPanSize =
+    typeof version.yieldPanSize === "string" &&
+    version.yieldPanSize.trim().length > 0
+      ? version.yieldPanSize.trim()
+      : null;
+
+  return {
+    yieldUnits,
+    yieldUnitWeightGrams,
+    yieldPanSize,
+  };
+}
+
+export function diffYield(
+  leftVersion: VersionSnapshot,
+  rightVersion: VersionSnapshot
+): YieldDiff {
+  const left = normalizeYield(leftVersion);
+  const right = normalizeYield(rightVersion);
+
+  const unitsChanged = left.yieldUnits !== right.yieldUnits;
+  const unitWeightChanged = !approxEqual(
+    left.yieldUnitWeightGrams,
+    right.yieldUnitWeightGrams
+  );
+  const panSizeChanged = left.yieldPanSize !== right.yieldPanSize;
+
+  return {
+    changed: unitsChanged || unitWeightChanged || panSizeChanged,
+    unitsChanged,
+    unitWeightChanged,
+    panSizeChanged,
+    left,
+    right,
+    deltaUnits:
+      left.yieldUnits !== null && right.yieldUnits !== null
+        ? right.yieldUnits - left.yieldUnits
+        : null,
+    deltaUnitWeightGrams:
+      left.yieldUnitWeightGrams !== null && right.yieldUnitWeightGrams !== null
+        ? right.yieldUnitWeightGrams - left.yieldUnitWeightGrams
+        : null,
+  };
+}
+
 export function diffVersions(
   leftVersion: VersionSnapshot,
   rightVersion: VersionSnapshot
@@ -327,11 +408,14 @@ export function diffVersions(
     rightVersion.instructions
   );
 
+  const yieldDiff = diffYield(leftVersion, rightVersion);
+
   return {
     leftVersion,
     rightVersion,
     titleChanged: leftVersion.title !== rightVersion.title,
     categoryChanged: leftVersion.category !== rightVersion.category,
+    yieldDiff,
     totalWeightLeft: leftSummary.totalWeightGrams,
     totalWeightRight: rightSummary.totalWeightGrams,
     totalWeightDelta:

@@ -15,6 +15,9 @@ export interface CommitRecipePayload {
   commitMessage: string;
   instructions: string;
   ingredients: FormulaIngredientInput[];
+  yieldUnits?: number | null;
+  yieldUnitWeightGrams?: number | null;
+  yieldPanSize?: string | null;
   isPublic?: boolean;
   forkedFromId?: string | null;
 }
@@ -55,7 +58,58 @@ function validateRecipePayload(payload: CommitRecipePayload): string | null {
     return "Marque pelo menos um ingrediente como Farinha Base (100%) para calcular a Porcentagem do Padeiro.";
   }
 
+  if (payload.yieldUnits !== undefined && payload.yieldUnits !== null) {
+    if (
+      !Number.isFinite(payload.yieldUnits) ||
+      !Number.isInteger(payload.yieldUnits) ||
+      payload.yieldUnits <= 0
+    ) {
+      return "O número de unidades/porções deve ser um número inteiro maior que zero.";
+    }
+  }
+
+  if (
+    payload.yieldUnitWeightGrams !== undefined &&
+    payload.yieldUnitWeightGrams !== null
+  ) {
+    if (
+      !Number.isFinite(payload.yieldUnitWeightGrams) ||
+      payload.yieldUnitWeightGrams <= 0
+    ) {
+      return "O peso por unidade deve ser maior que 0 g.";
+    }
+  }
+
+  if (payload.yieldPanSize !== undefined && payload.yieldPanSize !== null) {
+    if (payload.yieldPanSize.trim().length > 120) {
+      return "O tamanho da forma deve ter no máximo 120 caracteres.";
+    }
+  }
+
   return null;
+}
+
+function normalizeYield(payload: CommitRecipePayload) {
+  const yieldUnits =
+    payload.yieldUnits !== undefined &&
+    payload.yieldUnits !== null &&
+    Number.isFinite(payload.yieldUnits) &&
+    payload.yieldUnits > 0
+      ? Math.round(payload.yieldUnits)
+      : null;
+
+  const yieldUnitWeightGrams =
+    payload.yieldUnitWeightGrams !== undefined &&
+    payload.yieldUnitWeightGrams !== null &&
+    Number.isFinite(payload.yieldUnitWeightGrams) &&
+    payload.yieldUnitWeightGrams > 0
+      ? Number(payload.yieldUnitWeightGrams)
+      : null;
+
+  const trimmedPan = payload.yieldPanSize?.trim() ?? "";
+  const yieldPanSize = trimmedPan.length > 0 ? trimmedPan : null;
+
+  return { yieldUnits, yieldUnitWeightGrams, yieldPanSize };
 }
 
 function normalizeIngredients(ingredients: FormulaIngredientInput[]) {
@@ -90,6 +144,7 @@ export async function createRecipeAction(
   const cleanCommit = payload.commitMessage.trim();
   const cleanInstructions = payload.instructions.trim();
   const cleanIngredients = normalizeIngredients(payload.ingredients);
+  const cleanYield = normalizeYield(payload);
   const cleanForkedFromId = payload.forkedFromId?.trim() || null;
 
   try {
@@ -124,6 +179,9 @@ export async function createRecipeAction(
           category: cleanCategory,
           commitMessage: cleanCommit,
           instructions: cleanInstructions,
+          yieldUnits: cleanYield.yieldUnits,
+          yieldUnitWeightGrams: cleanYield.yieldUnitWeightGrams,
+          yieldPanSize: cleanYield.yieldPanSize,
           ingredients: {
             create: cleanIngredients,
           },
@@ -181,6 +239,7 @@ export async function commitNewVersionAction(
   const cleanCommit = payload.commitMessage.trim();
   const cleanInstructions = payload.instructions.trim();
   const cleanIngredients = normalizeIngredients(payload.ingredients);
+  const cleanYield = normalizeYield(payload);
 
   try {
     const result = await prisma.$transaction(async (tx) => {
@@ -215,6 +274,9 @@ export async function commitNewVersionAction(
           category: cleanCategory,
           commitMessage: cleanCommit,
           instructions: cleanInstructions,
+          yieldUnits: cleanYield.yieldUnits,
+          yieldUnitWeightGrams: cleanYield.yieldUnitWeightGrams,
+          yieldPanSize: cleanYield.yieldPanSize,
           ingredients: {
             create: cleanIngredients,
           },

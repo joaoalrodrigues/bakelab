@@ -35,6 +35,9 @@ const baseState: RecipeDraftFormState = {
   customCategory: "",
   commitMessage: "Versão inicial da fórmula",
   isPublic: false,
+  yieldUnits: "12",
+  yieldUnitWeightGrams: "80",
+  yieldPanSize: "forma de bolo inglês 22 cm",
   instructions: "Autólise 45 min",
   rows: [
     {
@@ -87,6 +90,39 @@ const modifiedState: RecipeDraftFormState = {
   title: "Pão Campagne 75%",
 };
 assert.equal(areDraftStatesEqual(baseState, modifiedState), false);
+
+const yieldModifiedState: RecipeDraftFormState = {
+  ...baseState,
+  yieldUnits: "16",
+};
+assert.equal(areDraftStatesEqual(baseState, yieldModifiedState), false);
+
+// Legacy stored draft without yield fields remains compatible
+const legacyDraftRaw = JSON.stringify({
+  version: 1,
+  userId: "user-1",
+  mode: "create",
+  recipeId: null,
+  savedAt: sampleDate.getTime(),
+  state: {
+    title: "Pão Antigo",
+    categorySelect: "Pães",
+    customCategory: "",
+    commitMessage: "v1",
+    isPublic: false,
+    instructions: "Assar",
+    rows: baseState.rows,
+  },
+});
+const parsedLegacyDraft = parseStoredRecipeDraft(
+  legacyDraftRaw,
+  "user-1",
+  "create"
+);
+assert.ok(parsedLegacyDraft);
+assert.equal(parsedLegacyDraft.state.yieldUnits, "");
+assert.equal(parsedLegacyDraft.state.yieldUnitWeightGrams, "");
+assert.equal(parsedLegacyDraft.state.yieldPanSize, "");
 
 // 4. Write, read, and user isolation
 const storage = createMemoryStorage();

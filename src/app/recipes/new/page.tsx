@@ -86,6 +86,9 @@ export default async function NewRecipePage({
       initialIsPublic={false}
       initialCommitMessage={`Fork de ${authorHandle} em ${formattedDate}`}
       initialInstructions={sourceVersion.instructions}
+      initialYieldUnits={sourceVersion.yieldUnits}
+      initialYieldUnitWeightGrams={sourceVersion.yieldUnitWeightGrams}
+      initialYieldPanSize={sourceVersion.yieldPanSize}
       initialIngredients={sourceVersion.ingredients.map((ing) => ({
         name: ing.name,
         weightGrams: ing.weightGrams,

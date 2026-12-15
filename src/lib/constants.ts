@@ -69,6 +69,10 @@ export function normalizeUserPlan(plan?: string | null): UserPlan {
   return upper === "PRO" ? "PRO" : DEFAULT_USER_PLAN;
 }
 
+export function canUseCostFeatures(plan?: string | null): boolean {
+  return normalizeUserPlan(plan) === "PRO";
+}
+
 export function isDemoPlanSwitcherEnabled(): boolean {
   return (
     process.env.NODE_ENV !== "production" ||

@@ -28,6 +28,7 @@ interface VersionHistoryDiffProps {
   versions: VersionSnapshot[];
   activeViewVersionNumber: number;
   currency?: CurrencyCode;
+  showCosts?: boolean;
   isOwner?: boolean;
   onSelectVersionToView: (versionNumber: number) => void;
 }
@@ -47,6 +48,7 @@ export function VersionHistoryDiff({
   versions,
   activeViewVersionNumber,
   currency = DEFAULT_CURRENCY,
+  showCosts = true,
   isOwner = false,
   onSelectVersionToView,
 }: VersionHistoryDiffProps) {
@@ -171,7 +173,7 @@ export function VersionHistoryDiff({
                         </span>
                       </>
                     )}
-                    {summary.hasPricing && (
+                    {showCosts && summary.hasPricing && (
                       <>
                         <span>•</span>
                         <span className="font-mono text-zinc-700">
@@ -313,7 +315,7 @@ export function VersionHistoryDiff({
                     ~ rendimento alterado
                   </span>
                 )}
-                {diff.costChanged && (
+                {showCosts && diff.costChanged && (
                   <span className="rounded bg-amber-100 px-2 py-0.5 font-semibold text-amber-900">
                     ~ custo alterado
                   </span>
@@ -328,7 +330,7 @@ export function VersionHistoryDiff({
                   {formatGrams(diff.totalWeightRight)} (
                   {formatDelta(diff.totalWeightDelta, "g")})
                 </span>
-                {diff.hasAnyCost && (
+                {showCosts && diff.hasAnyCost && (
                   <span className="text-zinc-600 tabular-nums">
                     Custo total: {formatCurrency(diff.totalCostLeft, currency)} →{" "}
                     {formatCurrency(diff.totalCostRight, currency)} (
@@ -503,7 +505,7 @@ export function VersionHistoryDiff({
             )}
 
             {/* Cost changes summary if any */}
-            {diff.costChanged && (
+            {showCosts && diff.costChanged && (
               <div className="overflow-hidden rounded-lg border border-stone-200">
                 <div className="border-b border-stone-200 bg-stone-50 px-4 py-2.5 text-xs font-semibold text-zinc-700">
                   Alterações de Custo
@@ -723,7 +725,7 @@ export function VersionHistoryDiff({
                                     Base alterada
                                   </span>
                                 )}
-                                {row.priceChanged && row.status === "modified" && (
+                                {showCosts && row.priceChanged && row.status === "modified" && (
                                   <span className="rounded border border-amber-300 bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] text-amber-900">
                                     Preço alterado
                                   </span>
@@ -778,7 +780,8 @@ export function VersionHistoryDiff({
                                       {formatPct(row.left.bakersPct)}
                                     </span>
                                   </div>
-                                  {diff.hasAnyCost &&
+                                  {showCosts &&
+                                    diff.hasAnyCost &&
                                     row.left.cost !== null && (
                                       <div className="mt-0.5 text-[11px] text-zinc-500">
                                         {formatCurrency(row.left.cost, currency)}
@@ -819,7 +822,8 @@ export function VersionHistoryDiff({
                                       {formatPct(row.right.bakersPct)}
                                     </span>
                                   </div>
-                                  {diff.hasAnyCost &&
+                                  {showCosts &&
+                                    diff.hasAnyCost &&
                                     row.right.cost !== null && (
                                       <div className="mt-0.5 text-[11px] text-zinc-500">
                                         {formatCurrency(
@@ -869,7 +873,8 @@ export function VersionHistoryDiff({
                                       {formatDelta(row.deltaPct, "%")}
                                     </div>
                                   )}
-                                  {diff.hasAnyCost &&
+                                  {showCosts &&
+                                    diff.hasAnyCost &&
                                     row.deltaCost !== null && (
                                       <div
                                         className={`text-[11px] font-medium ${

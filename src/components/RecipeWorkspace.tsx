@@ -19,6 +19,7 @@ import {
   User,
 } from "lucide-react";
 import type { AuthUser } from "@/lib/auth";
+import { canUseCostFeatures } from "@/lib/constants";
 import type { RecipeDetailData } from "@/lib/recipes-data";
 import {
   deleteRecipeAction,
@@ -41,6 +42,9 @@ export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
   const isOwner = Boolean(
     currentUser && recipe.authorId && recipe.authorId === currentUser.id
   );
+  const canUseCosts = isOwner
+    ? canUseCostFeatures(currentUser?.plan)
+    : canUseCostFeatures(recipe.authorPlan);
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("formula");
   const [selectedVersionNumber, setSelectedVersionNumber] = useState<number>(
@@ -162,17 +166,19 @@ export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
                 Renomear / Categoria
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setIsEditingPrices((prev) => !prev);
-                  setIsEditingMetadata(false);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-stone-100"
-              >
-                <Coins className="h-3.5 w-3.5 text-amber-700" />
-                Atualizar preços
-              </button>
+              {canUseCosts && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsEditingPrices((prev) => !prev);
+                    setIsEditingMetadata(false);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-stone-100"
+                >
+                  <Coins className="h-3.5 w-3.5 text-amber-700" />
+                  Atualizar preços
+                </button>
+              )}
 
               <Link
                 href={`/recipes/${recipe.id}/edit${
@@ -416,7 +422,7 @@ export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
           />
         )}
 
-        {isEditingPrices && isOwner && latestVersion && (
+        {isEditingPrices && isOwner && canUseCosts && latestVersion && (
           <RecipePriceEditorForm
             key={latestVersion.id}
             recipeId={recipe.id}
@@ -499,6 +505,7 @@ export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
           key={activeVersion.id}
           version={activeVersion}
           currency={recipe.authorCurrency}
+          showCosts={canUseCosts}
         />
       ) : (
         <VersionHistoryDiff
@@ -506,6 +513,7 @@ export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
           versions={recipe.versions}
           activeViewVersionNumber={activeVersion.versionNumber}
           currency={recipe.authorCurrency}
+          showCosts={canUseCosts}
           isOwner={isOwner}
           onSelectVersionToView={handleSelectVersionFromHistory}
         />

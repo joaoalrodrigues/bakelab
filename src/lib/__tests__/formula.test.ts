@@ -13,12 +13,21 @@ import {
   hasYieldInfo,
 } from "../formula";
 import {
+  canUseCostFeatures,
   DEFAULT_CURRENCY,
   DEFAULT_USER_PLAN,
   isDemoPlanSwitcherEnabled,
   normalizeCurrency,
   normalizeUserPlan,
 } from "../constants";
+import {
+  appendRowToEditorGroup,
+  groupEditorRows,
+  moveEditorGroup,
+  moveRowWithinGroup,
+  renameEditorGroup,
+  ungroupEditorSection,
+} from "../editor-groups";
 import {
   applyCatalogPricesToIngredients,
   buildCatalogPriceMap,
@@ -491,5 +500,49 @@ assert.equal(butterRow.right?.groupName, "Recheio");
 // Old ungrouped formulas report hasAnyGroup = false
 assert.equal(diff.hasAnyGroup, false);
 assert.equal(diff.groupsChanged, false);
+
+// 13. PRO cost capability helper & editor group manipulation helpers
+assert.equal(canUseCostFeatures(undefined), false);
+assert.equal(canUseCostFeatures("FREE"), false);
+assert.equal(canUseCostFeatures("pro"), true);
+assert.equal(canUseCostFeatures("PRO"), true);
+
+const editorRows = [
+  { id: "1", name: "Farinha", groupName: "Massa" },
+  { id: "2", name: "Água", groupName: "Massa" },
+  { id: "3", name: "Açúcar", groupName: "Recheio" },
+  { id: "4", name: "Sal", groupName: "" },
+];
+
+const sections = groupEditorRows(editorRows);
+assert.equal(sections.length, 3);
+assert.equal(sections[0].name, "Massa");
+assert.equal(sections[0].items.length, 2);
+assert.equal(sections[1].name, "Recheio");
+assert.equal(sections[2].name, null);
+
+const renamed = renameEditorGroup(editorRows, "massa", "Massa Principal");
+assert.equal(renamed[0].groupName, "Massa Principal");
+assert.equal(renamed[1].groupName, "Massa Principal");
+assert.equal(renamed[2].groupName, "Recheio");
+
+const appended = appendRowToEditorGroup(editorRows, "massa", {
+  id: "5",
+  name: "Fermento",
+  groupName: "Massa",
+});
+assert.equal(appended[2].id, "5");
+assert.equal(appended.length, 5);
+
+const movedGroup = moveEditorGroup(editorRows, "recheio", -1);
+assert.equal(movedGroup[0].id, "3");
+assert.equal(movedGroup[1].id, "1");
+
+const movedItem = moveRowWithinGroup(editorRows, 0, 1);
+assert.equal(movedItem[0].id, "2");
+assert.equal(movedItem[1].id, "1");
+
+const ungrouped = ungroupEditorSection(editorRows, "recheio");
+assert.equal(ungrouped[2].groupName, "");
 
 console.log("All formula & diff tests passed!");

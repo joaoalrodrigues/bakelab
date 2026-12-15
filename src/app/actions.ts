@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import {
+  canUseCostFeatures,
   isDemoPlanSwitcherEnabled,
   SUPPORTED_CURRENCIES,
   USER_PLANS,
@@ -11,6 +12,7 @@ import {
   type UserPlan,
 } from "@/lib/constants";
 import {
+  getIngredientGroupKey,
   normalizeIngredientName,
   type FormulaIngredientInput,
 } from "@/lib/formula";
@@ -164,17 +166,48 @@ function normalizeIngredients(ingredients: FormulaIngredientInput[]) {
     });
 }
 
+type PreviousIngredientPrice = {
+  name: string;
+  groupName: string | null;
+  pricePerKg: number | null;
+  isPriceOverride: boolean;
+};
+
 async function resolveIngredientsSnapshotForCommit(
   tx: Pick<typeof prisma, "userIngredientPrice">,
   userId: string,
   userPlan: UserPlan,
-  ingredients: ReturnType<typeof normalizeIngredients>
+  ingredients: ReturnType<typeof normalizeIngredients>,
+  previousIngredients: PreviousIngredientPrice[] = []
 ) {
-  if (userPlan !== "PRO") {
-    return ingredients.map((ing) => ({
-      ...ing,
-      isPriceOverride: false,
-    }));
+  if (!canUseCostFeatures(userPlan)) {
+    const exactPool = new Map<string, PreviousIngredientPrice[]>();
+    const namePool = new Map<string, PreviousIngredientPrice[]>();
+
+    for (const prev of previousIngredients) {
+      const exactKey = `${getIngredientGroupKey(prev.groupName)}::${normalizeIngredientName(prev.name)}`;
+      const exactList = exactPool.get(exactKey) ?? [];
+      exactList.push(prev);
+      exactPool.set(exactKey, exactList);
+
+      const nameKey = normalizeIngredientName(prev.name);
+      const nameList = namePool.get(nameKey) ?? [];
+      nameList.push(prev);
+      namePool.set(nameKey, nameList);
+    }
+
+    return ingredients.map((ing) => {
+      const exactKey = `${getIngredientGroupKey(ing.groupName)}::${normalizeIngredientName(ing.name)}`;
+      const matched =
+        exactPool.get(exactKey)?.shift() ??
+        namePool.get(normalizeIngredientName(ing.name))?.shift();
+
+      return {
+        ...ing,
+        pricePerKg: matched?.pricePerKg ?? null,
+        isPriceOverride: matched?.isPriceOverride ?? false,
+      };
+    });
   }
 
   const catalogRows = await tx.userIngredientPrice.findMany({
@@ -332,7 +365,18 @@ export async function commitNewVersionAction(
           versions: {
             orderBy: { versionNumber: "desc" },
             take: 1,
-            select: { versionNumber: true },
+            select: {
+              versionNumber: true,
+              ingredients: {
+                orderBy: { sortOrder: "asc" },
+                select: {
+                  name: true,
+                  groupName: true,
+                  pricePerKg: true,
+                  isPriceOverride: true,
+                },
+              },
+            },
           },
         },
       });
@@ -345,15 +389,17 @@ export async function commitNewVersionAction(
         throw new Error("FORBIDDEN");
       }
 
+      const latestVersion = existing.versions[0];
       const latestNum =
-        existing.versions[0]?.versionNumber ?? existing.currentVersionNumber;
+        latestVersion?.versionNumber ?? existing.currentVersionNumber;
       const nextVersionNumber = latestNum + 1;
 
       const snapshotIngredients = await resolveIngredientsSnapshotForCommit(
         tx,
         user.id,
         user.plan,
-        cleanIngredients
+        cleanIngredients,
+        latestVersion?.ingredients ?? []
       );
 
       await tx.recipeVersion.create({
@@ -1094,6 +1140,14 @@ export async function updateRecipePricesAction(
     return {
       ok: false,
       error: "Você precisa estar autenticado para atualizar os preços.",
+    };
+  }
+
+  if (!canUseCostFeatures(user.plan)) {
+    return {
+      ok: false,
+      error:
+        "A precificação e atualização de custos estão disponíveis apenas no plano PRO.",
     };
   }
 

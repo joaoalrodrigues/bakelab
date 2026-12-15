@@ -152,7 +152,7 @@ export default async function AccountSettingsPage() {
             </h2>
             <p className="mt-0.5 text-xs text-zinc-500">
               {isDemoPlanSwitcherEnabled()
-                ? "Compare o fluxo de precificação por receita (Gratuito) e o catálogo global sincronizado (PRO)."
+                ? "Compare o fluxo essencial (Gratuito) e os recursos de Custos & Catálogo Meus Insumos (PRO)."
                 : "Seu plano atual no FornoLab."}
             </p>
           </div>
@@ -174,8 +174,8 @@ export default async function AccountSettingsPage() {
             <div className="flex flex-col gap-2 text-xs text-zinc-600 sm:flex-row sm:items-center sm:justify-between">
               <p>
                 {account.plan === "PRO"
-                  ? "Seu plano PRO inclui o catálogo global Meus Insumos sincronizado com todas as suas fórmulas."
-                  : "Seu plano Gratuito permite cadastrar e atualizar o preço por kg diretamente em cada receita."}
+                  ? "Seu plano PRO inclui cálculo de custos por receita/unidade e o catálogo global Meus Insumos sincronizado."
+                  : "Seu plano Gratuito inclui fórmulas com Porcentagem do Padeiro, Rendimento, Grupos, Escala de bancada e Histórico."}
               </p>
               {account.plan === "PRO" && (
                 <Link
@@ -195,9 +195,14 @@ export default async function AccountSettingsPage() {
       <section className="overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 bg-stone-50/80 px-5 py-3.5">
           <div>
-            <h2 className="text-sm font-semibold text-zinc-900">
-              Moeda &amp; Custo das Fórmulas
-            </h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold text-zinc-900">
+                Moeda &amp; Custo das Fórmulas
+              </h2>
+              <span className="rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-900">
+                PRO
+              </span>
+            </div>
             <p className="mt-0.5 text-xs text-zinc-500">
               Define o símbolo e a formatação local usada nos preços por kg e no
               cálculo de custo das suas receitas.
@@ -205,7 +210,14 @@ export default async function AccountSettingsPage() {
           </div>
         </div>
 
-        <div className="p-5">
+        <div className="space-y-3 p-5">
+          {account.plan !== "PRO" && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-950">
+              A precificação por kg e o cálculo de custos fazem parte do plano{" "}
+              <strong>PRO</strong>. Você já pode deixar sua moeda preferida
+              configurada abaixo.
+            </div>
+          )}
           <CurrencySettingsForm initialCurrency={account.currency} />
         </div>
       </section>

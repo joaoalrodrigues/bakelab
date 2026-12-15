@@ -20,6 +20,7 @@ import { MarkdownPreview } from "@/components/MarkdownPreview";
 interface FormulaBenchViewProps {
   version: VersionSnapshot;
   currency?: CurrencyCode;
+  showCosts?: boolean;
 }
 
 const MULTIPLIER_PRESETS = [0.5, 1, 1.5, 2, 3];
@@ -27,6 +28,7 @@ const MULTIPLIER_PRESETS = [0.5, 1, 1.5, 2, 3];
 export function FormulaBenchView({
   version,
   currency = DEFAULT_CURRENCY,
+  showCosts = true,
 }: FormulaBenchViewProps) {
   const baseSummary = useMemo(
     () => computeFormulaSummary(version.ingredients, 1),
@@ -51,9 +53,14 @@ export function FormulaBenchView({
     [version.ingredients, scaleFactor]
   );
 
+  const hasVisiblePricing = showCosts && scaledSummary.hasPricing;
+
   const costPerUnit = useMemo(
-    () => computeCostPerUnit(baseSummary.totalCost, baseYieldUnits),
-    [baseSummary.totalCost, baseYieldUnits]
+    () =>
+      hasVisiblePricing
+        ? computeCostPerUnit(baseSummary.totalCost, baseYieldUnits)
+        : null,
+    [baseSummary.totalCost, baseYieldUnits, hasVisiblePricing]
   );
 
   const isScaled = Math.abs(scaleFactor - 1) > 0.001;
@@ -98,7 +105,7 @@ export function FormulaBenchView({
   return (
     <div className="space-y-5">
       {/* Yield & Cost Summary Card (shown when yield or pricing info is present) */}
-      {(showYieldCard || scaledSummary.hasPricing) && (
+      {(showYieldCard || hasVisiblePricing) && (
         <div className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
@@ -110,7 +117,7 @@ export function FormulaBenchView({
                 )}
               </div>
               <h3 className="text-sm font-semibold text-zinc-900">
-                {showYieldCard && scaledSummary.hasPricing
+                {showYieldCard && hasVisiblePricing
                   ? "Rendimento & Custo da Fórmula"
                   : showYieldCard
                     ? "Rendimento da Fórmula"
@@ -158,7 +165,7 @@ export function FormulaBenchView({
                 </div>
               )}
 
-              {scaledSummary.hasPricing && (
+              {hasVisiblePricing && (
                 <div
                   className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 ${
                     isScaled
@@ -325,7 +332,7 @@ export function FormulaBenchView({
                   </strong>
                 </>
               )}
-              {scaledSummary.hasPricing && (
+              {hasVisiblePricing && (
                 <>
                   {" · custo da fornada: "}
                   <strong className="font-mono">
@@ -368,7 +375,7 @@ export function FormulaBenchView({
                     <th className="px-4 py-2.5">Ingrediente</th>
                     <th className="px-3 py-2.5 text-right">Peso</th>
                     <th className="px-3 py-2.5 text-right">% Padeiro</th>
-                    {scaledSummary.hasPricing && (
+                    {hasVisiblePricing && (
                       <th className="px-4 py-2.5 text-right">Custo</th>
                     )}
                   </tr>
@@ -379,7 +386,7 @@ export function FormulaBenchView({
                         <Fragment key={group.key}>
                           <tr className="border-t border-stone-200 bg-stone-100/85">
                             <td
-                              colSpan={scaledSummary.hasPricing ? 4 : 3}
+                              colSpan={hasVisiblePricing ? 4 : 3}
                               className="px-4 py-2"
                             >
                               <div className="flex items-center justify-between gap-2">
@@ -416,7 +423,7 @@ export function FormulaBenchView({
                                     </span>
                                   )}
                                 </div>
-                                {ing.pricePerKg !== null && (
+                                {showCosts && ing.pricePerKg !== null && (
                                   <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-zinc-400 tabular-nums">
                                     <span>
                                       {formatCurrency(ing.pricePerKg, currency)}/kg
@@ -451,7 +458,7 @@ export function FormulaBenchView({
                               <td className="px-3 py-3 text-right font-mono text-xs font-medium text-zinc-600 tabular-nums">
                                 {formatPct(ing.bakersPct)}
                               </td>
-                              {scaledSummary.hasPricing && (
+                              {hasVisiblePricing && (
                                 <td className="px-4 py-3 text-right font-mono text-xs tabular-nums">
                                   {ing.scaledCost !== null ? (
                                     <>
@@ -499,7 +506,7 @@ export function FormulaBenchView({
                             <td className="px-3 py-2 text-right font-mono font-semibold text-zinc-600 tabular-nums">
                               {formatPct(group.subtotalBakersPct)}
                             </td>
-                            {scaledSummary.hasPricing && (
+                            {hasVisiblePricing && (
                               <td className="px-4 py-2 text-right font-mono tabular-nums">
                                 {group.scaledSubtotalCost !== null ? (
                                   <>
@@ -553,7 +560,7 @@ export function FormulaBenchView({
                                 </span>
                               )}
                             </div>
-                            {ing.pricePerKg !== null && (
+                            {showCosts && ing.pricePerKg !== null && (
                               <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-zinc-400 tabular-nums">
                                 <span>
                                   {formatCurrency(ing.pricePerKg, currency)}/kg
@@ -588,7 +595,7 @@ export function FormulaBenchView({
                           <td className="px-3 py-3 text-right font-mono text-xs font-medium text-zinc-600 tabular-nums">
                             {formatPct(ing.bakersPct)}
                           </td>
-                          {scaledSummary.hasPricing && (
+                          {hasVisiblePricing && (
                             <td className="px-4 py-3 text-right font-mono text-xs tabular-nums">
                               {ing.scaledCost !== null ? (
                                 <>
@@ -626,7 +633,7 @@ export function FormulaBenchView({
                     <td className="px-3 py-2.5 text-right font-mono font-semibold text-amber-800 tabular-nums">
                       {scaledSummary.hasBaseFlour ? "100.0%" : "—"}
                     </td>
-                    {scaledSummary.hasPricing && <td className="px-4 py-2.5" />}
+                    {hasVisiblePricing && <td className="px-4 py-2.5" />}
                   </tr>
                   <tr className="border-t border-stone-200/80">
                     <td className="px-4 py-3 font-semibold text-zinc-900">
@@ -644,7 +651,7 @@ export function FormulaBenchView({
                           )
                         : "—"}
                     </td>
-                    {scaledSummary.hasPricing && (
+                    {hasVisiblePricing && (
                       <td className="px-4 py-3 text-right font-mono tabular-nums">
                         <div
                           className={`text-sm font-bold ${

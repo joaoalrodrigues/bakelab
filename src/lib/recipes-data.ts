@@ -3,6 +3,7 @@ import {
   normalizeCurrency,
   normalizeUserPlan,
   type CurrencyCode,
+  type UserPlan,
 } from "@/lib/constants";
 import { computeFormulaSummary, type FormulaIngredientInput } from "@/lib/formula";
 import {
@@ -46,6 +47,7 @@ export interface RecipeDetailData {
   authorName: string | null;
   authorUsername: string | null;
   authorCurrency: CurrencyCode;
+  authorPlan: UserPlan;
   title: string;
   category: string;
   isPublic: boolean;
@@ -437,6 +439,7 @@ export async function getRecipeById(
       authorName: row.author?.name ?? null,
       authorUsername: row.author?.username ?? null,
       authorCurrency: normalizeCurrency(row.author?.currency),
+      authorPlan: ownerPlan,
       title: row.title,
       category: row.category,
       isPublic: row.isPublic,

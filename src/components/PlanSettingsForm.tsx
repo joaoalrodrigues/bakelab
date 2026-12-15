@@ -36,8 +36,8 @@ export function PlanSettingsForm({ initialPlan }: PlanSettingsFormProps) {
       setSelected(res.data.plan);
       setFeedback(
         res.data.plan === "PRO"
-          ? "Plano PRO ativado para testes! O catálogo global de insumos já está liberado."
-          : "Plano Gratuito ativado. Você pode atualizar preços diretamente em cada receita."
+          ? "Plano PRO ativado para testes! Precificação de receitas e catálogo global Meus Insumos liberados."
+          : "Plano Gratuito ativado. Fórmulas com rendimento, grupos e escala continuam disponíveis."
       );
       router.refresh();
     });
@@ -67,8 +67,8 @@ export function PlanSettingsForm({ initialPlan }: PlanSettingsFormProps) {
             )}
           </div>
           <p className="mt-1.5 text-xs leading-relaxed text-zinc-600">
-            Cadastre e atualize preços por kg diretamente em cada receita, sem
-            precisar criar uma nova versão da fórmula.
+            Fórmulas com Porcentagem do Padeiro, Rendimento, Grupos de
+            ingredientes, Escala de bancada, Histórico e Diário de Fornada.
           </p>
         </button>
 
@@ -94,9 +94,9 @@ export function PlanSettingsForm({ initialPlan }: PlanSettingsFormProps) {
             )}
           </div>
           <p className="mt-1.5 text-xs leading-relaxed text-zinc-600">
-            Catálogo centralizado <strong>Meus Insumos</strong>: altere o preço
-            de um ingrediente uma única vez e todas as suas fórmulas sincronizam
-            automaticamente (com opção de sobrescrever por receita).
+            Tudo do Gratuito + <strong>Custos &amp; Precificação</strong> (preço/kg,
+            custo por fornada e por unidade) e catálogo{" "}
+            <strong>Meus Insumos</strong> sincronizado em todas as receitas.
           </p>
         </button>
       </div>

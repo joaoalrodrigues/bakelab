@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ShieldAlert } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
+import { getUserIngredientCatalog } from "@/lib/catalog-data";
 import { getRecipeById } from "@/lib/recipes-data";
 import { FormulaEditor } from "@/components/FormulaEditor";
 
@@ -85,18 +86,36 @@ export default async function EditRecipePage({
     parsedFromVersion !== null &&
     sourceVersion.versionNumber !== recipe.currentVersionNumber;
 
+  const catalogItems =
+    user.plan === "PRO"
+      ? (await getUserIngredientCatalog(user.id)).items.map((item) => ({
+          name: item.name,
+          pricePerKg: item.pricePerKg,
+        }))
+      : [];
+
   return (
     <FormulaEditor
       mode="edit"
+      userId={user.id}
+      currency={user.currency}
+      userPlan={user.plan}
+      catalogItems={catalogItems}
       recipeId={recipe.id}
       currentVersionNumber={recipe.currentVersionNumber}
       initialTitle={recipe.title}
       initialCategory={recipe.category}
       initialIsPublic={recipe.isPublic}
       initialInstructions={sourceVersion.instructions}
+      initialYieldUnits={sourceVersion.yieldUnits}
+      initialYieldUnitWeightGrams={sourceVersion.yieldUnitWeightGrams}
+      initialYieldPanSize={sourceVersion.yieldPanSize}
       initialIngredients={sourceVersion.ingredients.map((ing) => ({
         name: ing.name,
         weightGrams: ing.weightGrams,
+        pricePerKg: ing.pricePerKg ?? null,
+        isPriceOverride: Boolean(ing.isPriceOverride),
+        groupName: ing.groupName ?? null,
         isBaseFlour: ing.isBaseFlour,
       }))}
       forkedFromVersion={isForked ? sourceVersion.versionNumber : null}

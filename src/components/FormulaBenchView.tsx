@@ -1,11 +1,17 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { RotateCcw, Scale, Wheat } from "lucide-react";
+import { Fragment, useMemo, useState } from "react";
+import { Coins, Layers, RotateCcw, Scale, Wheat } from "lucide-react";
+import { DEFAULT_CURRENCY, type CurrencyCode } from "@/lib/constants";
 import {
+  computeCostPerUnit,
   computeFormulaSummary,
+  formatCurrency,
   formatGrams,
   formatPct,
+  formatYieldUnits,
+  hasYieldInfo,
+  scaleFactorFromTargetUnits,
   scaleFactorFromTargetWeight,
 } from "@/lib/formula";
 import type { VersionSnapshot } from "@/lib/diff";
@@ -13,11 +19,17 @@ import { MarkdownPreview } from "@/components/MarkdownPreview";
 
 interface FormulaBenchViewProps {
   version: VersionSnapshot;
+  currency?: CurrencyCode;
+  showCosts?: boolean;
 }
 
 const MULTIPLIER_PRESETS = [0.5, 1, 1.5, 2, 3];
 
-export function FormulaBenchView({ version }: FormulaBenchViewProps) {
+export function FormulaBenchView({
+  version,
+  currency = DEFAULT_CURRENCY,
+  showCosts = true,
+}: FormulaBenchViewProps) {
   const baseSummary = useMemo(
     () => computeFormulaSummary(version.ingredients, 1),
     [version.ingredients]
@@ -25,10 +37,30 @@ export function FormulaBenchView({ version }: FormulaBenchViewProps) {
 
   const [scaleFactor, setScaleFactor] = useState<number>(1);
   const [targetWeightInput, setTargetWeightInput] = useState<string>("");
+  const [targetUnitsInput, setTargetUnitsInput] = useState<string>("");
+
+  const baseYieldUnits =
+    typeof version.yieldUnits === "number" &&
+    Number.isFinite(version.yieldUnits) &&
+    version.yieldUnits > 0
+      ? version.yieldUnits
+      : null;
+
+  const showYieldCard = hasYieldInfo(version);
 
   const scaledSummary = useMemo(
     () => computeFormulaSummary(version.ingredients, scaleFactor),
     [version.ingredients, scaleFactor]
+  );
+
+  const hasVisiblePricing = showCosts && scaledSummary.hasPricing;
+
+  const costPerUnit = useMemo(
+    () =>
+      hasVisiblePricing
+        ? computeCostPerUnit(baseSummary.totalCost, baseYieldUnits)
+        : null,
+    [baseSummary.totalCost, baseYieldUnits, hasVisiblePricing]
   );
 
   const isScaled = Math.abs(scaleFactor - 1) > 0.001;
@@ -37,10 +69,12 @@ export function FormulaBenchView({ version }: FormulaBenchViewProps) {
     if (!Number.isFinite(value) || value <= 0) return;
     setScaleFactor(value);
     setTargetWeightInput("");
+    setTargetUnitsInput("");
   };
 
   const handleTargetWeightChange = (raw: string) => {
     setTargetWeightInput(raw);
+    setTargetUnitsInput("");
     const parsed = parseFloat(raw.replace(",", "."));
     if (Number.isFinite(parsed) && parsed > 0 && baseSummary.totalWeightGrams > 0) {
       setScaleFactor(
@@ -51,13 +85,128 @@ export function FormulaBenchView({ version }: FormulaBenchViewProps) {
     }
   };
 
+  const handleTargetUnitsChange = (raw: string) => {
+    setTargetUnitsInput(raw);
+    setTargetWeightInput("");
+    const parsed = parseFloat(raw.replace(",", "."));
+    if (Number.isFinite(parsed) && parsed > 0 && baseYieldUnits !== null) {
+      setScaleFactor(scaleFactorFromTargetUnits(baseYieldUnits, parsed));
+    } else if (raw.trim() === "") {
+      setScaleFactor(1);
+    }
+  };
+
   const resetScale = () => {
     setScaleFactor(1);
     setTargetWeightInput("");
+    setTargetUnitsInput("");
   };
 
   return (
     <div className="space-y-5">
+      {/* Yield & Cost Summary Card (shown when yield or pricing info is present) */}
+      {(showYieldCard || hasVisiblePricing) && (
+        <div className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-amber-200 bg-amber-50 text-amber-800">
+                {showYieldCard ? (
+                  <Layers className="h-3.5 w-3.5" />
+                ) : (
+                  <Coins className="h-3.5 w-3.5" />
+                )}
+              </div>
+              <h3 className="text-sm font-semibold text-zinc-900">
+                {showYieldCard && hasVisiblePricing
+                  ? "Rendimento & Custo da Fórmula"
+                  : showYieldCard
+                    ? "Rendimento da Fórmula"
+                    : "Custo da Fórmula"}
+              </h3>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {baseYieldUnits !== null && (
+                <div
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 ${
+                    isScaled
+                      ? "border-amber-300 bg-amber-50 text-amber-950"
+                      : "border-stone-200 bg-stone-50 text-zinc-800"
+                  }`}
+                >
+                  <span className="text-zinc-500">Porções:</span>
+                  <strong className="font-mono font-semibold tabular-nums">
+                    {formatYieldUnits(baseYieldUnits * scaleFactor)}
+                  </strong>
+                  {isScaled && (
+                    <span className="font-mono text-[11px] text-amber-800/80 tabular-nums">
+                      (orig: {formatYieldUnits(baseYieldUnits)})
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {typeof version.yieldUnitWeightGrams === "number" &&
+                version.yieldUnitWeightGrams > 0 && (
+                  <div className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50 px-3 py-1.5 text-zinc-800">
+                    <span className="text-zinc-500">Peso/unidade:</span>
+                    <strong className="font-mono font-semibold tabular-nums">
+                      {formatGrams(version.yieldUnitWeightGrams)}
+                    </strong>
+                  </div>
+                )}
+
+              {version.yieldPanSize && version.yieldPanSize.trim().length > 0 && (
+                <div className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50 px-3 py-1.5 text-zinc-800">
+                  <span className="text-zinc-500">Forma:</span>
+                  <strong className="font-medium text-zinc-900">
+                    {version.yieldPanSize.trim()}
+                  </strong>
+                </div>
+              )}
+
+              {hasVisiblePricing && (
+                <div
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 ${
+                    isScaled
+                      ? "border-amber-300 bg-amber-50 text-amber-950"
+                      : "border-emerald-200 bg-emerald-50/70 text-emerald-950"
+                  }`}
+                >
+                  <Coins className="h-3.5 w-3.5 shrink-0 text-amber-700" />
+                  <span className="text-zinc-600">
+                    {isScaled ? "Custo escalado:" : "Custo total:"}
+                  </span>
+                  <strong className="font-mono font-semibold tabular-nums">
+                    {formatCurrency(scaledSummary.scaledTotalCost, currency)}
+                  </strong>
+                  {isScaled && (
+                    <span className="font-mono text-[11px] text-amber-800/80 tabular-nums">
+                      (orig: {formatCurrency(baseSummary.totalCost, currency)})
+                    </span>
+                  )}
+                  {!scaledSummary.hasCompletePricing && (
+                    <span className="text-[11px] text-amber-800">
+                      · parcial ({scaledSummary.pricedIngredientsCount}/
+                      {scaledSummary.ingredients.length})
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {costPerUnit !== null && (
+                <div className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50 px-3 py-1.5 text-zinc-800">
+                  <span className="text-zinc-500">Custo/unidade:</span>
+                  <strong className="font-mono font-semibold tabular-nums">
+                    {formatCurrency(costPerUnit, currency)}
+                  </strong>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Kitchen Counter Scaler Bar */}
       <div className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -70,7 +219,7 @@ export function FormulaBenchView({ version }: FormulaBenchViewProps) {
                 Escala de Bancada (Visualização Proporcional)
               </h3>
               <p className="text-xs text-zinc-500">
-                Multiplique a receita ou defina o peso total desejado sem alterar a versão salva{" "}
+                Multiplique a receita, defina o peso total{baseYieldUnits !== null ? " ou escolha quantas unidades quer fazer" : ""} sem alterar a versão salva{" "}
                 <span className="font-mono font-semibold text-zinc-700">
                   v{version.versionNumber}
                 </span>
@@ -84,7 +233,9 @@ export function FormulaBenchView({ version }: FormulaBenchViewProps) {
             <div className="flex items-center rounded-lg border border-stone-200 bg-stone-50 p-0.5">
               {MULTIPLIER_PRESETS.map((preset) => {
                 const active =
-                  targetWeightInput === "" && Math.abs(scaleFactor - preset) < 0.001;
+                  targetWeightInput === "" &&
+                  targetUnitsInput === "" &&
+                  Math.abs(scaleFactor - preset) < 0.001;
                 return (
                   <button
                     key={preset}
@@ -134,6 +285,22 @@ export function FormulaBenchView({ version }: FormulaBenchViewProps) {
               />
             </label>
 
+            {/* Target Units (when yieldUnits is set) */}
+            {baseYieldUnits !== null && (
+              <label className="flex items-center gap-1.5 text-xs text-zinc-600">
+                <span>Quero fazer (unidades):</span>
+                <input
+                  type="number"
+                  step="1"
+                  min="1"
+                  placeholder={String(baseYieldUnits)}
+                  value={targetUnitsInput}
+                  onChange={(e) => handleTargetUnitsChange(e.target.value)}
+                  className="w-24 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 font-mono text-xs font-medium text-zinc-900 tabular-nums placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none"
+                />
+              </label>
+            )}
+
             {isScaled && (
               <button
                 type="button"
@@ -157,6 +324,22 @@ export function FormulaBenchView({ version }: FormulaBenchViewProps) {
               <strong className="font-mono">
                 {formatGrams(scaledSummary.scaledTotalWeightGrams)}
               </strong>
+              {baseYieldUnits !== null && (
+                <>
+                  {" · "}
+                  <strong className="font-mono">
+                    {formatYieldUnits(baseYieldUnits * scaleFactor)}
+                  </strong>
+                </>
+              )}
+              {hasVisiblePricing && (
+                <>
+                  {" · custo da fornada: "}
+                  <strong className="font-mono">
+                    {formatCurrency(scaledSummary.scaledTotalCost, currency)}
+                  </strong>
+                </>
+              )}
               ). A porcentagem do padeiro permanece idêntica.
             </span>
           </div>
@@ -176,6 +359,11 @@ export function FormulaBenchView({ version }: FormulaBenchViewProps) {
                 </h2>
               </div>
               <span className="font-mono text-xs text-zinc-500">
+                {scaledSummary.hasGroups
+                  ? `${scaledSummary.groups.length} ${
+                      scaledSummary.groups.length === 1 ? "seção" : "seções"
+                    } · `
+                  : ""}
                 {scaledSummary.ingredients.length} itens
               </span>
             </div>
@@ -186,50 +374,253 @@ export function FormulaBenchView({ version }: FormulaBenchViewProps) {
                   <tr className="border-b border-stone-200 text-[11px] font-semibold tracking-wider text-zinc-500 uppercase">
                     <th className="px-4 py-2.5">Ingrediente</th>
                     <th className="px-3 py-2.5 text-right">Peso</th>
-                    <th className="px-4 py-2.5 text-right">% Padeiro</th>
+                    <th className="px-3 py-2.5 text-right">% Padeiro</th>
+                    {hasVisiblePricing && (
+                      <th className="px-4 py-2.5 text-right">Custo</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-100">
-                  {scaledSummary.ingredients.map((ing, idx) => (
-                    <tr
-                      key={ing.id ?? `${ing.name}-${idx}`}
-                      className={
-                        ing.isBaseFlour
-                          ? "bg-amber-50/35"
-                          : "hover:bg-stone-50/60"
-                      }
-                    >
-                      <td className="px-4 py-3">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-medium text-zinc-900">
-                            {ing.name}
-                          </span>
-                          {ing.isBaseFlour && (
-                            <span className="rounded border border-amber-300/80 bg-amber-100/70 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-900">
-                              BASE
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-3 py-3 text-right font-mono tabular-nums">
-                        <span
-                          className={`text-base font-semibold ${
-                            isScaled ? "text-amber-900" : "text-zinc-900"
-                          }`}
+                  {scaledSummary.hasGroups
+                    ? scaledSummary.groups.map((group) => (
+                        <Fragment key={group.key}>
+                          <tr className="border-t border-stone-200 bg-stone-100/85">
+                            <td
+                              colSpan={hasVisiblePricing ? 4 : 3}
+                              className="px-4 py-2"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wide text-zinc-800 uppercase">
+                                  <Layers className="h-3.5 w-3.5 text-amber-700" />
+                                  {group.name ?? "Sem grupo"}
+                                </span>
+                                <span className="font-mono text-[11px] text-zinc-500">
+                                  {group.ingredients.length}{" "}
+                                  {group.ingredients.length === 1
+                                    ? "item"
+                                    : "itens"}
+                                </span>
+                              </div>
+                            </td>
+                          </tr>
+                          {group.ingredients.map((ing, idx) => (
+                            <tr
+                              key={ing.id ?? `${group.key}-${ing.name}-${idx}`}
+                              className={
+                                ing.isBaseFlour
+                                  ? "bg-amber-50/35"
+                                  : "hover:bg-stone-50/60"
+                              }
+                            >
+                              <td className="px-4 py-3">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-medium text-zinc-900">
+                                    {ing.name}
+                                  </span>
+                                  {ing.isBaseFlour && (
+                                    <span className="rounded border border-amber-300/80 bg-amber-100/70 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-900">
+                                      BASE
+                                    </span>
+                                  )}
+                                </div>
+                                {showCosts && ing.pricePerKg !== null && (
+                                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-zinc-400 tabular-nums">
+                                    <span>
+                                      {formatCurrency(ing.pricePerKg, currency)}/kg
+                                    </span>
+                                    {ing.priceSource === "catalog" && (
+                                      <span className="rounded border border-emerald-200 bg-emerald-50 px-1 py-0 text-[9px] font-semibold text-emerald-700">
+                                        catálogo
+                                      </span>
+                                    )}
+                                    {ing.priceSource === "override" && (
+                                      <span className="rounded border border-amber-200 bg-amber-50 px-1 py-0 text-[9px] font-semibold text-amber-800">
+                                        sobrescrito
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="px-3 py-3 text-right font-mono tabular-nums">
+                                <span
+                                  className={`text-base font-semibold ${
+                                    isScaled ? "text-amber-900" : "text-zinc-900"
+                                  }`}
+                                >
+                                  {formatGrams(ing.scaledWeightGrams)}
+                                </span>
+                                {isScaled && (
+                                  <div className="text-[11px] text-zinc-400">
+                                    orig: {formatGrams(ing.weightGrams)}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="px-3 py-3 text-right font-mono text-xs font-medium text-zinc-600 tabular-nums">
+                                {formatPct(ing.bakersPct)}
+                              </td>
+                              {hasVisiblePricing && (
+                                <td className="px-4 py-3 text-right font-mono text-xs tabular-nums">
+                                  {ing.scaledCost !== null ? (
+                                    <>
+                                      <span
+                                        className={`font-semibold ${
+                                          isScaled
+                                            ? "text-amber-900"
+                                            : "text-zinc-800"
+                                        }`}
+                                      >
+                                        {formatCurrency(ing.scaledCost, currency)}
+                                      </span>
+                                      {isScaled && (
+                                        <div className="text-[11px] text-zinc-400">
+                                          orig:{" "}
+                                          {formatCurrency(ing.cost, currency)}
+                                        </div>
+                                      )}
+                                    </>
+                                  ) : (
+                                    <span className="text-zinc-300">—</span>
+                                  )}
+                                </td>
+                              )}
+                            </tr>
+                          ))}
+                          <tr className="bg-stone-50/75 text-xs">
+                            <td className="px-4 py-2 font-semibold text-zinc-600">
+                              Subtotal · {group.name ?? "Sem grupo"}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono tabular-nums">
+                              <span
+                                className={`font-semibold ${
+                                  isScaled ? "text-amber-900" : "text-zinc-800"
+                                }`}
+                              >
+                                {formatGrams(group.scaledSubtotalWeightGrams)}
+                              </span>
+                              {isScaled && (
+                                <div className="text-[10px] text-zinc-400">
+                                  orig: {formatGrams(group.subtotalWeightGrams)}
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono font-semibold text-zinc-600 tabular-nums">
+                              {formatPct(group.subtotalBakersPct)}
+                            </td>
+                            {hasVisiblePricing && (
+                              <td className="px-4 py-2 text-right font-mono tabular-nums">
+                                {group.scaledSubtotalCost !== null ? (
+                                  <>
+                                    <span
+                                      className={`font-semibold ${
+                                        isScaled
+                                          ? "text-amber-900"
+                                          : "text-zinc-800"
+                                      }`}
+                                    >
+                                      {formatCurrency(
+                                        group.scaledSubtotalCost,
+                                        currency
+                                      )}
+                                    </span>
+                                    {isScaled && (
+                                      <div className="text-[10px] text-zinc-400">
+                                        orig:{" "}
+                                        {formatCurrency(
+                                          group.subtotalCost,
+                                          currency
+                                        )}
+                                      </div>
+                                    )}
+                                  </>
+                                ) : (
+                                  <span className="text-zinc-300">—</span>
+                                )}
+                              </td>
+                            )}
+                          </tr>
+                        </Fragment>
+                      ))
+                    : scaledSummary.ingredients.map((ing, idx) => (
+                        <tr
+                          key={ing.id ?? `${ing.name}-${idx}`}
+                          className={
+                            ing.isBaseFlour
+                              ? "bg-amber-50/35"
+                              : "hover:bg-stone-50/60"
+                          }
                         >
-                          {formatGrams(ing.scaledWeightGrams)}
-                        </span>
-                        {isScaled && (
-                          <div className="text-[11px] text-zinc-400">
-                            orig: {formatGrams(ing.weightGrams)}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono text-xs font-medium text-zinc-600 tabular-nums">
-                        {formatPct(ing.bakersPct)}
-                      </td>
-                    </tr>
-                  ))}
+                          <td className="px-4 py-3">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-medium text-zinc-900">
+                                {ing.name}
+                              </span>
+                              {ing.isBaseFlour && (
+                                <span className="rounded border border-amber-300/80 bg-amber-100/70 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-900">
+                                  BASE
+                                </span>
+                              )}
+                            </div>
+                            {showCosts && ing.pricePerKg !== null && (
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-zinc-400 tabular-nums">
+                                <span>
+                                  {formatCurrency(ing.pricePerKg, currency)}/kg
+                                </span>
+                                {ing.priceSource === "catalog" && (
+                                  <span className="rounded border border-emerald-200 bg-emerald-50 px-1 py-0 text-[9px] font-semibold text-emerald-700">
+                                    catálogo
+                                  </span>
+                                )}
+                                {ing.priceSource === "override" && (
+                                  <span className="rounded border border-amber-200 bg-amber-50 px-1 py-0 text-[9px] font-semibold text-amber-800">
+                                    sobrescrito
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-3 py-3 text-right font-mono tabular-nums">
+                            <span
+                              className={`text-base font-semibold ${
+                                isScaled ? "text-amber-900" : "text-zinc-900"
+                              }`}
+                            >
+                              {formatGrams(ing.scaledWeightGrams)}
+                            </span>
+                            {isScaled && (
+                              <div className="text-[11px] text-zinc-400">
+                                orig: {formatGrams(ing.weightGrams)}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-3 py-3 text-right font-mono text-xs font-medium text-zinc-600 tabular-nums">
+                            {formatPct(ing.bakersPct)}
+                          </td>
+                          {hasVisiblePricing && (
+                            <td className="px-4 py-3 text-right font-mono text-xs tabular-nums">
+                              {ing.scaledCost !== null ? (
+                                <>
+                                  <span
+                                    className={`font-semibold ${
+                                      isScaled
+                                        ? "text-amber-900"
+                                        : "text-zinc-800"
+                                    }`}
+                                  >
+                                    {formatCurrency(ing.scaledCost, currency)}
+                                  </span>
+                                  {isScaled && (
+                                    <div className="text-[11px] text-zinc-400">
+                                      orig: {formatCurrency(ing.cost, currency)}
+                                    </div>
+                                  )}
+                                </>
+                              ) : (
+                                <span className="text-zinc-300">—</span>
+                              )}
+                            </td>
+                          )}
+                        </tr>
+                      ))}
                 </tbody>
                 <tfoot className="border-t border-stone-200 bg-stone-50/90 text-xs">
                   <tr>
@@ -239,9 +630,10 @@ export function FormulaBenchView({ version }: FormulaBenchViewProps) {
                     <td className="px-3 py-2.5 text-right font-mono font-semibold text-zinc-800 tabular-nums">
                       {formatGrams(scaledSummary.scaledBaseFlourGrams)}
                     </td>
-                    <td className="px-4 py-2.5 text-right font-mono font-semibold text-amber-800 tabular-nums">
+                    <td className="px-3 py-2.5 text-right font-mono font-semibold text-amber-800 tabular-nums">
                       {scaledSummary.hasBaseFlour ? "100.0%" : "—"}
                     </td>
+                    {hasVisiblePricing && <td className="px-4 py-2.5" />}
                   </tr>
                   <tr className="border-t border-stone-200/80">
                     <td className="px-4 py-3 font-semibold text-zinc-900">
@@ -250,7 +642,7 @@ export function FormulaBenchView({ version }: FormulaBenchViewProps) {
                     <td className="px-3 py-3 text-right font-mono text-base font-bold text-zinc-900 tabular-nums">
                       {formatGrams(scaledSummary.scaledTotalWeightGrams)}
                     </td>
-                    <td className="px-4 py-3 text-right font-mono text-xs text-zinc-500 tabular-nums">
+                    <td className="px-3 py-3 text-right font-mono text-xs text-zinc-500 tabular-nums">
                       {scaledSummary.hasBaseFlour && scaledSummary.totalBaseFlourGrams > 0
                         ? formatPct(
                             (scaledSummary.totalWeightGrams /
@@ -259,6 +651,22 @@ export function FormulaBenchView({ version }: FormulaBenchViewProps) {
                           )
                         : "—"}
                     </td>
+                    {hasVisiblePricing && (
+                      <td className="px-4 py-3 text-right font-mono tabular-nums">
+                        <div
+                          className={`text-sm font-bold ${
+                            isScaled ? "text-amber-900" : "text-zinc-900"
+                          }`}
+                        >
+                          {formatCurrency(scaledSummary.scaledTotalCost, currency)}
+                        </div>
+                        {costPerUnit !== null && (
+                          <div className="text-[11px] font-normal text-zinc-500">
+                            {formatCurrency(costPerUnit, currency)}/un
+                          </div>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 </tfoot>
               </table>

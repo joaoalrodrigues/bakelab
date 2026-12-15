@@ -1,4 +1,10 @@
-import { computeFormulaSummary, type FormulaIngredientInput } from "./formula";
+import {
+  computeCostPerUnit,
+  computeFormulaSummary,
+  getIngredientGroupKey,
+  normalizeIngredientName,
+  type FormulaIngredientInput,
+} from "./formula";
 
 export interface VersionSnapshot {
   id: string;
@@ -7,13 +13,36 @@ export interface VersionSnapshot {
   category: string;
   commitMessage: string;
   instructions: string;
+  yieldUnits?: number | null;
+  yieldUnitWeightGrams?: number | null;
+  yieldPanSize?: string | null;
   createdAt: Date | string;
   ingredients: FormulaIngredientInput[];
+}
+
+export interface NormalizedYieldSnapshot {
+  yieldUnits: number | null;
+  yieldUnitWeightGrams: number | null;
+  yieldPanSize: string | null;
+}
+
+export interface YieldDiff {
+  changed: boolean;
+  unitsChanged: boolean;
+  unitWeightChanged: boolean;
+  panSizeChanged: boolean;
+  left: NormalizedYieldSnapshot;
+  right: NormalizedYieldSnapshot;
+  deltaUnits: number | null;
+  deltaUnitWeightGrams: number | null;
 }
 
 export interface IngredientDiffSide {
   name: string;
   weightGrams: number;
+  pricePerKg: number | null;
+  cost: number | null;
+  groupName: string | null;
   bakersPct: number | null;
   isBaseFlour: boolean;
 }
@@ -32,7 +61,11 @@ export interface IngredientDiffRow {
   right: IngredientDiffSide | null;
   deltaGrams: number | null;
   deltaPct: number | null;
+  deltaPricePerKg: number | null;
+  deltaCost: number | null;
   baseFlourChanged: boolean;
+  priceChanged: boolean;
+  groupChanged: boolean;
 }
 
 export interface InstructionDiffRow {
@@ -49,12 +82,25 @@ export interface VersionDiffResult {
   rightVersion: VersionSnapshot;
   titleChanged: boolean;
   categoryChanged: boolean;
+  yieldDiff: YieldDiff;
   totalWeightLeft: number;
   totalWeightRight: number;
   totalWeightDelta: number;
   baseFlourLeft: number;
   baseFlourRight: number;
   baseFlourDelta: number;
+  totalCostLeft: number | null;
+  totalCostRight: number | null;
+  totalCostDelta: number | null;
+  costPerUnitLeft: number | null;
+  costPerUnitRight: number | null;
+  costPerUnitDelta: number | null;
+  hasAnyCost: boolean;
+  costChanged: boolean;
+  hasAnyGroup: boolean;
+  groupsChanged: boolean;
+  leftGroups: string[];
+  rightGroups: string[];
   ingredientRows: IngredientDiffRow[];
   ingredientStats: {
     added: number;
@@ -67,10 +113,6 @@ export interface VersionDiffResult {
     addedLines: number;
     removedLines: number;
   };
-}
-
-function normalizeIngredientName(name: string): string {
-  return name.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
 function approxEqual(a: number | null, b: number | null, epsilon = 0.05): boolean {
@@ -86,40 +128,85 @@ export function diffIngredients(
   const leftSummary = computeFormulaSummary(leftIngredients);
   const rightSummary = computeFormulaSummary(rightIngredients);
 
-  const leftBuckets = new Map<
-    string,
-    Array<{ index: number; item: (typeof leftSummary.ingredients)[number] }>
-  >();
+  type IndexedItem = {
+    index: number;
+    item: (typeof leftSummary.ingredients)[number];
+  };
 
+  // Stage 1: match by (groupKey, normalizedName) so same-name ingredients in different groups stay paired
+  const leftExactBuckets = new Map<string, IndexedItem[]>();
   leftSummary.ingredients.forEach((item, index) => {
-    const key = normalizeIngredientName(item.name);
-    const list = leftBuckets.get(key) ?? [];
+    const exactKey = `${getIngredientGroupKey(item.groupName)}::${normalizeIngredientName(item.name)}`;
+    const list = leftExactBuckets.get(exactKey) ?? [];
     list.push({ index, item });
-    leftBuckets.set(key, list);
+    leftExactBuckets.set(exactKey, list);
   });
 
   const matchedLeftIndices = new Set<number>();
+  const rightMatches = new Map<number, IndexedItem>();
+
+  rightSummary.ingredients.forEach((rightItem, rightIndex) => {
+    const exactKey = `${getIngredientGroupKey(rightItem.groupName)}::${normalizeIngredientName(rightItem.name)}`;
+    const candidates = leftExactBuckets.get(exactKey);
+    const match = candidates?.shift();
+    if (match) {
+      matchedLeftIndices.add(match.index);
+      rightMatches.set(rightIndex, match);
+    }
+  });
+
+  // Stage 2: match remaining items by normalizedName only (detects moved groups)
+  const leftNameBuckets = new Map<string, IndexedItem[]>();
+  leftSummary.ingredients.forEach((item, index) => {
+    if (matchedLeftIndices.has(index)) return;
+    const nameKey = normalizeIngredientName(item.name);
+    const list = leftNameBuckets.get(nameKey) ?? [];
+    list.push({ index, item });
+    leftNameBuckets.set(nameKey, list);
+  });
+
+  rightSummary.ingredients.forEach((rightItem, rightIndex) => {
+    if (rightMatches.has(rightIndex)) return;
+    const nameKey = normalizeIngredientName(rightItem.name);
+    const candidates = leftNameBuckets.get(nameKey);
+    const match = candidates?.shift();
+    if (match) {
+      matchedLeftIndices.add(match.index);
+      rightMatches.set(rightIndex, match);
+    }
+  });
+
   const rowsWithOrder: Array<{ orderKey: number; row: IngredientDiffRow }> = [];
 
   rightSummary.ingredients.forEach((rightItem, rightIndex) => {
     const key = normalizeIngredientName(rightItem.name);
-    const candidates = leftBuckets.get(key);
-    const match = candidates?.shift();
+    const match = rightMatches.get(rightIndex);
 
     if (match) {
-      matchedLeftIndices.add(match.index);
       const leftItem = match.item;
       const weightSame = approxEqual(leftItem.weightGrams, rightItem.weightGrams, 0.01);
       const pctSame = approxEqual(leftItem.bakersPct, rightItem.bakersPct, 0.05);
       const baseFlourChanged = leftItem.isBaseFlour !== rightItem.isBaseFlour;
+      const priceChanged = !approxEqual(leftItem.pricePerKg, rightItem.pricePerKg, 0.005);
+      const groupChanged = leftItem.groupName !== rightItem.groupName;
 
       const status: IngredientDiffStatus =
-        weightSame && pctSame && !baseFlourChanged ? "unchanged" : "modified";
+        weightSame && pctSame && !baseFlourChanged && !priceChanged && !groupChanged
+          ? "unchanged"
+          : "modified";
 
       const deltaGrams = rightItem.weightGrams - leftItem.weightGrams;
       const deltaPct =
         leftItem.bakersPct !== null && rightItem.bakersPct !== null
           ? rightItem.bakersPct - leftItem.bakersPct
+          : null;
+      const deltaPricePerKg =
+        leftItem.pricePerKg !== null && rightItem.pricePerKg !== null
+          ? rightItem.pricePerKg - leftItem.pricePerKg
+          : null;
+      const deltaCost =
+        leftItem.cost !== null || rightItem.cost !== null
+          ? (rightItem.cost ?? 0) - (leftItem.cost ?? 0)
           : null;
 
       rowsWithOrder.push({
@@ -131,18 +218,28 @@ export function diffIngredients(
           left: {
             name: leftItem.name,
             weightGrams: leftItem.weightGrams,
+            pricePerKg: leftItem.pricePerKg,
+            cost: leftItem.cost,
+            groupName: leftItem.groupName,
             bakersPct: leftItem.bakersPct,
             isBaseFlour: leftItem.isBaseFlour,
           },
           right: {
             name: rightItem.name,
             weightGrams: rightItem.weightGrams,
+            pricePerKg: rightItem.pricePerKg,
+            cost: rightItem.cost,
+            groupName: rightItem.groupName,
             bakersPct: rightItem.bakersPct,
             isBaseFlour: rightItem.isBaseFlour,
           },
           deltaGrams,
           deltaPct,
+          deltaPricePerKg,
+          deltaCost,
           baseFlourChanged,
+          priceChanged,
+          groupChanged,
         },
       });
     } else {
@@ -156,12 +253,19 @@ export function diffIngredients(
           right: {
             name: rightItem.name,
             weightGrams: rightItem.weightGrams,
+            pricePerKg: rightItem.pricePerKg,
+            cost: rightItem.cost,
+            groupName: rightItem.groupName,
             bakersPct: rightItem.bakersPct,
             isBaseFlour: rightItem.isBaseFlour,
           },
           deltaGrams: rightItem.weightGrams,
           deltaPct: rightItem.bakersPct,
+          deltaPricePerKg: rightItem.pricePerKg,
+          deltaCost: rightItem.cost,
           baseFlourChanged: false,
+          priceChanged: rightItem.pricePerKg !== null,
+          groupChanged: rightItem.groupName !== null,
         },
       });
     }
@@ -179,13 +283,21 @@ export function diffIngredients(
         left: {
           name: leftItem.name,
           weightGrams: leftItem.weightGrams,
+          pricePerKg: leftItem.pricePerKg,
+          cost: leftItem.cost,
+          groupName: leftItem.groupName,
           bakersPct: leftItem.bakersPct,
           isBaseFlour: leftItem.isBaseFlour,
         },
         right: null,
         deltaGrams: -leftItem.weightGrams,
         deltaPct: leftItem.bakersPct !== null ? -leftItem.bakersPct : null,
+        deltaPricePerKg:
+          leftItem.pricePerKg !== null ? -leftItem.pricePerKg : null,
+        deltaCost: leftItem.cost !== null ? -leftItem.cost : null,
         baseFlourChanged: false,
+        priceChanged: leftItem.pricePerKg !== null,
+        groupChanged: leftItem.groupName !== null,
       },
     });
   });
@@ -303,6 +415,66 @@ export function diffInstructionsSideBySide(
   return { rows, addedLines, removedLines };
 }
 
+function normalizeYield(version: VersionSnapshot): NormalizedYieldSnapshot {
+  const yieldUnits =
+    typeof version.yieldUnits === "number" &&
+    Number.isFinite(version.yieldUnits) &&
+    version.yieldUnits > 0
+      ? Math.round(version.yieldUnits)
+      : null;
+
+  const yieldUnitWeightGrams =
+    typeof version.yieldUnitWeightGrams === "number" &&
+    Number.isFinite(version.yieldUnitWeightGrams) &&
+    version.yieldUnitWeightGrams > 0
+      ? version.yieldUnitWeightGrams
+      : null;
+
+  const yieldPanSize =
+    typeof version.yieldPanSize === "string" &&
+    version.yieldPanSize.trim().length > 0
+      ? version.yieldPanSize.trim()
+      : null;
+
+  return {
+    yieldUnits,
+    yieldUnitWeightGrams,
+    yieldPanSize,
+  };
+}
+
+export function diffYield(
+  leftVersion: VersionSnapshot,
+  rightVersion: VersionSnapshot
+): YieldDiff {
+  const left = normalizeYield(leftVersion);
+  const right = normalizeYield(rightVersion);
+
+  const unitsChanged = left.yieldUnits !== right.yieldUnits;
+  const unitWeightChanged = !approxEqual(
+    left.yieldUnitWeightGrams,
+    right.yieldUnitWeightGrams
+  );
+  const panSizeChanged = left.yieldPanSize !== right.yieldPanSize;
+
+  return {
+    changed: unitsChanged || unitWeightChanged || panSizeChanged,
+    unitsChanged,
+    unitWeightChanged,
+    panSizeChanged,
+    left,
+    right,
+    deltaUnits:
+      left.yieldUnits !== null && right.yieldUnits !== null
+        ? right.yieldUnits - left.yieldUnits
+        : null,
+    deltaUnitWeightGrams:
+      left.yieldUnitWeightGrams !== null && right.yieldUnitWeightGrams !== null
+        ? right.yieldUnitWeightGrams - left.yieldUnitWeightGrams
+        : null,
+  };
+}
+
 export function diffVersions(
   leftVersion: VersionSnapshot,
   rightVersion: VersionSnapshot
@@ -327,11 +499,51 @@ export function diffVersions(
     rightVersion.instructions
   );
 
+  const yieldDiff = diffYield(leftVersion, rightVersion);
+
+  const totalCostLeft = leftSummary.totalCost;
+  const totalCostRight = rightSummary.totalCost;
+  const totalCostDelta =
+    totalCostLeft !== null || totalCostRight !== null
+      ? (totalCostRight ?? 0) - (totalCostLeft ?? 0)
+      : null;
+
+  const costPerUnitLeft = computeCostPerUnit(
+    totalCostLeft,
+    yieldDiff.left.yieldUnits
+  );
+  const costPerUnitRight = computeCostPerUnit(
+    totalCostRight,
+    yieldDiff.right.yieldUnits
+  );
+  const costPerUnitDelta =
+    costPerUnitLeft !== null && costPerUnitRight !== null
+      ? costPerUnitRight - costPerUnitLeft
+      : null;
+
+  const hasAnyCost = totalCostLeft !== null || totalCostRight !== null;
+  const costChanged =
+    !approxEqual(totalCostLeft, totalCostRight, 0.005) ||
+    !approxEqual(costPerUnitLeft, costPerUnitRight, 0.005) ||
+    ingredientRows.some((row) => row.priceChanged);
+
+  const leftGroups = leftSummary.groups
+    .map((g) => g.name)
+    .filter((name): name is string => name !== null);
+  const rightGroups = rightSummary.groups
+    .map((g) => g.name)
+    .filter((name): name is string => name !== null);
+  const hasAnyGroup = leftGroups.length > 0 || rightGroups.length > 0;
+  const groupsChanged =
+    ingredientRows.some((row) => row.groupChanged) ||
+    leftGroups.join("|") !== rightGroups.join("|");
+
   return {
     leftVersion,
     rightVersion,
     titleChanged: leftVersion.title !== rightVersion.title,
     categoryChanged: leftVersion.category !== rightVersion.category,
+    yieldDiff,
     totalWeightLeft: leftSummary.totalWeightGrams,
     totalWeightRight: rightSummary.totalWeightGrams,
     totalWeightDelta:
@@ -340,6 +552,18 @@ export function diffVersions(
     baseFlourRight: rightSummary.totalBaseFlourGrams,
     baseFlourDelta:
       rightSummary.totalBaseFlourGrams - leftSummary.totalBaseFlourGrams,
+    totalCostLeft,
+    totalCostRight,
+    totalCostDelta,
+    costPerUnitLeft,
+    costPerUnitRight,
+    costPerUnitDelta,
+    hasAnyCost,
+    costChanged,
+    hasAnyGroup,
+    groupsChanged,
+    leftGroups,
+    rightGroups,
     ingredientRows,
     ingredientStats,
     instructionRows: instructionDiff.rows,

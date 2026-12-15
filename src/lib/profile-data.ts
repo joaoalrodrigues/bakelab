@@ -1,6 +1,12 @@
 import { prisma } from "@/lib/prisma";
 import { normalizeUsername } from "@/lib/password";
 import {
+  normalizeCurrency,
+  normalizeUserPlan,
+  type CurrencyCode,
+  type UserPlan,
+} from "@/lib/constants";
+import {
   getDashboardRecipes,
   type DashboardRecipeItem,
   type DatabaseStatus,
@@ -27,6 +33,8 @@ export interface UserAccountDetails {
   email: string;
   avatarUrl: string | null;
   bio: string | null;
+  currency: CurrencyCode;
+  plan: UserPlan;
   createdAt: string;
   publicRecipesCount: number;
   privateRecipesCount: number;
@@ -668,6 +676,8 @@ export async function getPrivateAccountDetails(
           email: true,
           avatarUrl: true,
           bio: true,
+          currency: true,
+          plan: true,
           createdAt: true,
         },
       }),
@@ -692,6 +702,8 @@ export async function getPrivateAccountDetails(
         email: userRow.email,
         avatarUrl: userRow.avatarUrl,
         bio: userRow.bio,
+        currency: normalizeCurrency(userRow.currency),
+        plan: normalizeUserPlan(userRow.plan),
         createdAt: userRow.createdAt.toISOString(),
         publicRecipesCount: publicCount,
         privateRecipesCount: privateCount,

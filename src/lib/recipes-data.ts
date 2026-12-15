@@ -1,5 +1,15 @@
 import { prisma } from "@/lib/prisma";
+import {
+  normalizeCurrency,
+  normalizeUserPlan,
+  type CurrencyCode,
+  type UserPlan,
+} from "@/lib/constants";
 import { computeFormulaSummary, type FormulaIngredientInput } from "@/lib/formula";
+import {
+  applyCatalogPricesToIngredients,
+  buildCatalogPriceMap,
+} from "@/lib/ingredient-catalog";
 
 export interface DashboardRecipeItem {
   id: string;
@@ -19,8 +29,16 @@ export interface DashboardRecipeItem {
   versionsCount: number;
   bakeLogsCount: number;
   likesCount: number;
+  forksCount: number;
   likedByCurrentUser: boolean;
   lastOutcome: string | null;
+}
+
+export interface RecipeForkOrigin {
+  id: string;
+  title: string;
+  authorUsername: string | null;
+  isAccessible: boolean;
 }
 
 export interface RecipeDetailData {
@@ -28,10 +46,14 @@ export interface RecipeDetailData {
   authorId: string | null;
   authorName: string | null;
   authorUsername: string | null;
+  authorCurrency: CurrencyCode;
+  authorPlan: UserPlan;
   title: string;
   category: string;
   isPublic: boolean;
   currentVersionNumber: number;
+  forksCount: number;
+  forkedFrom: RecipeForkOrigin | null;
   createdAt: string;
   updatedAt: string;
   versions: Array<{
@@ -41,6 +63,9 @@ export interface RecipeDetailData {
     category: string;
     commitMessage: string;
     instructions: string;
+    yieldUnits: number | null;
+    yieldUnitWeightGrams: number | null;
+    yieldPanSize: string | null;
     createdAt: string;
     ingredients: Array<FormulaIngredientInput & { id: string }>;
   }>;
@@ -199,6 +224,8 @@ export async function getDashboardRecipes(
             id: true,
             name: true,
             username: true,
+            currency: true,
+            plan: true,
           },
         },
         versions: {
@@ -220,6 +247,7 @@ export async function getDashboardRecipes(
             versions: true,
             bakeLogs: true,
             likes: true,
+            forks: true,
           },
         },
       },
@@ -280,6 +308,7 @@ export async function getDashboardRecipes(
         versionsCount: recipe._count.versions,
         bakeLogsCount: recipe._count.bakeLogs,
         likesCount: recipe._count.likes,
+        forksCount: recipe._count.forks,
         likedByCurrentUser: likedRecipeIds.has(recipe.id),
         lastOutcome: recipe.bakeLogs[0]?.outcome ?? null,
       };
@@ -334,6 +363,26 @@ export async function getRecipeById(
             id: true,
             name: true,
             username: true,
+            currency: true,
+            plan: true,
+          },
+        },
+        forkedFrom: {
+          select: {
+            id: true,
+            title: true,
+            isPublic: true,
+            authorId: true,
+            author: {
+              select: {
+                username: true,
+              },
+            },
+          },
+        },
+        _count: {
+          select: {
+            forks: true,
           },
         },
         versions: {
@@ -363,33 +412,89 @@ export async function getRecipeById(
       return { status: { ready: true }, recipe: null };
     }
 
+    const forkOriginAccessible = row.forkedFrom
+      ? canViewRecipe(row.forkedFrom, viewerUserId)
+      : false;
+
+    const ownerPlan = normalizeUserPlan(row.author?.plan);
+    const isOwnerPro = Boolean(
+      viewerUserId &&
+        row.authorId &&
+        row.authorId === viewerUserId &&
+        ownerPlan === "PRO"
+    );
+
+    let ownerCatalogMap: Map<string, number> | null = null;
+    if (isOwnerPro && row.authorId) {
+      const catalogRows = await prisma.userIngredientPrice.findMany({
+        where: { userId: row.authorId },
+        select: { name: true, normalizedName: true, pricePerKg: true },
+      });
+      ownerCatalogMap = buildCatalogPriceMap(catalogRows);
+    }
+
     const recipe: RecipeDetailData = {
       id: row.id,
       authorId: row.authorId ?? null,
       authorName: row.author?.name ?? null,
       authorUsername: row.author?.username ?? null,
+      authorCurrency: normalizeCurrency(row.author?.currency),
+      authorPlan: ownerPlan,
       title: row.title,
       category: row.category,
       isPublic: row.isPublic,
       currentVersionNumber: row.currentVersionNumber,
+      forksCount: row._count.forks,
+      forkedFrom: row.forkedFrom
+        ? {
+            id: row.forkedFrom.id,
+            title: forkOriginAccessible
+              ? row.forkedFrom.title
+              : "Fórmula privada",
+            authorUsername: row.forkedFrom.author?.username ?? null,
+            isAccessible: forkOriginAccessible,
+          }
+        : null,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
-      versions: row.versions.map((v) => ({
-        id: v.id,
-        versionNumber: v.versionNumber,
-        title: v.title,
-        category: v.category,
-        commitMessage: v.commitMessage,
-        instructions: v.instructions,
-        createdAt: v.createdAt.toISOString(),
-        ingredients: v.ingredients.map((ing) => ({
-          id: ing.id,
-          name: ing.name,
-          weightGrams: ing.weightGrams,
-          isBaseFlour: ing.isBaseFlour,
-          sortOrder: ing.sortOrder,
-        })),
-      })),
+      versions: row.versions.map((v) => {
+        const rawIngredients: Array<FormulaIngredientInput & { id: string }> =
+          v.ingredients.map((ing) => ({
+            id: ing.id,
+            name: ing.name,
+            weightGrams: ing.weightGrams,
+            pricePerKg: ing.pricePerKg ?? null,
+            isPriceOverride: ing.isPriceOverride,
+            groupName: ing.groupName ?? null,
+            isBaseFlour: ing.isBaseFlour,
+            sortOrder: ing.sortOrder,
+          }));
+
+        const resolvedIngredients =
+          isOwnerPro &&
+          ownerCatalogMap &&
+          v.versionNumber === row.currentVersionNumber
+            ? applyCatalogPricesToIngredients(
+                rawIngredients,
+                ownerCatalogMap,
+                "PRO"
+              )
+            : rawIngredients;
+
+        return {
+          id: v.id,
+          versionNumber: v.versionNumber,
+          title: v.title,
+          category: v.category,
+          commitMessage: v.commitMessage,
+          instructions: v.instructions,
+          yieldUnits: v.yieldUnits ?? null,
+          yieldUnitWeightGrams: v.yieldUnitWeightGrams ?? null,
+          yieldPanSize: v.yieldPanSize ?? null,
+          createdAt: v.createdAt.toISOString(),
+          ingredients: resolvedIngredients,
+        };
+      }),
       bakeLogs: row.bakeLogs.map((log) => ({
         id: log.id,
         authorId: log.authorId ?? null,

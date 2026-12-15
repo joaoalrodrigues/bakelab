@@ -305,6 +305,7 @@ export default async function ExplorarPage({
         recipes={recipes}
         currentUserId={user?.id ?? null}
         showAuthor
+        showForkButton
         initialCategory={category}
         initialSearchQuery={query}
         pageSize={10}

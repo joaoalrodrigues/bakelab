@@ -13,15 +13,18 @@ model User {
   username     String       @unique
   email        String       @unique
   passwordHash String
-  avatarUrl    String?
-  bio          String?
-  recipes      Recipe[]
-  bakeLogs     BakeLog[]
-  sessions     Session[]
-  followers    Follow[]     @relation("UserFollowers")
-  following    Follow[]     @relation("UserFollowing")
-  likes        RecipeLike[]
-  createdAt    DateTime     @default(now())
+  avatarUrl        String?
+  bio              String?
+  currency         String                @default("SEK")
+  plan             String                @default("FREE")
+  recipes          Recipe[]
+  bakeLogs         BakeLog[]
+  sessions         Session[]
+  followers        Follow[]              @relation("UserFollowers")
+  following        Follow[]              @relation("UserFollowing")
+  likes            RecipeLike[]
+  ingredientPrices UserIngredientPrice[]
+  createdAt        DateTime              @default(now())
   updatedAt    DateTime     @updatedAt
 }
 
@@ -45,6 +48,9 @@ model Recipe {
   category             String
   isPublic             Boolean         @default(false)
   currentVersionNumber Int             @default(1)
+  forkedFromId         String?
+  forkedFrom           Recipe?         @relation("RecipeForks", fields: [forkedFromId], references: [id], onDelete: SetNull)
+  forks                Recipe[]        @relation("RecipeForks")
   versions             RecipeVersion[]
   bakeLogs             BakeLog[]
   likes                RecipeLike[]
@@ -54,6 +60,7 @@ model Recipe {
   @@index([authorId])
   @@index([authorId, isPublic])
   @@index([isPublic, updatedAt])
+  @@index([forkedFromId])
   @@index([category])
   @@index([updatedAt])
 }
@@ -65,9 +72,12 @@ model RecipeVersion {
   versionNumber Int
   title         String
   category      String
-  commitMessage String
-  instructions  String       @db.Text
-  ingredients   Ingredient[]
+  commitMessage        String
+  instructions         String       @db.Text
+  yieldUnits           Int?
+  yieldUnitWeightGrams Float?
+  yieldPanSize         String?
+  ingredients          Ingredient[]
   bakeLogs      BakeLog[]
   createdAt     DateTime     @default(now())
 
@@ -79,9 +89,12 @@ model Ingredient {
   id          String        @id @default(cuid())
   versionId   String
   version     RecipeVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
-  name        String
-  weightGrams Float
-  isBaseFlour Boolean       @default(false)
+  name            String
+  weightGrams     Float
+  pricePerKg      Float?
+  isPriceOverride Boolean       @default(false)
+  groupName       String?
+  isBaseFlour     Boolean       @default(false)
   sortOrder   Int           @default(0)
 
   @@index([versionId, sortOrder])
@@ -124,4 +137,18 @@ model RecipeLike {
 
   @@id([userId, recipeId])
   @@index([recipeId])
+}
+
+model UserIngredientPrice {
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name           String
+  normalizedName String
+  pricePerKg     Float
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([userId, normalizedName])
+  @@index([userId])
 }

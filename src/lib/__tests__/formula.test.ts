@@ -12,7 +12,17 @@ import {
   formatYieldSummary,
   hasYieldInfo,
 } from "../formula";
-import { DEFAULT_CURRENCY, normalizeCurrency } from "../constants";
+import {
+  DEFAULT_CURRENCY,
+  DEFAULT_USER_PLAN,
+  normalizeCurrency,
+  normalizeUserPlan,
+} from "../constants";
+import {
+  applyCatalogPricesToIngredients,
+  buildCatalogPriceMap,
+  resolveIngredientPrice,
+} from "../ingredient-catalog";
 import { diffVersions, type VersionSnapshot } from "../diff";
 
 // 1. Baker's percentage with multiple base flours
@@ -240,5 +250,68 @@ assert.equal(costDiff.ingredientStats.modified, 1);
 assert.equal(costDiff.ingredientStats.unchanged, 1);
 assert.equal(costDiff.ingredientRows[0].priceChanged, true);
 assert.equal(costDiff.ingredientRows[0].deltaCost, 2);
+
+// 9. User plan normalization & PRO ingredient catalog precedence
+assert.equal(normalizeUserPlan(undefined), DEFAULT_USER_PLAN);
+assert.equal(normalizeUserPlan("free"), "FREE");
+assert.equal(normalizeUserPlan("pro"), "PRO");
+assert.equal(normalizeUserPlan("OTHER"), "FREE");
+
+const catalogMap = buildCatalogPriceMap([
+  { name: "Farinha T65", pricePerKg: 28 },
+  { name: "  Manteiga  Sem Sal ", pricePerKg: 120 },
+]);
+
+// FREE user ignores catalog and uses recipe price
+const freeResolved = resolveIngredientPrice(
+  { name: "Farinha T65", pricePerKg: 20, isPriceOverride: false },
+  catalogMap,
+  "FREE"
+);
+assert.equal(freeResolved.effectivePricePerKg, 20);
+assert.equal(freeResolved.priceSource, "manual");
+
+// PRO user uses catalog by default (even if snapshot had an older price)
+const proCatalogResolved = resolveIngredientPrice(
+  { name: "  farinha   t65 ", pricePerKg: 20, isPriceOverride: false },
+  catalogMap,
+  "PRO"
+);
+assert.equal(proCatalogResolved.effectivePricePerKg, 28);
+assert.equal(proCatalogResolved.priceSource, "catalog");
+assert.equal(proCatalogResolved.catalogPricePerKg, 28);
+
+// PRO user can manually override a recipe ingredient
+const proOverrideResolved = resolveIngredientPrice(
+  { name: "Farinha T65", pricePerKg: 45, isPriceOverride: true },
+  catalogMap,
+  "PRO"
+);
+assert.equal(proOverrideResolved.effectivePricePerKg, 45);
+assert.equal(proOverrideResolved.priceSource, "override");
+assert.equal(proOverrideResolved.catalogPricePerKg, 28);
+
+// PRO user falls back to manual price when ingredient isn't in catalog
+const proUnmatchedResolved = resolveIngredientPrice(
+  { name: "Cardamomo", pricePerKg: 300, isPriceOverride: false },
+  catalogMap,
+  "PRO"
+);
+assert.equal(proUnmatchedResolved.effectivePricePerKg, 300);
+assert.equal(proUnmatchedResolved.priceSource, "manual");
+assert.equal(proUnmatchedResolved.catalogPricePerKg, null);
+
+const resolvedList = applyCatalogPricesToIngredients(
+  [
+    { name: "Farinha T65", weightGrams: 500, pricePerKg: 20, isBaseFlour: true },
+    { name: "Manteiga sem sal", weightGrams: 100, pricePerKg: 95, isPriceOverride: true, isBaseFlour: false },
+  ],
+  catalogMap,
+  "PRO"
+);
+assert.equal(resolvedList[0].pricePerKg, 28);
+assert.equal(resolvedList[0].priceSource, "catalog");
+assert.equal(resolvedList[1].pricePerKg, 95);
+assert.equal(resolvedList[1].priceSource, "override");
 
 console.log("All formula & diff tests passed!");

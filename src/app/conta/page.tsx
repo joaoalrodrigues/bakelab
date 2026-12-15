@@ -16,6 +16,7 @@ import {
 import { getCurrentUser } from "@/lib/auth";
 import { getPrivateAccountDetails } from "@/lib/profile-data";
 import { CurrencySettingsForm } from "@/components/CurrencySettingsForm";
+import { PlanSettingsForm } from "@/components/PlanSettingsForm";
 
 export const dynamic = "force-dynamic";
 
@@ -139,6 +140,34 @@ export default async function AccountSettingsPage() {
             </dd>
           </div>
         </dl>
+      </section>
+
+      {/* Plan Settings (Demo/Test Switcher) */}
+      <section className="overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 bg-stone-50/80 px-5 py-3.5">
+          <div>
+            <h2 className="text-sm font-semibold text-zinc-900">
+              Plano da Conta
+            </h2>
+            <p className="mt-0.5 text-xs text-zinc-500">
+              Compare o fluxo de precificação por receita (Gratuito) e o
+              catálogo global sincronizado (PRO).
+            </p>
+          </div>
+          <span
+            className={`rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
+              account.plan === "PRO"
+                ? "border-amber-300 bg-amber-100 text-amber-900"
+                : "border-stone-200 bg-white text-zinc-700"
+            }`}
+          >
+            {account.plan}
+          </span>
+        </div>
+
+        <div className="p-5">
+          <PlanSettingsForm initialPlan={account.plan} />
+        </div>
       </section>
 
       {/* Currency & Cost Preferences */}

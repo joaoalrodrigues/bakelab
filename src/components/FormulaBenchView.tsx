@@ -390,8 +390,18 @@ export function FormulaBenchView({
                           )}
                         </div>
                         {ing.pricePerKg !== null && (
-                          <div className="mt-0.5 font-mono text-[11px] text-zinc-400 tabular-nums">
-                            {formatCurrency(ing.pricePerKg, currency)}/kg
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-zinc-400 tabular-nums">
+                            <span>{formatCurrency(ing.pricePerKg, currency)}/kg</span>
+                            {ing.priceSource === "catalog" && (
+                              <span className="rounded border border-emerald-200 bg-emerald-50 px-1 py-0 text-[9px] font-semibold text-emerald-700">
+                                catálogo
+                              </span>
+                            )}
+                            {ing.priceSource === "override" && (
+                              <span className="rounded border border-amber-200 bg-amber-50 px-1 py-0 text-[9px] font-semibold text-amber-800">
+                                sobrescrito
+                              </span>
+                            )}
                           </div>
                         )}
                       </td>

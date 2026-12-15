@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
+import { getUserIngredientCatalog } from "@/lib/catalog-data";
 import { getRecipeById } from "@/lib/recipes-data";
 import { FormulaEditor } from "@/components/FormulaEditor";
 
@@ -37,12 +38,22 @@ export default async function NewRecipePage({
     redirect(`/login?next=${encodeURIComponent(targetNext)}`);
   }
 
+  const catalogItems =
+    user.plan === "PRO"
+      ? (await getUserIngredientCatalog(user.id)).items.map((item) => ({
+          name: item.name,
+          pricePerKg: item.pricePerKg,
+        }))
+      : [];
+
   if (!cleanForkFrom) {
     return (
       <FormulaEditor
         mode="create"
         userId={user.id}
         currency={user.currency}
+        userPlan={user.plan}
+        catalogItems={catalogItems}
       />
     );
   }
@@ -88,6 +99,8 @@ export default async function NewRecipePage({
       mode="create"
       userId={user.id}
       currency={user.currency}
+      userPlan={user.plan}
+      catalogItems={catalogItems}
       initialTitle={`Cópia de ${recipe.title}`}
       initialCategory={recipe.category}
       initialIsPublic={false}
@@ -100,6 +113,7 @@ export default async function NewRecipePage({
         name: ing.name,
         weightGrams: ing.weightGrams,
         pricePerKg: ing.pricePerKg ?? null,
+        isPriceOverride: false,
         isBaseFlour: ing.isBaseFlour,
       }))}
       forkSource={{

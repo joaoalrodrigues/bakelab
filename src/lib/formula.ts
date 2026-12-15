@@ -6,13 +6,22 @@ export interface FormulaYield {
   yieldPanSize?: string | null;
 }
 
+export type IngredientPriceSource = "catalog" | "override" | "manual";
+
 export interface FormulaIngredientInput {
   id?: string;
   name: string;
   weightGrams: number;
   pricePerKg?: number | null;
+  isPriceOverride?: boolean;
+  priceSource?: IngredientPriceSource | null;
+  catalogPricePerKg?: number | null;
   isBaseFlour: boolean;
   sortOrder?: number;
+}
+
+export function normalizeIngredientName(name: string): string {
+  return name.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
 export interface ComputedIngredient extends FormulaIngredientInput {
@@ -123,6 +132,9 @@ export function computeFormulaSummary(
 
     return {
       ...item,
+      isPriceOverride: Boolean(item.isPriceOverride),
+      priceSource: item.priceSource ?? null,
+      catalogPricePerKg: sanitizePricePerKg(item.catalogPricePerKg),
       scaledWeightGrams,
       bakersPct,
       cost,

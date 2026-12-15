@@ -31,9 +31,11 @@ import {
 } from "lucide-react";
 import {
   DEFAULT_CURRENCY,
+  DEFAULT_USER_PLAN,
   getCurrencyMeta,
   RECIPE_CATEGORIES,
   type CurrencyCode,
+  type UserPlan,
 } from "@/lib/constants";
 import {
   computeCostPerUnit,
@@ -41,8 +43,13 @@ import {
   formatCurrency,
   formatGrams,
   formatPct,
+  normalizeIngredientName,
   scaleFactorFromTargetWeight,
 } from "@/lib/formula";
+import {
+  buildCatalogPriceMap,
+  resolveIngredientPrice,
+} from "@/lib/ingredient-catalog";
 import {
   areDraftStatesEqual,
   clearRecipeDraft,
@@ -67,6 +74,8 @@ interface FormulaEditorProps {
   mode: "create" | "edit";
   userId: string;
   currency?: CurrencyCode;
+  userPlan?: UserPlan;
+  catalogItems?: Array<{ name: string; pricePerKg: number }>;
   recipeId?: string;
   currentVersionNumber?: number;
   initialTitle?: string;
@@ -81,6 +90,7 @@ interface FormulaEditorProps {
     name: string;
     weightGrams: number;
     pricePerKg?: number | null;
+    isPriceOverride?: boolean;
     isBaseFlour: boolean;
   }>;
   forkedFromVersion?: number | null;
@@ -92,7 +102,8 @@ function makeRow(
   weightGrams = "",
   isBaseFlour = false,
   explicitLocalId?: string,
-  pricePerKg = ""
+  pricePerKg = "",
+  isPriceOverride = false
 ): EditorIngredientRow {
   return {
     localId:
@@ -101,6 +112,7 @@ function makeRow(
     name,
     weightGrams,
     pricePerKg,
+    isPriceOverride,
     isBaseFlour,
   };
 }
@@ -119,6 +131,8 @@ export function FormulaEditor({
   mode,
   userId,
   currency = DEFAULT_CURRENCY,
+  userPlan = DEFAULT_USER_PLAN,
+  catalogItems = [],
   recipeId,
   currentVersionNumber = 0,
   initialTitle = "",
@@ -172,13 +186,14 @@ export function FormulaEditor({
                 `init-${index}`,
                 ing.pricePerKg !== null && ing.pricePerKg !== undefined
                   ? String(ing.pricePerKg)
-                  : ""
+                  : "",
+                Boolean(ing.isPriceOverride)
               )
             )
           : [
-              makeRow("Farinha de Trigo", "500", true, "init-0", ""),
-              makeRow("Água", "350", false, "init-1", ""),
-              makeRow("Sal", "10", false, "init-2", ""),
+              makeRow("Farinha de Trigo", "500", true, "init-0", "", false),
+              makeRow("Água", "350", false, "init-1", "", false),
+              makeRow("Sal", "10", false, "init-2", "", false),
             ],
     };
   }, [
@@ -563,28 +578,47 @@ export function FormulaEditor({
   };
 
   const currencyMeta = useMemo(() => getCurrencyMeta(currency), [currency]);
+  const isPro = userPlan === "PRO";
+  const catalogPriceMap = useMemo(
+    () => (isPro ? buildCatalogPriceMap(catalogItems) : new Map<string, number>()),
+    [catalogItems, isPro]
+  );
 
   const parsedIngredients = useMemo(
     () =>
       rows.map((row, index) => {
         const trimmedPrice = row.pricePerKg.trim();
-        const parsedPrice =
+        const parsedRawPrice =
           trimmedPrice === ""
             ? null
             : parseFloat(trimmedPrice.replace(",", "."));
+        const manualPrice =
+          parsedRawPrice !== null && Number.isFinite(parsedRawPrice)
+            ? parsedRawPrice
+            : null;
+        const resolved = resolveIngredientPrice(
+          {
+            name: row.name,
+            pricePerKg: manualPrice,
+            isPriceOverride: row.isPriceOverride,
+          },
+          catalogPriceMap,
+          userPlan
+        );
+
         return {
           id: row.localId,
           name: row.name,
           weightGrams: parseFloat(row.weightGrams.replace(",", ".")) || 0,
-          pricePerKg:
-            parsedPrice !== null && Number.isFinite(parsedPrice)
-              ? parsedPrice
-              : null,
+          pricePerKg: resolved.effectivePricePerKg,
+          isPriceOverride: resolved.isPriceOverride,
+          priceSource: resolved.priceSource,
+          catalogPricePerKg: resolved.catalogPricePerKg,
           isBaseFlour: row.isBaseFlour,
           sortOrder: index,
         };
       }),
-    [rows]
+    [catalogPriceMap, rows, userPlan]
   );
 
   const baseSummary = useMemo(
@@ -618,6 +652,29 @@ export function FormulaEditor({
     setRows((prev) =>
       prev.map((row) => (row.localId === localId ? { ...row, ...patch } : row))
     );
+  };
+
+  const updateRowPrice = (
+    row: EditorIngredientRow,
+    catalogPrice: number | null,
+    nextValue: string
+  ) => {
+    if (!isPro || catalogPrice === null) {
+      updateRow(row.localId, { pricePerKg: nextValue });
+      return;
+    }
+
+    const trimmed = nextValue.trim();
+    const parsed = trimmed === "" ? null : parseFloat(trimmed.replace(",", "."));
+    const matchesCatalog =
+      parsed !== null &&
+      Number.isFinite(parsed) &&
+      Math.abs(parsed - catalogPrice) < 0.0001;
+
+    updateRow(row.localId, {
+      pricePerKg: nextValue,
+      isPriceOverride: !matchesCatalog,
+    });
   };
 
   const addRow = () => {
@@ -695,17 +752,22 @@ export function FormulaEditor({
       yieldPanSize: cleanPanSize,
       isPublic,
       ...(mode === "create" && forkSource ? { forkedFromId: forkSource.id } : {}),
-      ingredients: rows.map((row) => {
+      ingredients: parsedIngredients.map((ing, index) => {
+        const row = rows[index];
         const trimmedPrice = row.pricePerKg.trim();
         const rawPrice =
           trimmedPrice === ""
             ? null
             : Number(trimmedPrice.replace(",", "."));
         return {
-          name: row.name,
-          weightGrams: parseFloat(row.weightGrams.replace(",", ".")) || 0,
-          pricePerKg: rawPrice,
-          isBaseFlour: row.isBaseFlour,
+          name: ing.name,
+          weightGrams: ing.weightGrams,
+          pricePerKg:
+            isPro && !ing.isPriceOverride && ing.catalogPricePerKg !== null
+              ? ing.catalogPricePerKg
+              : rawPrice,
+          isPriceOverride: isPro ? ing.isPriceOverride : false,
+          isBaseFlour: ing.isBaseFlour,
         };
       }),
     };
@@ -1141,6 +1203,17 @@ export function FormulaEditor({
                 >
                   alterar moeda
                 </Link>
+                {isPro && (
+                  <>
+                    {" · "}
+                    <Link
+                      href="/insumos"
+                      className="text-amber-800 underline decoration-amber-400 underline-offset-2 hover:text-amber-900"
+                    >
+                      catálogo de insumos ({catalogItems.length})
+                    </Link>
+                  </>
+                )}
               </p>
             </div>
           </div>
@@ -1215,11 +1288,27 @@ export function FormulaEditor({
           </div>
         )}
 
+        {isPro && catalogItems.length > 0 && (
+          <datalist id="fornolab-catalog-ingredients">
+            {catalogItems.map((item) => (
+              <option key={item.name} value={item.name} />
+            ))}
+          </datalist>
+        )}
+
         {/* Mobile Stacked Ingredient List (< md) */}
         <div className="md:hidden">
           <div className="divide-y divide-stone-200">
             {rows.map((row, index) => {
               const computed = scaledSummary.ingredients[index];
+              const matchedCatalogPrice = isPro
+                ? (catalogPriceMap.get(normalizeIngredientName(row.name)) ?? null)
+                : null;
+              const usingCatalog =
+                isPro && !row.isPriceOverride && matchedCatalogPrice !== null;
+              const displayedPrice = usingCatalog
+                ? String(matchedCatalogPrice)
+                : row.pricePerKg;
               return (
                 <div
                   key={row.localId}
@@ -1231,6 +1320,11 @@ export function FormulaEditor({
                   <div>
                     <input
                       type="text"
+                      list={
+                        isPro && catalogItems.length > 0
+                          ? "fornolab-catalog-ingredients"
+                          : undefined
+                      }
                       aria-label={`Nome do ingrediente ${index + 1}`}
                       value={row.name}
                       onChange={(e) =>
@@ -1295,33 +1389,57 @@ export function FormulaEditor({
                   </div>
 
                   {/* Line 2.5: Optional Price per kg + Cost */}
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex min-w-[140px] flex-1 items-center rounded-lg border border-stone-200 bg-white focus-within:border-amber-600">
-                      <input
-                        type="number"
-                        inputMode="decimal"
-                        step="any"
-                        min="0"
-                        aria-label={`Preço por kg do ingrediente ${index + 1}`}
-                        value={row.pricePerKg}
-                        onChange={(e) =>
-                          updateRow(row.localId, {
-                            pricePerKg: e.target.value,
-                          })
-                        }
-                        placeholder="Preço/kg (opcional)"
-                        className="min-w-0 flex-1 bg-transparent py-1.5 pr-1 pl-2.5 text-right font-mono text-sm text-zinc-900 tabular-nums placeholder:text-left placeholder:font-sans placeholder:text-xs placeholder:text-zinc-400 focus:outline-none"
-                      />
-                      <span className="shrink-0 pr-2.5 font-mono text-[11px] text-zinc-400 select-none">
-                        {currencyMeta.symbol}/kg
-                      </span>
-                    </div>
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex min-w-[140px] flex-1 items-center rounded-lg border border-stone-200 bg-white focus-within:border-amber-600">
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          step="any"
+                          min="0"
+                          aria-label={`Preço por kg do ingrediente ${index + 1}`}
+                          value={displayedPrice}
+                          onChange={(e) =>
+                            updateRowPrice(row, matchedCatalogPrice, e.target.value)
+                          }
+                          placeholder="Preço/kg (opcional)"
+                          className="min-w-0 flex-1 bg-transparent py-1.5 pr-1 pl-2.5 text-right font-mono text-sm text-zinc-900 tabular-nums placeholder:text-left placeholder:font-sans placeholder:text-xs placeholder:text-zinc-400 focus:outline-none"
+                        />
+                        <span className="shrink-0 pr-2.5 font-mono text-[11px] text-zinc-400 select-none">
+                          {currencyMeta.symbol}/kg
+                        </span>
+                      </div>
 
-                    {computed?.cost !== null && (
-                      <div className="shrink-0 text-right font-mono text-xs font-semibold text-zinc-700 tabular-nums">
-                        {formatCurrency(
-                          isPreviewScaled ? computed.scaledCost : computed.cost,
-                          currency
+                      {computed?.cost !== null && (
+                        <div className="shrink-0 text-right font-mono text-xs font-semibold text-zinc-700 tabular-nums">
+                          {formatCurrency(
+                            isPreviewScaled ? computed.scaledCost : computed.cost,
+                            currency
+                          )}
+                        </div>
+                      )}
+                    </div>
+                    {usingCatalog && (
+                      <div className="text-[11px] text-emerald-700">
+                        Preço sincronizado do catálogo
+                      </div>
+                    )}
+                    {isPro && row.isPriceOverride && (
+                      <div className="flex items-center justify-between text-[11px] text-amber-800">
+                        <span>Sobrescrito nesta receita</span>
+                        {matchedCatalogPrice !== null && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateRow(row.localId, {
+                                pricePerKg: "",
+                                isPriceOverride: false,
+                              })
+                            }
+                            className="font-medium underline hover:text-amber-950"
+                          >
+                            Usar catálogo
+                          </button>
                         )}
                       </div>
                     )}
@@ -1484,6 +1602,14 @@ export function FormulaEditor({
             <tbody className="divide-y divide-stone-100">
               {rows.map((row, index) => {
                 const computed = scaledSummary.ingredients[index];
+                const matchedCatalogPrice = isPro
+                  ? (catalogPriceMap.get(normalizeIngredientName(row.name)) ?? null)
+                  : null;
+                const usingCatalog =
+                  isPro && !row.isPriceOverride && matchedCatalogPrice !== null;
+                const displayedPrice = usingCatalog
+                  ? String(matchedCatalogPrice)
+                  : row.pricePerKg;
                 return (
                   <tr
                     key={row.localId}
@@ -1515,6 +1641,11 @@ export function FormulaEditor({
                     <td className="px-3 py-2">
                       <input
                         type="text"
+                        list={
+                          isPro && catalogItems.length > 0
+                            ? "fornolab-catalog-ingredients"
+                            : undefined
+                        }
                         value={row.name}
                         onChange={(e) =>
                           updateRow(row.localId, { name: e.target.value })
@@ -1580,11 +1711,9 @@ export function FormulaEditor({
                           step="any"
                           min="0"
                           aria-label={`Preço por kg do ingrediente ${index + 1}`}
-                          value={row.pricePerKg}
+                          value={displayedPrice}
                           onChange={(e) =>
-                            updateRow(row.localId, {
-                              pricePerKg: e.target.value,
-                            })
+                            updateRowPrice(row, matchedCatalogPrice, e.target.value)
                           }
                           placeholder="—"
                           className="min-w-0 flex-1 bg-transparent py-1.5 pr-1 pl-2 text-right font-mono text-xs font-medium text-zinc-900 tabular-nums placeholder:text-zinc-300 focus:outline-none"
@@ -1593,6 +1722,32 @@ export function FormulaEditor({
                           /kg
                         </span>
                       </div>
+                      {usingCatalog && (
+                        <div className="mt-0.5 text-right font-mono text-[10px] text-emerald-700">
+                          catálogo
+                        </div>
+                      )}
+                      {isPro && row.isPriceOverride && (
+                        <div className="mt-0.5 flex items-center justify-end gap-1.5 text-[10px]">
+                          <span className="font-mono text-amber-800">
+                            sobrescrito
+                          </span>
+                          {matchedCatalogPrice !== null && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateRow(row.localId, {
+                                  pricePerKg: "",
+                                  isPriceOverride: false,
+                                })
+                              }
+                              className="text-zinc-500 underline hover:text-zinc-800"
+                            >
+                              catálogo
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </td>
 
                     <td className="px-3 py-2 text-right font-mono text-xs tabular-nums">

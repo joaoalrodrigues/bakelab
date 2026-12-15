@@ -13,16 +13,18 @@ model User {
   username     String       @unique
   email        String       @unique
   passwordHash String
-  avatarUrl    String?
-  bio          String?
-  currency     String       @default("SEK")
-  recipes      Recipe[]
-  bakeLogs     BakeLog[]
-  sessions     Session[]
-  followers    Follow[]     @relation("UserFollowers")
-  following    Follow[]     @relation("UserFollowing")
-  likes        RecipeLike[]
-  createdAt    DateTime     @default(now())
+  avatarUrl        String?
+  bio              String?
+  currency         String                @default("SEK")
+  plan             String                @default("FREE")
+  recipes          Recipe[]
+  bakeLogs         BakeLog[]
+  sessions         Session[]
+  followers        Follow[]              @relation("UserFollowers")
+  following        Follow[]              @relation("UserFollowing")
+  likes            RecipeLike[]
+  ingredientPrices UserIngredientPrice[]
+  createdAt        DateTime              @default(now())
   updatedAt    DateTime     @updatedAt
 }
 
@@ -87,10 +89,11 @@ model Ingredient {
   id          String        @id @default(cuid())
   versionId   String
   version     RecipeVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
-  name        String
-  weightGrams Float
-  pricePerKg  Float?
-  isBaseFlour Boolean       @default(false)
+  name            String
+  weightGrams     Float
+  pricePerKg      Float?
+  isPriceOverride Boolean       @default(false)
+  isBaseFlour     Boolean       @default(false)
   sortOrder   Int           @default(0)
 
   @@index([versionId, sortOrder])
@@ -133,4 +136,18 @@ model RecipeLike {
 
   @@id([userId, recipeId])
   @@index([recipeId])
+}
+
+model UserIngredientPrice {
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name           String
+  normalizedName String
+  pricePerKg     Float
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([userId, normalizedName])
+  @@index([userId])
 }

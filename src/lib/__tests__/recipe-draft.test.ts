@@ -45,6 +45,7 @@ const baseState: RecipeDraftFormState = {
       name: "Farinha T65",
       weightGrams: "500",
       pricePerKg: "24",
+      isPriceOverride: false,
       isBaseFlour: true,
     },
     {
@@ -52,6 +53,7 @@ const baseState: RecipeDraftFormState = {
       name: "Água",
       weightGrams: "375",
       pricePerKg: "",
+      isPriceOverride: false,
       isBaseFlour: false,
     },
   ],
@@ -141,6 +143,7 @@ assert.equal(parsedLegacyDraft.state.yieldUnits, "");
 assert.equal(parsedLegacyDraft.state.yieldUnitWeightGrams, "");
 assert.equal(parsedLegacyDraft.state.yieldPanSize, "");
 assert.equal(parsedLegacyDraft.state.rows[0].pricePerKg, "");
+assert.equal(parsedLegacyDraft.state.rows[0].isPriceOverride, false);
 
 // 4. Write, read, and user isolation
 const storage = createMemoryStorage();

@@ -1,6 +1,7 @@
 import {
   computeCostPerUnit,
   computeFormulaSummary,
+  normalizeIngredientName,
   type FormulaIngredientInput,
 } from "./formula";
 
@@ -105,10 +106,6 @@ export interface VersionDiffResult {
     addedLines: number;
     removedLines: number;
   };
-}
-
-function normalizeIngredientName(name: string): string {
-  return name.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
 function approxEqual(a: number | null, b: number | null, epsilon = 0.05): boolean {

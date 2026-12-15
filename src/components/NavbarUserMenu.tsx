@@ -2,7 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { BookOpen, ChevronDown, LogOut, Settings, User } from "lucide-react";
+import {
+  BookOpen,
+  ChevronDown,
+  LogOut,
+  Package,
+  Settings,
+  User,
+} from "lucide-react";
 import type { AuthUser } from "@/lib/auth";
 import { logoutAction } from "@/app/auth-actions";
 
@@ -96,6 +103,23 @@ export function NavbarUserMenu({ user }: NavbarUserMenuProps) {
             >
               <BookOpen className="h-4 w-4 text-amber-700" />
               Minhas Receitas
+            </Link>
+
+            <Link
+              href="/insumos"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="flex items-center justify-between gap-2 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 hover:text-zinc-900 sm:text-sm"
+            >
+              <span className="flex items-center gap-2.5">
+                <Package className="h-4 w-4 text-amber-700" />
+                Meus Insumos
+              </span>
+              {user.plan === "PRO" && (
+                <span className="rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-900">
+                  PRO
+                </span>
+              )}
             </Link>
 
             <Link

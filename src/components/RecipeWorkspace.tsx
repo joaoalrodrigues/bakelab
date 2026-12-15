@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   BookOpen,
+  Coins,
   GitCommitHorizontal,
   GitFork,
   Globe,
@@ -27,6 +28,7 @@ import { FormulaBenchView } from "@/components/FormulaBenchView";
 import { VersionHistoryDiff } from "@/components/VersionHistoryDiff";
 import { BakeLogSection } from "@/components/BakeLogSection";
 import { RecipeMetadataForm } from "@/components/RecipeMetadataForm";
+import { RecipePriceEditorForm } from "@/components/RecipePriceEditorForm";
 
 interface RecipeWorkspaceProps {
   recipe: RecipeDetailData;
@@ -45,6 +47,7 @@ export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
     recipe.currentVersionNumber
   );
   const [isEditingMetadata, setIsEditingMetadata] = useState(false);
+  const [isEditingPrices, setIsEditingPrices] = useState(false);
   const [isPublic, setIsPublic] = useState(recipe.isPublic);
   const [confirmMakePublic, setConfirmMakePublic] = useState(false);
   const [visibilityError, setVisibilityError] = useState<string | null>(null);
@@ -62,6 +65,8 @@ export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
       recipe.versions[0],
     [recipe.versions, selectedVersionNumber]
   );
+
+  const latestVersion = recipe.versions[0] ?? activeVersion;
 
   const isHistoricalView =
     activeVersion && activeVersion.versionNumber !== recipe.currentVersionNumber;
@@ -147,11 +152,26 @@ export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
 
               <button
                 type="button"
-                onClick={() => setIsEditingMetadata((prev) => !prev)}
+                onClick={() => {
+                  setIsEditingMetadata((prev) => !prev);
+                  setIsEditingPrices(false);
+                }}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-stone-100"
               >
                 <Tag className="h-3.5 w-3.5 text-amber-700" />
                 Renomear / Categoria
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setIsEditingPrices((prev) => !prev);
+                  setIsEditingMetadata(false);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-stone-100"
+              >
+                <Coins className="h-3.5 w-3.5 text-amber-700" />
+                Atualizar preços
               </button>
 
               <Link
@@ -393,6 +413,18 @@ export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
             initialTitle={recipe.title}
             initialCategory={recipe.category}
             onClose={() => setIsEditingMetadata(false)}
+          />
+        )}
+
+        {isEditingPrices && isOwner && latestVersion && (
+          <RecipePriceEditorForm
+            key={latestVersion.id}
+            recipeId={recipe.id}
+            versionNumber={latestVersion.versionNumber}
+            ingredients={latestVersion.ingredients}
+            currency={recipe.authorCurrency}
+            userPlan={currentUser?.plan ?? "FREE"}
+            onClose={() => setIsEditingPrices(false)}
           />
         )}
 

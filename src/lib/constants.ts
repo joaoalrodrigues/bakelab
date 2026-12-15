@@ -47,3 +47,15 @@ export function getCurrencyMeta(code?: string | null) {
     SUPPORTED_CURRENCIES[0]
   );
 }
+
+export const USER_PLANS = ["FREE", "PRO"] as const;
+
+export type UserPlan = (typeof USER_PLANS)[number];
+
+export const DEFAULT_USER_PLAN: UserPlan = "FREE";
+
+export function normalizeUserPlan(plan?: string | null): UserPlan {
+  if (!plan) return DEFAULT_USER_PLAN;
+  const upper = plan.trim().toUpperCase();
+  return upper === "PRO" ? "PRO" : DEFAULT_USER_PLAN;
+}

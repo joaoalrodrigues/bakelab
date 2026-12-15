@@ -2,7 +2,12 @@ import { cookies } from "next/headers";
 import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 import { generateSessionToken, hashSessionToken } from "@/lib/password";
-import { normalizeCurrency, type CurrencyCode } from "@/lib/constants";
+import {
+  normalizeCurrency,
+  normalizeUserPlan,
+  type CurrencyCode,
+  type UserPlan,
+} from "@/lib/constants";
 
 export const SESSION_COOKIE_NAME = "fornolab_session";
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 dias
@@ -13,6 +18,7 @@ export interface AuthUser {
   username: string;
   email: string;
   currency: CurrencyCode;
+  plan: UserPlan;
 }
 
 export async function createUserSession(userId: string): Promise<void> {
@@ -73,6 +79,7 @@ export const getCurrentUser = cache(async (): Promise<AuthUser | null> => {
             username: true,
             email: true,
             currency: true,
+            plan: true,
           },
         },
       },
@@ -90,6 +97,7 @@ export const getCurrentUser = cache(async (): Promise<AuthUser | null> => {
     return {
       ...session.user,
       currency: normalizeCurrency(session.user.currency),
+      plan: normalizeUserPlan(session.user.plan),
     };
   } catch {
     // Gracefully return null when DB isn't reachable yet

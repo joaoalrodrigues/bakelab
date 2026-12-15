@@ -5,9 +5,15 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import {
   SUPPORTED_CURRENCIES,
+  USER_PLANS,
   type CurrencyCode,
+  type UserPlan,
 } from "@/lib/constants";
-import type { FormulaIngredientInput } from "@/lib/formula";
+import {
+  normalizeIngredientName,
+  type FormulaIngredientInput,
+} from "@/lib/formula";
+import { buildCatalogPriceMap } from "@/lib/ingredient-catalog";
 import {
   searchUsersByHandle,
   type UserSearchSummary,
@@ -139,9 +145,45 @@ function normalizeIngredients(ingredients: FormulaIngredientInput[]) {
         ing.pricePerKg >= 0
           ? Number(ing.pricePerKg)
           : null,
+      isPriceOverride: Boolean(ing.isPriceOverride),
       isBaseFlour: Boolean(ing.isBaseFlour),
       sortOrder: index,
     }));
+}
+
+async function resolveIngredientsSnapshotForCommit(
+  tx: Pick<typeof prisma, "userIngredientPrice">,
+  userId: string,
+  userPlan: UserPlan,
+  ingredients: ReturnType<typeof normalizeIngredients>
+) {
+  if (userPlan !== "PRO") {
+    return ingredients.map((ing) => ({
+      ...ing,
+      isPriceOverride: false,
+    }));
+  }
+
+  const catalogRows = await tx.userIngredientPrice.findMany({
+    where: { userId },
+    select: { name: true, normalizedName: true, pricePerKg: true },
+  });
+  const catalogMap = buildCatalogPriceMap(catalogRows);
+
+  return ingredients.map((ing) => {
+    if (ing.isPriceOverride) {
+      return ing;
+    }
+    const catalogPrice = catalogMap.get(normalizeIngredientName(ing.name));
+    if (catalogPrice !== undefined) {
+      return {
+        ...ing,
+        pricePerKg: catalogPrice,
+        isPriceOverride: false,
+      };
+    }
+    return ing;
+  });
 }
 
 export async function createRecipeAction(
@@ -192,6 +234,13 @@ export async function createRecipeAction(
         },
       });
 
+      const snapshotIngredients = await resolveIngredientsSnapshotForCommit(
+        tx,
+        user.id,
+        user.plan,
+        cleanIngredients
+      );
+
       await tx.recipeVersion.create({
         data: {
           recipeId: recipe.id,
@@ -204,7 +253,7 @@ export async function createRecipeAction(
           yieldUnitWeightGrams: cleanYield.yieldUnitWeightGrams,
           yieldPanSize: cleanYield.yieldPanSize,
           ingredients: {
-            create: cleanIngredients,
+            create: snapshotIngredients,
           },
         },
       });
@@ -287,6 +336,13 @@ export async function commitNewVersionAction(
         existing.versions[0]?.versionNumber ?? existing.currentVersionNumber;
       const nextVersionNumber = latestNum + 1;
 
+      const snapshotIngredients = await resolveIngredientsSnapshotForCommit(
+        tx,
+        user.id,
+        user.plan,
+        cleanIngredients
+      );
+
       await tx.recipeVersion.create({
         data: {
           recipeId: existing.id,
@@ -299,7 +355,7 @@ export async function commitNewVersionAction(
           yieldUnitWeightGrams: cleanYield.yieldUnitWeightGrams,
           yieldPanSize: cleanYield.yieldPanSize,
           ingredients: {
-            create: cleanIngredients,
+            create: snapshotIngredients,
           },
         },
       });
@@ -960,6 +1016,373 @@ export async function updateUserCurrencyAction(
     return {
       ok: false,
       error: "Não foi possível salvar a moeda escolhida.",
+    };
+  }
+}
+
+export async function updateUserPlanAction(
+  rawPlan: string
+): Promise<ActionResult<{ plan: UserPlan }>> {
+  const user = await getCurrentUser();
+  if (!user) {
+    return {
+      ok: false,
+      error: "Você precisa estar autenticado para alterar o plano.",
+    };
+  }
+
+  const upper = (rawPlan ?? "").trim().toUpperCase();
+  const match = USER_PLANS.find((p) => p === upper);
+  if (!match) {
+    return { ok: false, error: "Plano inválido." };
+  }
+
+  try {
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { plan: match },
+      select: { plan: true },
+    });
+
+    revalidatePath("/conta");
+    revalidatePath("/insumos");
+    revalidatePath("/", "layout");
+
+    return { ok: true, data: { plan: match } };
+  } catch (err) {
+    console.error("Erro ao atualizar plano do usuário:", err);
+    return {
+      ok: false,
+      error: "Não foi possível atualizar o plano da conta.",
+    };
+  }
+}
+
+export interface UpdateRecipePriceItemInput {
+  ingredientId: string;
+  pricePerKg: number | null;
+  isPriceOverride?: boolean;
+  saveToCatalog?: boolean;
+}
+
+export async function updateRecipePricesAction(
+  recipeId: string,
+  items: UpdateRecipePriceItemInput[]
+): Promise<ActionResult> {
+  const user = await getCurrentUser();
+  if (!user) {
+    return {
+      ok: false,
+      error: "Você precisa estar autenticado para atualizar os preços.",
+    };
+  }
+
+  if (!Array.isArray(items) || items.length === 0) {
+    return { ok: false, error: "Nenhum ingrediente informado." };
+  }
+
+  for (const item of items) {
+    if (
+      item.pricePerKg !== null &&
+      item.pricePerKg !== undefined &&
+      (!Number.isFinite(item.pricePerKg) || item.pricePerKg < 0)
+    ) {
+      return {
+        ok: false,
+        error: "O preço por kg dos ingredientes não pode ser negativo.",
+      };
+    }
+  }
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      const recipe = await tx.recipe.findUnique({
+        where: { id: recipeId },
+        select: {
+          id: true,
+          authorId: true,
+          versions: {
+            orderBy: { versionNumber: "desc" },
+            take: 1,
+            select: {
+              id: true,
+              ingredients: {
+                select: { id: true, name: true },
+              },
+            },
+          },
+        },
+      });
+
+      if (!recipe) {
+        throw new Error("RECIPE_NOT_FOUND");
+      }
+
+      if (recipe.authorId !== user.id) {
+        throw new Error("FORBIDDEN");
+      }
+
+      const currentVersion = recipe.versions[0];
+      if (!currentVersion) {
+        throw new Error("RECIPE_NOT_FOUND");
+      }
+
+      const ingredientById = new Map(
+        currentVersion.ingredients.map((ing) => [ing.id, ing])
+      );
+
+      for (const item of items) {
+        const existingIng = ingredientById.get(item.ingredientId);
+        if (!existingIng) continue;
+
+        const cleanPrice =
+          item.pricePerKg !== null &&
+          item.pricePerKg !== undefined &&
+          Number.isFinite(item.pricePerKg) &&
+          item.pricePerKg >= 0
+            ? Number(item.pricePerKg)
+            : null;
+
+        const shouldSaveCatalog =
+          user.plan === "PRO" &&
+          Boolean(item.saveToCatalog) &&
+          cleanPrice !== null;
+
+        if (shouldSaveCatalog && cleanPrice !== null) {
+          const normalized = normalizeIngredientName(existingIng.name);
+          if (normalized) {
+            await tx.userIngredientPrice.upsert({
+              where: {
+                userId_normalizedName: {
+                  userId: user.id,
+                  normalizedName: normalized,
+                },
+              },
+              update: {
+                name: existingIng.name.trim(),
+                pricePerKg: cleanPrice,
+              },
+              create: {
+                userId: user.id,
+                name: existingIng.name.trim(),
+                normalizedName: normalized,
+                pricePerKg: cleanPrice,
+              },
+            });
+          }
+        }
+
+        const isOverride =
+          user.plan === "PRO" && !shouldSaveCatalog
+            ? Boolean(item.isPriceOverride)
+            : false;
+
+        await tx.ingredient.update({
+          where: { id: existingIng.id },
+          data: {
+            pricePerKg: cleanPrice,
+            isPriceOverride: isOverride,
+          },
+        });
+      }
+    });
+
+    revalidatePath(`/recipes/${recipeId}`);
+    revalidatePath(`/recipes/${recipeId}/edit`);
+    if (user.plan === "PRO") {
+      revalidatePath("/insumos");
+    }
+
+    return { ok: true };
+  } catch (err) {
+    if (err instanceof Error && err.message === "RECIPE_NOT_FOUND") {
+      return { ok: false, error: "Receita não encontrada." };
+    }
+    if (err instanceof Error && err.message === "FORBIDDEN") {
+      return {
+        ok: false,
+        error: "Apenas o autor da fórmula pode atualizar os preços.",
+      };
+    }
+    console.error("Erro ao atualizar preços da receita:", err);
+    return {
+      ok: false,
+      error: "Não foi possível salvar os preços da receita.",
+    };
+  }
+}
+
+export interface UpsertCatalogIngredientPayload {
+  id?: string;
+  name: string;
+  pricePerKg: number;
+}
+
+export async function upsertCatalogIngredientAction(
+  payload: UpsertCatalogIngredientPayload
+): Promise<
+  ActionResult<{
+    id: string;
+    name: string;
+    normalizedName: string;
+    pricePerKg: number;
+    updatedAt: string;
+  }>
+> {
+  const user = await getCurrentUser();
+  if (!user) {
+    return {
+      ok: false,
+      error: "Você precisa estar autenticado para gerenciar seus insumos.",
+    };
+  }
+
+  if (user.plan !== "PRO") {
+    return {
+      ok: false,
+      error:
+        "O catálogo global de insumos está disponível apenas no plano PRO.",
+    };
+  }
+
+  const cleanName = payload.name?.trim() ?? "";
+  if (cleanName.length < 1 || cleanName.length > 100) {
+    return {
+      ok: false,
+      error: "Informe o nome do ingrediente (entre 1 e 100 caracteres).",
+    };
+  }
+
+  if (!Number.isFinite(payload.pricePerKg) || payload.pricePerKg < 0) {
+    return {
+      ok: false,
+      error: "Informe um preço por kg válido (maior ou igual a 0).",
+    };
+  }
+
+  const normalizedName = normalizeIngredientName(cleanName);
+  const cleanPrice = Number(payload.pricePerKg);
+
+  try {
+    let saved;
+
+    if (payload.id) {
+      const existingById = await prisma.userIngredientPrice.findUnique({
+        where: { id: payload.id },
+        select: { id: true, userId: true },
+      });
+
+      if (!existingById || existingById.userId !== user.id) {
+        return { ok: false, error: "Insumo não encontrado." };
+      }
+
+      const conflict = await prisma.userIngredientPrice.findUnique({
+        where: {
+          userId_normalizedName: {
+            userId: user.id,
+            normalizedName,
+          },
+        },
+        select: { id: true },
+      });
+
+      if (conflict && conflict.id !== payload.id) {
+        return {
+          ok: false,
+          error: "Já existe outro insumo cadastrado com esse mesmo nome.",
+        };
+      }
+
+      saved = await prisma.userIngredientPrice.update({
+        where: { id: payload.id },
+        data: {
+          name: cleanName,
+          normalizedName,
+          pricePerKg: cleanPrice,
+        },
+      });
+    } else {
+      saved = await prisma.userIngredientPrice.upsert({
+        where: {
+          userId_normalizedName: {
+            userId: user.id,
+            normalizedName,
+          },
+        },
+        update: {
+          name: cleanName,
+          pricePerKg: cleanPrice,
+        },
+        create: {
+          userId: user.id,
+          name: cleanName,
+          normalizedName,
+          pricePerKg: cleanPrice,
+        },
+      });
+    }
+
+    revalidatePath("/insumos");
+    revalidatePath("/recipes", "layout");
+
+    return {
+      ok: true,
+      data: {
+        id: saved.id,
+        name: saved.name,
+        normalizedName: saved.normalizedName,
+        pricePerKg: saved.pricePerKg,
+        updatedAt: saved.updatedAt.toISOString(),
+      },
+    };
+  } catch (err) {
+    console.error("Erro ao salvar insumo no catálogo:", err);
+    return {
+      ok: false,
+      error: "Não foi possível salvar o insumo no catálogo.",
+    };
+  }
+}
+
+export async function deleteCatalogIngredientAction(
+  id: string
+): Promise<ActionResult> {
+  const user = await getCurrentUser();
+  if (!user) {
+    return {
+      ok: false,
+      error: "Você precisa estar autenticado para remover insumos.",
+    };
+  }
+
+  if (user.plan !== "PRO") {
+    return {
+      ok: false,
+      error:
+        "O catálogo global de insumos está disponível apenas no plano PRO.",
+    };
+  }
+
+  try {
+    const existing = await prisma.userIngredientPrice.findUnique({
+      where: { id },
+      select: { id: true, userId: true },
+    });
+
+    if (!existing || existing.userId !== user.id) {
+      return { ok: false, error: "Insumo não encontrado." };
+    }
+
+    await prisma.userIngredientPrice.delete({ where: { id } });
+
+    revalidatePath("/insumos");
+    revalidatePath("/recipes", "layout");
+    return { ok: true };
+  } catch (err) {
+    console.error("Erro ao excluir insumo do catálogo:", err);
+    return {
+      ok: false,
+      error: "Não foi possível remover o insumo do catálogo.",
     };
   }
 }

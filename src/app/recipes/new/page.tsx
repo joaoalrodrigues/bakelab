@@ -38,7 +38,7 @@ export default async function NewRecipePage({
   }
 
   if (!cleanForkFrom) {
-    return <FormulaEditor mode="create" />;
+    return <FormulaEditor mode="create" userId={user.id} />;
   }
 
   const { status, recipe } = await getRecipeById(cleanForkFrom, user.id);
@@ -80,6 +80,7 @@ export default async function NewRecipePage({
   return (
     <FormulaEditor
       mode="create"
+      userId={user.id}
       initialTitle={`Cópia de ${recipe.title}`}
       initialCategory={recipe.category}
       initialIsPublic={false}

@@ -1,12 +1,20 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  Check,
   Eye,
   GitCommitHorizontal,
   GitFork,
@@ -27,15 +35,19 @@ import {
   formatPct,
   scaleFactorFromTargetWeight,
 } from "@/lib/formula";
+import {
+  areDraftStatesEqual,
+  clearRecipeDraft,
+  formatDraftTime,
+  readRecipeDraft,
+  writeRecipeDraft,
+  type RecipeDraftFormState,
+  type RecipeDraftIngredient,
+} from "@/lib/recipe-draft";
 import { commitNewVersionAction, createRecipeAction } from "@/app/actions";
 import { MarkdownPreview } from "@/components/MarkdownPreview";
 
-interface EditorIngredientRow {
-  localId: string;
-  name: string;
-  weightGrams: string;
-  isBaseFlour: boolean;
-}
+type EditorIngredientRow = RecipeDraftIngredient;
 
 interface ForkSourceInfo {
   id: string;
@@ -45,6 +57,7 @@ interface ForkSourceInfo {
 
 interface FormulaEditorProps {
   mode: "create" | "edit";
+  userId: string;
   recipeId?: string;
   currentVersionNumber?: number;
   initialTitle?: string;
@@ -64,21 +77,18 @@ interface FormulaEditorProps {
 function makeRow(
   name = "",
   weightGrams = "",
-  isBaseFlour = false
+  isBaseFlour = false,
+  explicitLocalId?: string
 ): EditorIngredientRow {
   return {
-    localId: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    localId:
+      explicitLocalId ??
+      `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     name,
     weightGrams,
     isBaseFlour,
   };
 }
-
-const DEFAULT_CREATE_ROWS: EditorIngredientRow[] = [
-  makeRow("Farinha de Trigo", "500", true),
-  makeRow("Água", "350", false),
-  makeRow("Sal", "10", false),
-];
 
 const DEFAULT_MARKDOWN_TEMPLATE = `### Mistura & Fermentação
 - Temperatura desejada da massa: **25°C**
@@ -87,8 +97,12 @@ const DEFAULT_MARKDOWN_TEMPLATE = `### Mistura & Fermentação
 ### Cocção
 - Forno pré-aquecido a **240°C**`;
 
+const LEAVE_CONFIRMATION_MESSAGE =
+  "Você tem alterações não salvas. Deseja sair desta página? O rascunho continuará salvo no navegador.";
+
 export function FormulaEditor({
   mode,
+  userId,
   recipeId,
   currentVersionNumber = 0,
   initialTitle = "",
@@ -103,43 +117,396 @@ export function FormulaEditor({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
-  const isPresetCategory = RECIPE_CATEGORIES.includes(initialCategory as never);
-  const [title, setTitle] = useState(initialTitle);
+  const initialFormState: RecipeDraftFormState = useMemo(() => {
+    const isPresetCategory = RECIPE_CATEGORIES.includes(
+      initialCategory as never
+    );
+    return {
+      title: initialTitle,
+      categorySelect: isPresetCategory ? initialCategory : "__custom__",
+      customCategory: isPresetCategory ? "" : initialCategory,
+      commitMessage:
+        mode === "create"
+          ? "Versão inicial da fórmula"
+          : forkedFromVersion
+            ? `Nova versão baseada em v${forkedFromVersion}`
+            : "",
+      isPublic: initialIsPublic,
+      instructions: initialInstructions,
+      rows:
+        initialIngredients && initialIngredients.length > 0
+          ? initialIngredients.map((ing, index) =>
+              makeRow(
+                ing.name,
+                String(ing.weightGrams),
+                ing.isBaseFlour,
+                `init-${index}`
+              )
+            )
+          : [
+              makeRow("Farinha de Trigo", "500", true, "init-0"),
+              makeRow("Água", "350", false, "init-1"),
+              makeRow("Sal", "10", false, "init-2"),
+            ],
+    };
+  }, [
+    forkedFromVersion,
+    initialCategory,
+    initialIngredients,
+    initialInstructions,
+    initialIsPublic,
+    initialTitle,
+    mode,
+  ]);
+
+  const [title, setTitle] = useState(initialFormState.title);
   const [categorySelect, setCategorySelect] = useState(
-    isPresetCategory ? initialCategory : "__custom__"
+    initialFormState.categorySelect
   );
   const [customCategory, setCustomCategory] = useState(
-    isPresetCategory ? "" : initialCategory
+    initialFormState.customCategory
   );
-
   const [commitMessage, setCommitMessage] = useState(
-    initialCommitMessage ??
-      (mode === "create"
-        ? "Versão inicial da fórmula"
-        : forkedFromVersion
-          ? `Nova versão baseada em v${forkedFromVersion}`
-          : "")
+    initialCommitMessage ?? initialFormState.commitMessage
   );
-
-  const [isPublic, setIsPublic] = useState<boolean>(initialIsPublic);
+  const [isPublic, setIsPublic] = useState<boolean>(initialFormState.isPublic);
   const [confirmMakePublic, setConfirmMakePublic] = useState(false);
 
-  const [instructions, setInstructions] = useState(initialInstructions);
+  const [instructions, setInstructions] = useState(
+    initialFormState.instructions
+  );
   const [markdownTab, setMarkdownTab] = useState<"write" | "preview">("write");
 
   const [rows, setRows] = useState<EditorIngredientRow[]>(() =>
-    initialIngredients && initialIngredients.length > 0
-      ? initialIngredients.map((ing) =>
-          makeRow(ing.name, String(ing.weightGrams), ing.isBaseFlour)
-        )
-      : DEFAULT_CREATE_ROWS
+    initialFormState.rows.map((row) => ({ ...row }))
   );
+
+  // Draft & leave-confirmation state
+  const [draftChecked, setDraftChecked] = useState(false);
+  const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
+  const [restoredDraftBanner, setRestoredDraftBanner] = useState<{
+    savedAt: number;
+  } | null>(null);
+
+  const formRef = useRef<HTMLFormElement | null>(null);
+  const autosaveTimerRef = useRef<number | null>(null);
+  const isSavedSuccessfullyRef = useRef(false);
+  const hydratedDraftKeyRef = useRef<string | null>(null);
+  const hasGuardEntryRef = useRef(false);
+  const bypassPopstateGuardRef = useRef(false);
 
   // Non-destructive bench scaling preview
   const [previewScaleFactor, setPreviewScaleFactor] = useState<number>(1);
   const [previewTargetWeight, setPreviewTargetWeight] = useState<string>("");
 
   const [error, setError] = useState<string | null>(null);
+
+  const currentFormState: RecipeDraftFormState = useMemo(
+    () => ({
+      title,
+      categorySelect,
+      customCategory,
+      commitMessage,
+      isPublic,
+      instructions,
+      rows,
+    }),
+    [
+      title,
+      categorySelect,
+      customCategory,
+      commitMessage,
+      isPublic,
+      instructions,
+      rows,
+    ]
+  );
+
+  const hasUnsavedChanges = useMemo(
+    () => !areDraftStatesEqual(currentFormState, initialFormState),
+    [currentFormState, initialFormState]
+  );
+
+  const currentFormStateRef = useRef(currentFormState);
+  currentFormStateRef.current = currentFormState;
+
+  const hasUnsavedChangesRef = useRef(hasUnsavedChanges);
+  hasUnsavedChangesRef.current = hasUnsavedChanges;
+
+  const applyFormState = useCallback((state: RecipeDraftFormState) => {
+    setTitle(state.title);
+    setCategorySelect(state.categorySelect);
+    setCustomCategory(state.customCategory);
+    setCommitMessage(state.commitMessage);
+    setIsPublic(state.isPublic);
+    setInstructions(state.instructions);
+    setRows(state.rows.map((row) => ({ ...row })));
+  }, []);
+
+  const cancelPendingAutosave = useCallback(() => {
+    if (autosaveTimerRef.current !== null) {
+      window.clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+    }
+  }, []);
+
+  const persistDraftNow = useCallback(() => {
+    if (typeof window === "undefined" || isSavedSuccessfullyRef.current) {
+      return;
+    }
+    const savedAt = Date.now();
+    const ok = writeRecipeDraft(window.localStorage, {
+      version: 1,
+      userId,
+      mode,
+      recipeId: mode === "edit" ? (recipeId ?? null) : null,
+      savedAt,
+      state: currentFormStateRef.current,
+    });
+    if (ok) {
+      setLastSavedAt(savedAt);
+    }
+  }, [mode, recipeId, userId]);
+
+  const flushPendingDraft = useCallback(() => {
+    if (
+      typeof window === "undefined" ||
+      isSavedSuccessfullyRef.current ||
+      !hasUnsavedChangesRef.current
+    ) {
+      return;
+    }
+    cancelPendingAutosave();
+    persistDraftNow();
+  }, [cancelPendingAutosave, persistDraftNow]);
+
+  // Restore any saved draft for the current user and recipe on mount
+  useEffect(() => {
+    const scopeKey = `${userId}:${mode}:${recipeId ?? "new"}`;
+    if (hydratedDraftKeyRef.current === scopeKey) {
+      return;
+    }
+    hydratedDraftKeyRef.current = scopeKey;
+    isSavedSuccessfullyRef.current = false;
+
+    const existing = readRecipeDraft(
+      window.localStorage,
+      userId,
+      mode,
+      recipeId
+    );
+    if (existing) {
+      if (!areDraftStatesEqual(existing.state, initialFormState)) {
+        applyFormState(existing.state);
+        setLastSavedAt(existing.savedAt);
+        setRestoredDraftBanner({ savedAt: existing.savedAt });
+      } else {
+        clearRecipeDraft(window.localStorage, userId, mode, recipeId);
+      }
+    }
+    setDraftChecked(true);
+  }, [applyFormState, initialFormState, mode, recipeId, userId]);
+
+  // Autosave draft whenever the user modifies the formula
+  useEffect(() => {
+    if (!draftChecked || isSavedSuccessfullyRef.current) return;
+
+    cancelPendingAutosave();
+
+    if (!hasUnsavedChanges) {
+      clearRecipeDraft(window.localStorage, userId, mode, recipeId);
+      setLastSavedAt(null);
+      setRestoredDraftBanner(null);
+      return;
+    }
+
+    autosaveTimerRef.current = window.setTimeout(() => {
+      autosaveTimerRef.current = null;
+      persistDraftNow();
+    }, 300);
+
+    return cancelPendingAutosave;
+  }, [
+    cancelPendingAutosave,
+    currentFormState,
+    draftChecked,
+    hasUnsavedChanges,
+    mode,
+    persistDraftNow,
+    recipeId,
+    userId,
+  ]);
+
+  // Push a history guard entry once the user has unsaved changes so Back button is guarded
+  useEffect(() => {
+    if (
+      !draftChecked ||
+      !hasUnsavedChanges ||
+      isSavedSuccessfullyRef.current ||
+      hasGuardEntryRef.current
+    ) {
+      return;
+    }
+
+    try {
+      window.history.pushState(
+        { __fornolabDraftGuard: true },
+        "",
+        window.location.href
+      );
+      hasGuardEntryRef.current = true;
+    } catch {
+      // Ignore history errors in restricted environments
+    }
+  }, [draftChecked, hasUnsavedChanges]);
+
+  // Warn before closing/reloading tab or navigating internally with unsaved changes
+  useEffect(() => {
+    if (!draftChecked) return;
+
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (!hasUnsavedChangesRef.current || isSavedSuccessfullyRef.current) {
+        return;
+      }
+      flushPendingDraft();
+      e.preventDefault();
+      e.returnValue = "";
+    };
+
+    const handlePageHide = () => {
+      flushPendingDraft();
+    };
+
+    const handleDocumentClick = (e: MouseEvent) => {
+      if (!hasUnsavedChangesRef.current || isSavedSuccessfullyRef.current) {
+        return;
+      }
+      if (
+        e.defaultPrevented ||
+        e.button !== 0 ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.shiftKey ||
+        e.altKey
+      ) {
+        return;
+      }
+
+      const target = e.target as HTMLElement | null;
+      const anchor = target?.closest("a[href]") as HTMLAnchorElement | null;
+      if (!anchor) return;
+      if (anchor.target === "_blank" || anchor.hasAttribute("download")) return;
+
+      let nextUrl: URL;
+      let currentUrl: URL;
+      try {
+        nextUrl = new URL(anchor.href, window.location.href);
+        currentUrl = new URL(window.location.href);
+      } catch {
+        return;
+      }
+
+      if (
+        nextUrl.origin !== currentUrl.origin ||
+        (nextUrl.pathname === currentUrl.pathname &&
+          nextUrl.search === currentUrl.search)
+      ) {
+        return;
+      }
+
+      const confirmed = window.confirm(LEAVE_CONFIRMATION_MESSAGE);
+      if (!confirmed) {
+        e.preventDefault();
+        e.stopPropagation();
+      } else {
+        flushPendingDraft();
+      }
+    };
+
+    const handleDocumentSubmit = (e: SubmitEvent) => {
+      if (!hasUnsavedChangesRef.current || isSavedSuccessfullyRef.current) {
+        return;
+      }
+      const submittedForm = e.target as HTMLFormElement | null;
+      if (formRef.current && submittedForm && formRef.current.contains(submittedForm)) {
+        return;
+      }
+
+      const confirmed = window.confirm(LEAVE_CONFIRMATION_MESSAGE);
+      if (!confirmed) {
+        e.preventDefault();
+        e.stopPropagation();
+      } else {
+        flushPendingDraft();
+      }
+    };
+
+    const handlePopState = (e: PopStateEvent) => {
+      if (bypassPopstateGuardRef.current) {
+        bypassPopstateGuardRef.current = false;
+        return;
+      }
+
+      const stateObj = e.state as Record<string, unknown> | null;
+      if (!hasGuardEntryRef.current || stateObj?.__fornolabDraftGuard) {
+        return;
+      }
+
+      hasGuardEntryRef.current = false;
+
+      if (!hasUnsavedChangesRef.current || isSavedSuccessfullyRef.current) {
+        bypassPopstateGuardRef.current = true;
+        window.history.back();
+        return;
+      }
+
+      const confirmed = window.confirm(LEAVE_CONFIRMATION_MESSAGE);
+      if (confirmed) {
+        flushPendingDraft();
+        bypassPopstateGuardRef.current = true;
+        window.history.back();
+      } else {
+        try {
+          window.history.pushState(
+            { __fornolabDraftGuard: true },
+            "",
+            window.location.href
+          );
+          hasGuardEntryRef.current = true;
+        } catch {
+          // Ignore history errors
+        }
+      }
+    };
+
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    window.addEventListener("pagehide", handlePageHide);
+    window.addEventListener("popstate", handlePopState);
+    document.addEventListener("click", handleDocumentClick, true);
+    document.addEventListener("submit", handleDocumentSubmit, true);
+
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+      window.removeEventListener("pagehide", handlePageHide);
+      window.removeEventListener("popstate", handlePopState);
+      document.removeEventListener("click", handleDocumentClick, true);
+      document.removeEventListener("submit", handleDocumentSubmit, true);
+    };
+  }, [draftChecked, flushPendingDraft]);
+
+  const handleContinueDraft = () => {
+    setRestoredDraftBanner(null);
+  };
+
+  const handleDiscardDraft = () => {
+    cancelPendingAutosave();
+    clearRecipeDraft(window.localStorage, userId, mode, recipeId);
+    applyFormState(initialFormState);
+    setConfirmMakePublic(false);
+    setError(null);
+    setLastSavedAt(null);
+    setRestoredDraftBanner(null);
+  };
 
   const parsedIngredients = useMemo(
     () =>
@@ -254,6 +621,12 @@ export function FormulaEditor({
         return;
       }
 
+      isSavedSuccessfullyRef.current = true;
+      cancelPendingAutosave();
+      clearRecipeDraft(window.localStorage, userId, mode, recipeId);
+      setLastSavedAt(null);
+      setRestoredDraftBanner(null);
+
       router.push(`/recipes/${result.data.recipeId}`);
       router.refresh();
     });
@@ -274,7 +647,44 @@ export function FormulaEditor({
   const nextVersionNumber = mode === "create" ? 1 : currentVersionNumber + 1;
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
+    <form ref={formRef} onSubmit={handleSubmit} className="space-y-6">
+      {restoredDraftBanner && (
+        <div
+          role="status"
+          className="flex flex-col gap-3 rounded-xl border border-amber-300 bg-amber-50/90 px-4 py-3 text-sm text-amber-950 shadow-sm sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex items-start gap-2.5">
+            <RotateCcw className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+            <div>
+              <p className="font-semibold">
+                Rascunho restaurado (salvo às{" "}
+                {formatDraftTime(restoredDraftBanner.savedAt)})
+              </p>
+              <p className="mt-0.5 text-xs text-amber-900/85">
+                Suas alterações não salvas foram recuperadas do navegador. Deseja
+                continuar de onde parou ou descartar o rascunho?
+              </p>
+            </div>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleContinueDraft}
+              className="rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-zinc-800"
+            >
+              Continuar rascunho
+            </button>
+            <button
+              type="button"
+              onClick={handleDiscardDraft}
+              className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-stone-50"
+            >
+              Descartar
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Header Card */}
       <div className="rounded-xl border border-stone-200 bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -296,14 +706,26 @@ export function FormulaEditor({
                 : "Voltar para Receitas"}
           </Link>
 
-          <span className="inline-flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 font-mono text-xs font-semibold text-amber-900">
-            <GitCommitHorizontal className="h-3.5 w-3.5 text-amber-700" />
-            {mode === "create"
-              ? forkSource
-                ? "Novo fork: v1"
-                : "Nova ficha: v1"
-              : `Nova revisão: v${nextVersionNumber}`}
-          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            {lastSavedAt !== null && (
+              <span
+                data-testid="draft-saved-indicator"
+                className="inline-flex items-center gap-1.5 text-xs text-zinc-500"
+              >
+                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                Rascunho salvo às {formatDraftTime(lastSavedAt)}
+              </span>
+            )}
+
+            <span className="inline-flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 font-mono text-xs font-semibold text-amber-900">
+              <GitCommitHorizontal className="h-3.5 w-3.5 text-amber-700" />
+              {mode === "create"
+                ? forkSource
+                  ? "Novo fork: v1"
+                  : "Nova ficha: v1"
+                : `Nova revisão: v${nextVersionNumber}`}
+            </span>
+          </div>
         </div>
 
         <h1 className="mt-3 text-2xl font-bold tracking-tight text-zinc-900">

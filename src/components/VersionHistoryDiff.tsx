@@ -9,7 +9,11 @@ import {
   GitCompare,
   Pencil,
 } from "lucide-react";
-import { DEFAULT_CURRENCY, type CurrencyCode } from "@/lib/constants";
+import {
+  DEFAULT_CURRENCY,
+  PERCENTAGE_BASE_MODES,
+  type CurrencyCode,
+} from "@/lib/constants";
 import {
   computeCostPerUnit,
   computeFormulaSummary,
@@ -115,7 +119,11 @@ export function VersionHistoryDiff({
 
         <div className="divide-y divide-stone-100">
           {versions.map((ver, index) => {
-            const summary = computeFormulaSummary(ver.ingredients);
+            const summary = computeFormulaSummary(ver.ingredients, 1, {
+              percentageBaseMode: ver.percentageBaseMode,
+              showHydration: ver.showHydration,
+              prefermentGroups: ver.prefermentGroups,
+            });
             const yieldSummary = formatYieldSummary(ver);
             const costPerUnit = computeCostPerUnit(
               summary.totalCost,
@@ -149,6 +157,15 @@ export function VersionHistoryDiff({
                     <span>Total: {formatGrams(summary.totalWeightGrams)}</span>
                     <span>•</span>
                     <span>{ver.ingredients.length} ingredientes</span>
+                    {summary.shouldShowHydration &&
+                      summary.totalHydrationPct !== null && (
+                        <>
+                          <span>•</span>
+                          <span className="font-mono text-sky-800">
+                            Hidratação: {formatPct(summary.totalHydrationPct)}
+                          </span>
+                        </>
+                      )}
                     {summary.hasGroups && (
                       <>
                         <span>•</span>
@@ -325,11 +342,38 @@ export function VersionHistoryDiff({
                     ~ grupos alterados
                   </span>
                 )}
+                {diff.prefermentChanged && (
+                  <span className="rounded bg-sky-100 px-2 py-0.5 font-semibold text-sky-900">
+                    ~ pré-fermento alterado
+                  </span>
+                )}
+                {diff.percentageBaseModeChanged && (
+                  <span className="rounded bg-amber-100 px-2 py-0.5 font-semibold text-amber-900">
+                    ~ base:{" "}
+                    {PERCENTAGE_BASE_MODES.find(
+                      (m) => m.value === diff.percentageBaseModeLeft
+                    )?.shortLabel ?? diff.percentageBaseModeLeft}{" "}
+                    →{" "}
+                    {PERCENTAGE_BASE_MODES.find(
+                      (m) => m.value === diff.percentageBaseModeRight
+                    )?.shortLabel ?? diff.percentageBaseModeRight}
+                  </span>
+                )}
                 <span className="text-zinc-500 tabular-nums">
                   Peso total: {formatGrams(diff.totalWeightLeft)} →{" "}
                   {formatGrams(diff.totalWeightRight)} (
                   {formatDelta(diff.totalWeightDelta, "g")})
                 </span>
+                {(diff.totalHydrationLeft !== null ||
+                  diff.totalHydrationRight !== null) && (
+                  <span className="text-sky-800 tabular-nums">
+                    Hidratação total: {formatPct(diff.totalHydrationLeft)} →{" "}
+                    {formatPct(diff.totalHydrationRight)}
+                    {diff.totalHydrationDelta !== null && (
+                      <> ({formatDelta(diff.totalHydrationDelta, "%")})</>
+                    )}
+                  </span>
+                )}
                 {showCosts && diff.hasAnyCost && (
                   <span className="text-zinc-600 tabular-nums">
                     Custo total: {formatCurrency(diff.totalCostLeft, currency)} →{" "}

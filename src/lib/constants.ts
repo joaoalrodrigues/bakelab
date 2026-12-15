@@ -11,10 +11,84 @@ export const RECIPE_CATEGORIES = [
 export const SUGGESTED_INGREDIENT_GROUPS = [
   "Massa",
   "Pré-fermento",
+  "Poolish",
+  "Biga",
+  "Esponja",
+  "Levain",
   "Recheio",
   "Cobertura",
   "Calda",
   "Finalização",
+] as const;
+
+export const PERCENTAGE_BASE_MODES = [
+  {
+    value: "total_flour",
+    label: "Farinha total",
+    shortLabel: "Farinha total",
+    description: "Base 100% na farinha total (incluindo pré-fermentos).",
+  },
+  {
+    value: "custom_base",
+    label: "Base selecionada (Secos)",
+    shortLabel: "Base selecionada",
+    description: "Base 100% nos ingredientes secos/farinhas escolhidos.",
+  },
+  {
+    value: "total_weight",
+    label: "Massa total (100%)",
+    shortLabel: "Massa total",
+    description: "Porcentagem sobre o peso total da fórmula (soma 100%).",
+  },
+] as const;
+
+export type PercentageBaseMode =
+  (typeof PERCENTAGE_BASE_MODES)[number]["value"];
+
+export const DEFAULT_PERCENTAGE_BASE_MODE: PercentageBaseMode = "total_flour";
+
+export function normalizePercentageBaseMode(
+  mode?: string | null
+): PercentageBaseMode {
+  if (!mode) return DEFAULT_PERCENTAGE_BASE_MODE;
+  const normalized = mode.trim().toLowerCase();
+  const match = PERCENTAGE_BASE_MODES.find((item) => item.value === normalized);
+  return match ? match.value : DEFAULT_PERCENTAGE_BASE_MODE;
+}
+
+export const PREFERMENT_TYPES = [
+  { value: "levain", label: "Levain", defaultHydrationPct: 100 },
+  { value: "poolish", label: "Poolish", defaultHydrationPct: 100 },
+  { value: "biga", label: "Biga", defaultHydrationPct: 50 },
+  { value: "esponja", label: "Esponja", defaultHydrationPct: 65 },
+  { value: "outro", label: "Pré-fermento", defaultHydrationPct: 100 },
+] as const;
+
+export type PrefermentType = (typeof PREFERMENT_TYPES)[number]["value"];
+
+export function normalizePrefermentType(
+  value?: string | null
+): PrefermentType | null {
+  if (!value) return null;
+  const normalized = value.trim().toLowerCase();
+  const match = PREFERMENT_TYPES.find((item) => item.value === normalized);
+  return match ? match.value : null;
+}
+
+export function getPrefermentTypeLabel(value?: string | null): string {
+  const normalized = normalizePrefermentType(value);
+  return (
+    PREFERMENT_TYPES.find((item) => item.value === normalized)?.label ??
+    "Pré-fermento"
+  );
+}
+
+export const HYDRATION_CONTRIBUTION_PRESETS = [
+  { label: "Água (100%)", value: 100 },
+  { label: "Leite (~87%)", value: 87 },
+  { label: "Ovo inteiro (~75%)", value: 75 },
+  { label: "Creme de leite (~58%)", value: 58 },
+  { label: "Não entra (0%)", value: 0 },
 ] as const;
 
 export type RecipeCategory = (typeof RECIPE_CATEGORIES)[number] | string;

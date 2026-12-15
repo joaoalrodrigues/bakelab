@@ -29,9 +29,16 @@ import {
   Trash2,
   Wheat,
 } from "lucide-react";
-import { RECIPE_CATEGORIES } from "@/lib/constants";
 import {
+  DEFAULT_CURRENCY,
+  getCurrencyMeta,
+  RECIPE_CATEGORIES,
+  type CurrencyCode,
+} from "@/lib/constants";
+import {
+  computeCostPerUnit,
   computeFormulaSummary,
+  formatCurrency,
   formatGrams,
   formatPct,
   scaleFactorFromTargetWeight,
@@ -59,6 +66,7 @@ interface ForkSourceInfo {
 interface FormulaEditorProps {
   mode: "create" | "edit";
   userId: string;
+  currency?: CurrencyCode;
   recipeId?: string;
   currentVersionNumber?: number;
   initialTitle?: string;
@@ -72,6 +80,7 @@ interface FormulaEditorProps {
   initialIngredients?: Array<{
     name: string;
     weightGrams: number;
+    pricePerKg?: number | null;
     isBaseFlour: boolean;
   }>;
   forkedFromVersion?: number | null;
@@ -82,7 +91,8 @@ function makeRow(
   name = "",
   weightGrams = "",
   isBaseFlour = false,
-  explicitLocalId?: string
+  explicitLocalId?: string,
+  pricePerKg = ""
 ): EditorIngredientRow {
   return {
     localId:
@@ -90,6 +100,7 @@ function makeRow(
       `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     name,
     weightGrams,
+    pricePerKg,
     isBaseFlour,
   };
 }
@@ -107,6 +118,7 @@ const LEAVE_CONFIRMATION_MESSAGE =
 export function FormulaEditor({
   mode,
   userId,
+  currency = DEFAULT_CURRENCY,
   recipeId,
   currentVersionNumber = 0,
   initialTitle = "",
@@ -157,13 +169,16 @@ export function FormulaEditor({
                 ing.name,
                 String(ing.weightGrams),
                 ing.isBaseFlour,
-                `init-${index}`
+                `init-${index}`,
+                ing.pricePerKg !== null && ing.pricePerKg !== undefined
+                  ? String(ing.pricePerKg)
+                  : ""
               )
             )
           : [
-              makeRow("Farinha de Trigo", "500", true, "init-0"),
-              makeRow("Água", "350", false, "init-1"),
-              makeRow("Sal", "10", false, "init-2"),
+              makeRow("Farinha de Trigo", "500", true, "init-0", ""),
+              makeRow("Água", "350", false, "init-1", ""),
+              makeRow("Sal", "10", false, "init-2", ""),
             ],
     };
   }, [
@@ -547,15 +562,28 @@ export function FormulaEditor({
     setRestoredDraftBanner(null);
   };
 
+  const currencyMeta = useMemo(() => getCurrencyMeta(currency), [currency]);
+
   const parsedIngredients = useMemo(
     () =>
-      rows.map((row, index) => ({
-        id: row.localId,
-        name: row.name,
-        weightGrams: parseFloat(row.weightGrams.replace(",", ".")) || 0,
-        isBaseFlour: row.isBaseFlour,
-        sortOrder: index,
-      })),
+      rows.map((row, index) => {
+        const trimmedPrice = row.pricePerKg.trim();
+        const parsedPrice =
+          trimmedPrice === ""
+            ? null
+            : parseFloat(trimmedPrice.replace(",", "."));
+        return {
+          id: row.localId,
+          name: row.name,
+          weightGrams: parseFloat(row.weightGrams.replace(",", ".")) || 0,
+          pricePerKg:
+            parsedPrice !== null && Number.isFinite(parsedPrice)
+              ? parsedPrice
+              : null,
+          isBaseFlour: row.isBaseFlour,
+          sortOrder: index,
+        };
+      }),
     [rows]
   );
 
@@ -567,6 +595,18 @@ export function FormulaEditor({
   const scaledSummary = useMemo(
     () => computeFormulaSummary(parsedIngredients, previewScaleFactor),
     [parsedIngredients, previewScaleFactor]
+  );
+
+  const validYieldUnits = useMemo(() => {
+    const trimmed = yieldUnits.trim();
+    if (!trimmed) return null;
+    const n = Number(trimmed.replace(",", "."));
+    return Number.isInteger(n) && n > 0 ? n : null;
+  }, [yieldUnits]);
+
+  const baseCostPerUnit = useMemo(
+    () => computeCostPerUnit(baseSummary.totalCost, validYieldUnits),
+    [baseSummary.totalCost, validYieldUnits]
   );
 
   const isPreviewScaled = Math.abs(previewScaleFactor - 1) > 0.001;
@@ -655,11 +695,19 @@ export function FormulaEditor({
       yieldPanSize: cleanPanSize,
       isPublic,
       ...(mode === "create" && forkSource ? { forkedFromId: forkSource.id } : {}),
-      ingredients: parsedIngredients.map(({ name, weightGrams, isBaseFlour }) => ({
-        name,
-        weightGrams,
-        isBaseFlour,
-      })),
+      ingredients: rows.map((row) => {
+        const trimmedPrice = row.pricePerKg.trim();
+        const rawPrice =
+          trimmedPrice === ""
+            ? null
+            : Number(trimmedPrice.replace(",", "."));
+        return {
+          name: row.name,
+          weightGrams: parseFloat(row.weightGrams.replace(",", ".")) || 0,
+          pricePerKg: rawPrice,
+          isBaseFlour: row.isBaseFlour,
+        };
+      }),
     };
 
     startTransition(async () => {
@@ -1082,7 +1130,17 @@ export function FormulaEditor({
               <p className="text-xs text-zinc-500">
                 Marque os itens que compõem a{" "}
                 <strong className="text-zinc-700">Farinha Base (100%)</strong>.
-                As porcentagens são atualizadas em tempo real.
+                Preço/kg opcional em{" "}
+                <strong className="font-mono text-zinc-700">
+                  {currencyMeta.code} ({currencyMeta.symbol})
+                </strong>{" "}
+                ·{" "}
+                <Link
+                  href="/conta"
+                  className="text-amber-800 underline decoration-amber-400 underline-offset-2 hover:text-amber-900"
+                >
+                  alterar moeda
+                </Link>
               </p>
             </div>
           </div>
@@ -1136,7 +1194,16 @@ export function FormulaEditor({
           <div className="border-b border-amber-200 bg-amber-50/75 px-4 py-2 text-xs text-amber-900 sm:px-5">
             Visualizando escala proporcional temporária de{" "}
             <strong className="font-mono">{previewScaleFactor.toFixed(2)}x</strong>{" "}
-            ({formatGrams(scaledSummary.scaledTotalWeightGrams)}).{" "}
+            ({formatGrams(scaledSummary.scaledTotalWeightGrams)}
+            {scaledSummary.hasPricing && (
+              <>
+                {" · "}
+                <strong className="font-mono">
+                  {formatCurrency(scaledSummary.scaledTotalCost, currency)}
+                </strong>
+              </>
+            )}
+            ).{" "}
             <strong>Os pesos salvos da versão não serão alterados.</strong>
           </div>
         )}
@@ -1227,11 +1294,47 @@ export function FormulaEditor({
                     </label>
                   </div>
 
+                  {/* Line 2.5: Optional Price per kg + Cost */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-[140px] flex-1 items-center rounded-lg border border-stone-200 bg-white focus-within:border-amber-600">
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        step="any"
+                        min="0"
+                        aria-label={`Preço por kg do ingrediente ${index + 1}`}
+                        value={row.pricePerKg}
+                        onChange={(e) =>
+                          updateRow(row.localId, {
+                            pricePerKg: e.target.value,
+                          })
+                        }
+                        placeholder="Preço/kg (opcional)"
+                        className="min-w-0 flex-1 bg-transparent py-1.5 pr-1 pl-2.5 text-right font-mono text-sm text-zinc-900 tabular-nums placeholder:text-left placeholder:font-sans placeholder:text-xs placeholder:text-zinc-400 focus:outline-none"
+                      />
+                      <span className="shrink-0 pr-2.5 font-mono text-[11px] text-zinc-400 select-none">
+                        {currencyMeta.symbol}/kg
+                      </span>
+                    </div>
+
+                    {computed?.cost !== null && (
+                      <div className="shrink-0 text-right font-mono text-xs font-semibold text-zinc-700 tabular-nums">
+                        {formatCurrency(
+                          isPreviewScaled ? computed.scaledCost : computed.cost,
+                          currency
+                        )}
+                      </div>
+                    )}
+                  </div>
+
                   {isPreviewScaled && (
                     <div className="flex items-center justify-between rounded-md bg-amber-50/80 px-2.5 py-1 text-xs text-amber-900">
                       <span>Na escala ({previewScaleFactor.toFixed(2)}x):</span>
                       <span className="font-mono font-semibold tabular-nums">
                         {formatGrams(computed?.scaledWeightGrams ?? 0)}
+                        {computed?.scaledCost !== null && (
+                          <> · {formatCurrency(computed.scaledCost, currency)}</>
+                        )}
                       </span>
                     </div>
                   )}
@@ -1319,11 +1422,34 @@ export function FormulaEditor({
                     : "—"}
                 </div>
               </div>
+              {baseSummary.hasPricing && (
+                <>
+                  <div className="border-t border-stone-100 pt-2">
+                    <div className="text-[11px] text-zinc-500">
+                      Custo Total{!baseSummary.hasCompletePricing ? " (parcial)" : ""}
+                    </div>
+                    <div className="font-mono text-sm font-bold text-zinc-900 tabular-nums">
+                      {formatCurrency(baseSummary.totalCost, currency)}
+                    </div>
+                  </div>
+                  <div className="border-t border-stone-100 pt-2 text-right">
+                    <div className="text-[11px] text-zinc-500">
+                      Custo / unidade
+                    </div>
+                    <div className="font-mono text-sm font-semibold text-zinc-800 tabular-nums">
+                      {formatCurrency(baseCostPerUnit, currency)}
+                    </div>
+                  </div>
+                </>
+              )}
               {isPreviewScaled && (
                 <div className="col-span-2 flex items-center justify-between border-t border-stone-100 pt-2 text-amber-900">
                   <span>Total na escala ({previewScaleFactor.toFixed(2)}x)</span>
                   <span className="font-mono font-bold tabular-nums">
                     {formatGrams(scaledSummary.scaledTotalWeightGrams)}
+                    {scaledSummary.hasPricing && (
+                      <> · {formatCurrency(scaledSummary.scaledTotalCost, currency)}</>
+                    )}
                   </span>
                 </div>
               )}
@@ -1348,6 +1474,10 @@ export function FormulaEditor({
                   Farinha Base (100%)
                 </th>
                 <th className="w-28 px-3 py-2.5 text-right">% Padeiro</th>
+                <th className="w-36 px-3 py-2.5 text-right">
+                  Preço/kg ({currencyMeta.symbol})
+                </th>
+                <th className="w-28 px-3 py-2.5 text-right">Custo</th>
                 <th className="w-14 px-3 py-2.5 text-center">Ação</th>
               </tr>
             </thead>
@@ -1443,6 +1573,54 @@ export function FormulaEditor({
                       {formatPct(computed?.bakersPct ?? null)}
                     </td>
 
+                    <td className="px-3 py-2">
+                      <div className="flex items-center rounded-lg border border-stone-200 bg-white focus-within:border-amber-600">
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          aria-label={`Preço por kg do ingrediente ${index + 1}`}
+                          value={row.pricePerKg}
+                          onChange={(e) =>
+                            updateRow(row.localId, {
+                              pricePerKg: e.target.value,
+                            })
+                          }
+                          placeholder="—"
+                          className="min-w-0 flex-1 bg-transparent py-1.5 pr-1 pl-2 text-right font-mono text-xs font-medium text-zinc-900 tabular-nums placeholder:text-zinc-300 focus:outline-none"
+                        />
+                        <span className="shrink-0 pr-2 font-mono text-[10px] text-zinc-400 select-none">
+                          /kg
+                        </span>
+                      </div>
+                    </td>
+
+                    <td className="px-3 py-2 text-right font-mono text-xs tabular-nums">
+                      {computed?.cost !== null ? (
+                        <div>
+                          <span
+                            className={`font-semibold ${
+                              isPreviewScaled ? "text-amber-900" : "text-zinc-800"
+                            }`}
+                          >
+                            {formatCurrency(
+                              isPreviewScaled
+                                ? computed.scaledCost
+                                : computed.cost,
+                              currency
+                            )}
+                          </span>
+                          {isPreviewScaled && (
+                            <div className="text-[10px] text-zinc-400">
+                              orig: {formatCurrency(computed.cost, currency)}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-zinc-300">—</span>
+                      )}
+                    </td>
+
                     <td className="px-3 py-2 text-center">
                       <button
                         type="button"
@@ -1492,6 +1670,37 @@ export function FormulaEditor({
                           100
                       )
                     : "—"}
+                </td>
+                <td colSpan={2} className="px-3 py-3 text-right font-mono tabular-nums">
+                  {baseSummary.hasPricing ? (
+                    <div>
+                      <div
+                        className={`font-bold ${
+                          isPreviewScaled ? "text-amber-900" : "text-zinc-900"
+                        }`}
+                      >
+                        {formatCurrency(
+                          isPreviewScaled
+                            ? scaledSummary.scaledTotalCost
+                            : baseSummary.totalCost,
+                          currency
+                        )}
+                      </div>
+                      {baseCostPerUnit !== null && (
+                        <div className="text-[11px] font-normal text-zinc-500">
+                          {formatCurrency(baseCostPerUnit, currency)}/un
+                        </div>
+                      )}
+                      {!baseSummary.hasCompletePricing && (
+                        <div className="text-[10px] font-normal text-amber-700">
+                          parcial ({baseSummary.pricedIngredientsCount}/
+                          {baseSummary.ingredients.length})
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <span className="text-zinc-400">—</span>
+                  )}
                 </td>
                 <td />
               </tr>

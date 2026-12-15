@@ -3,6 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import {
+  SUPPORTED_CURRENCIES,
+  type CurrencyCode,
+} from "@/lib/constants";
 import type { FormulaIngredientInput } from "@/lib/formula";
 import {
   searchUsersByHandle,
@@ -51,6 +55,16 @@ function validateRecipePayload(payload: CommitRecipePayload): string | null {
   );
   if (hasInvalidWeight) {
     return "Todos os ingredientes devem ter peso maior que 0 g.";
+  }
+
+  const hasInvalidPrice = validIngredients.some(
+    (ing) =>
+      ing.pricePerKg !== undefined &&
+      ing.pricePerKg !== null &&
+      (!Number.isFinite(ing.pricePerKg) || ing.pricePerKg < 0)
+  );
+  if (hasInvalidPrice) {
+    return "O preço por kg dos ingredientes não pode ser negativo.";
   }
 
   const hasBaseFlour = validIngredients.some((ing) => ing.isBaseFlour);
@@ -118,6 +132,13 @@ function normalizeIngredients(ingredients: FormulaIngredientInput[]) {
     .map((ing, index) => ({
       name: ing.name.trim(),
       weightGrams: Number(ing.weightGrams),
+      pricePerKg:
+        ing.pricePerKg !== undefined &&
+        ing.pricePerKg !== null &&
+        Number.isFinite(ing.pricePerKg) &&
+        ing.pricePerKg >= 0
+          ? Number(ing.pricePerKg)
+          : null,
       isBaseFlour: Boolean(ing.isBaseFlour),
       sortOrder: index,
     }));
@@ -900,5 +921,45 @@ export async function searchUsersByHandleAction(
   } catch (err) {
     console.error("Erro ao buscar usuários por @handle:", err);
     return { ok: false, error: "Não foi possível buscar padeiros agora." };
+  }
+}
+
+export async function updateUserCurrencyAction(
+  rawCurrency: string
+): Promise<ActionResult<{ currency: CurrencyCode }>> {
+  const user = await getCurrentUser();
+  if (!user) {
+    return {
+      ok: false,
+      error: "Você precisa estar autenticado para alterar sua moeda.",
+    };
+  }
+
+  const upper = (rawCurrency ?? "").trim().toUpperCase();
+  const match = SUPPORTED_CURRENCIES.find((c) => c.code === upper);
+  if (!match) {
+    return {
+      ok: false,
+      error: "Moeda inválida. Escolha uma das moedas suportadas.",
+    };
+  }
+
+  try {
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { currency: match.code },
+      select: { currency: true },
+    });
+
+    revalidatePath("/conta");
+    revalidatePath("/", "layout");
+
+    return { ok: true, data: { currency: match.code } };
+  } catch (err) {
+    console.error("Erro ao atualizar moeda do usuário:", err);
+    return {
+      ok: false,
+      error: "Não foi possível salvar a moeda escolhida.",
+    };
   }
 }

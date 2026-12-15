@@ -89,6 +89,7 @@ export default async function EditRecipePage({
     <FormulaEditor
       mode="edit"
       userId={user.id}
+      currency={user.currency}
       recipeId={recipe.id}
       currentVersionNumber={recipe.currentVersionNumber}
       initialTitle={recipe.title}
@@ -101,6 +102,7 @@ export default async function EditRecipePage({
       initialIngredients={sourceVersion.ingredients.map((ing) => ({
         name: ing.name,
         weightGrams: ing.weightGrams,
+        pricePerKg: ing.pricePerKg ?? null,
         isBaseFlour: ing.isBaseFlour,
       }))}
       forkedFromVersion={isForked ? sourceVersion.versionNumber : null}

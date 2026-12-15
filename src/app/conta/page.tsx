@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { getPrivateAccountDetails } from "@/lib/profile-data";
+import { CurrencySettingsForm } from "@/components/CurrencySettingsForm";
 
 export const dynamic = "force-dynamic";
 
@@ -138,6 +139,25 @@ export default async function AccountSettingsPage() {
             </dd>
           </div>
         </dl>
+      </section>
+
+      {/* Currency & Cost Preferences */}
+      <section className="overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 bg-stone-50/80 px-5 py-3.5">
+          <div>
+            <h2 className="text-sm font-semibold text-zinc-900">
+              Moeda &amp; Custo das Fórmulas
+            </h2>
+            <p className="mt-0.5 text-xs text-zinc-500">
+              Define o símbolo e a formatação local usada nos preços por kg e no
+              cálculo de custo das suas receitas.
+            </p>
+          </div>
+        </div>
+
+        <div className="p-5">
+          <CurrencySettingsForm initialCurrency={account.currency} />
+        </div>
       </section>
 
       {/* Formula Privacy Overview */}

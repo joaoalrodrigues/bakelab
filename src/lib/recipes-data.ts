@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { normalizeCurrency, type CurrencyCode } from "@/lib/constants";
 import { computeFormulaSummary, type FormulaIngredientInput } from "@/lib/formula";
 
 export interface DashboardRecipeItem {
@@ -36,6 +37,7 @@ export interface RecipeDetailData {
   authorId: string | null;
   authorName: string | null;
   authorUsername: string | null;
+  authorCurrency: CurrencyCode;
   title: string;
   category: string;
   isPublic: boolean;
@@ -212,6 +214,7 @@ export async function getDashboardRecipes(
             id: true,
             name: true,
             username: true,
+            currency: true,
           },
         },
         versions: {
@@ -349,6 +352,7 @@ export async function getRecipeById(
             id: true,
             name: true,
             username: true,
+            currency: true,
           },
         },
         forkedFrom: {
@@ -405,6 +409,7 @@ export async function getRecipeById(
       authorId: row.authorId ?? null,
       authorName: row.author?.name ?? null,
       authorUsername: row.author?.username ?? null,
+      authorCurrency: normalizeCurrency(row.author?.currency),
       title: row.title,
       category: row.category,
       isPublic: row.isPublic,
@@ -437,6 +442,7 @@ export async function getRecipeById(
           id: ing.id,
           name: ing.name,
           weightGrams: ing.weightGrams,
+          pricePerKg: ing.pricePerKg ?? null,
           isBaseFlour: ing.isBaseFlour,
           sortOrder: ing.sortOrder,
         })),

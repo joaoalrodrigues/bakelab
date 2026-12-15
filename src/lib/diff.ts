@@ -1,4 +1,8 @@
-import { computeFormulaSummary, type FormulaIngredientInput } from "./formula";
+import {
+  computeCostPerUnit,
+  computeFormulaSummary,
+  type FormulaIngredientInput,
+} from "./formula";
 
 export interface VersionSnapshot {
   id: string;
@@ -34,6 +38,8 @@ export interface YieldDiff {
 export interface IngredientDiffSide {
   name: string;
   weightGrams: number;
+  pricePerKg: number | null;
+  cost: number | null;
   bakersPct: number | null;
   isBaseFlour: boolean;
 }
@@ -52,7 +58,10 @@ export interface IngredientDiffRow {
   right: IngredientDiffSide | null;
   deltaGrams: number | null;
   deltaPct: number | null;
+  deltaPricePerKg: number | null;
+  deltaCost: number | null;
   baseFlourChanged: boolean;
+  priceChanged: boolean;
 }
 
 export interface InstructionDiffRow {
@@ -76,6 +85,14 @@ export interface VersionDiffResult {
   baseFlourLeft: number;
   baseFlourRight: number;
   baseFlourDelta: number;
+  totalCostLeft: number | null;
+  totalCostRight: number | null;
+  totalCostDelta: number | null;
+  costPerUnitLeft: number | null;
+  costPerUnitRight: number | null;
+  costPerUnitDelta: number | null;
+  hasAnyCost: boolean;
+  costChanged: boolean;
   ingredientRows: IngredientDiffRow[];
   ingredientStats: {
     added: number;
@@ -133,14 +150,25 @@ export function diffIngredients(
       const weightSame = approxEqual(leftItem.weightGrams, rightItem.weightGrams, 0.01);
       const pctSame = approxEqual(leftItem.bakersPct, rightItem.bakersPct, 0.05);
       const baseFlourChanged = leftItem.isBaseFlour !== rightItem.isBaseFlour;
+      const priceChanged = !approxEqual(leftItem.pricePerKg, rightItem.pricePerKg, 0.005);
 
       const status: IngredientDiffStatus =
-        weightSame && pctSame && !baseFlourChanged ? "unchanged" : "modified";
+        weightSame && pctSame && !baseFlourChanged && !priceChanged
+          ? "unchanged"
+          : "modified";
 
       const deltaGrams = rightItem.weightGrams - leftItem.weightGrams;
       const deltaPct =
         leftItem.bakersPct !== null && rightItem.bakersPct !== null
           ? rightItem.bakersPct - leftItem.bakersPct
+          : null;
+      const deltaPricePerKg =
+        leftItem.pricePerKg !== null && rightItem.pricePerKg !== null
+          ? rightItem.pricePerKg - leftItem.pricePerKg
+          : null;
+      const deltaCost =
+        leftItem.cost !== null || rightItem.cost !== null
+          ? (rightItem.cost ?? 0) - (leftItem.cost ?? 0)
           : null;
 
       rowsWithOrder.push({
@@ -152,18 +180,25 @@ export function diffIngredients(
           left: {
             name: leftItem.name,
             weightGrams: leftItem.weightGrams,
+            pricePerKg: leftItem.pricePerKg,
+            cost: leftItem.cost,
             bakersPct: leftItem.bakersPct,
             isBaseFlour: leftItem.isBaseFlour,
           },
           right: {
             name: rightItem.name,
             weightGrams: rightItem.weightGrams,
+            pricePerKg: rightItem.pricePerKg,
+            cost: rightItem.cost,
             bakersPct: rightItem.bakersPct,
             isBaseFlour: rightItem.isBaseFlour,
           },
           deltaGrams,
           deltaPct,
+          deltaPricePerKg,
+          deltaCost,
           baseFlourChanged,
+          priceChanged,
         },
       });
     } else {
@@ -177,12 +212,17 @@ export function diffIngredients(
           right: {
             name: rightItem.name,
             weightGrams: rightItem.weightGrams,
+            pricePerKg: rightItem.pricePerKg,
+            cost: rightItem.cost,
             bakersPct: rightItem.bakersPct,
             isBaseFlour: rightItem.isBaseFlour,
           },
           deltaGrams: rightItem.weightGrams,
           deltaPct: rightItem.bakersPct,
+          deltaPricePerKg: rightItem.pricePerKg,
+          deltaCost: rightItem.cost,
           baseFlourChanged: false,
+          priceChanged: rightItem.pricePerKg !== null,
         },
       });
     }
@@ -200,13 +240,19 @@ export function diffIngredients(
         left: {
           name: leftItem.name,
           weightGrams: leftItem.weightGrams,
+          pricePerKg: leftItem.pricePerKg,
+          cost: leftItem.cost,
           bakersPct: leftItem.bakersPct,
           isBaseFlour: leftItem.isBaseFlour,
         },
         right: null,
         deltaGrams: -leftItem.weightGrams,
         deltaPct: leftItem.bakersPct !== null ? -leftItem.bakersPct : null,
+        deltaPricePerKg:
+          leftItem.pricePerKg !== null ? -leftItem.pricePerKg : null,
+        deltaCost: leftItem.cost !== null ? -leftItem.cost : null,
         baseFlourChanged: false,
+        priceChanged: leftItem.pricePerKg !== null,
       },
     });
   });
@@ -410,6 +456,32 @@ export function diffVersions(
 
   const yieldDiff = diffYield(leftVersion, rightVersion);
 
+  const totalCostLeft = leftSummary.totalCost;
+  const totalCostRight = rightSummary.totalCost;
+  const totalCostDelta =
+    totalCostLeft !== null || totalCostRight !== null
+      ? (totalCostRight ?? 0) - (totalCostLeft ?? 0)
+      : null;
+
+  const costPerUnitLeft = computeCostPerUnit(
+    totalCostLeft,
+    yieldDiff.left.yieldUnits
+  );
+  const costPerUnitRight = computeCostPerUnit(
+    totalCostRight,
+    yieldDiff.right.yieldUnits
+  );
+  const costPerUnitDelta =
+    costPerUnitLeft !== null && costPerUnitRight !== null
+      ? costPerUnitRight - costPerUnitLeft
+      : null;
+
+  const hasAnyCost = totalCostLeft !== null || totalCostRight !== null;
+  const costChanged =
+    !approxEqual(totalCostLeft, totalCostRight, 0.005) ||
+    !approxEqual(costPerUnitLeft, costPerUnitRight, 0.005) ||
+    ingredientRows.some((row) => row.priceChanged);
+
   return {
     leftVersion,
     rightVersion,
@@ -424,6 +496,14 @@ export function diffVersions(
     baseFlourRight: rightSummary.totalBaseFlourGrams,
     baseFlourDelta:
       rightSummary.totalBaseFlourGrams - leftSummary.totalBaseFlourGrams,
+    totalCostLeft,
+    totalCostRight,
+    totalCostDelta,
+    costPerUnitLeft,
+    costPerUnitRight,
+    costPerUnitDelta,
+    hasAnyCost,
+    costChanged,
     ingredientRows,
     ingredientStats,
     instructionRows: instructionDiff.rows,

@@ -15,6 +15,7 @@ model User {
   passwordHash String
   avatarUrl    String?
   bio          String?
+  currency     String       @default("SEK")
   recipes      Recipe[]
   bakeLogs     BakeLog[]
   sessions     Session[]
@@ -88,6 +89,7 @@ model Ingredient {
   version     RecipeVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
   name        String
   weightGrams Float
+  pricePerKg  Float?
   isBaseFlour Boolean       @default(false)
   sortOrder   Int           @default(0)
 

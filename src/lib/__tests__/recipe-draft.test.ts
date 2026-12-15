@@ -44,12 +44,14 @@ const baseState: RecipeDraftFormState = {
       localId: "row-1",
       name: "Farinha T65",
       weightGrams: "500",
+      pricePerKg: "24",
       isBaseFlour: true,
     },
     {
       localId: "row-2",
       name: "Água",
       weightGrams: "375",
+      pricePerKg: "",
       isBaseFlour: false,
     },
   ],
@@ -97,7 +99,15 @@ const yieldModifiedState: RecipeDraftFormState = {
 };
 assert.equal(areDraftStatesEqual(baseState, yieldModifiedState), false);
 
-// Legacy stored draft without yield fields remains compatible
+const priceModifiedState: RecipeDraftFormState = {
+  ...baseState,
+  rows: baseState.rows.map((r, idx) =>
+    idx === 0 ? { ...r, pricePerKg: "28" } : r
+  ),
+};
+assert.equal(areDraftStatesEqual(baseState, priceModifiedState), false);
+
+// Legacy stored draft without yield or pricePerKg fields remains compatible
 const legacyDraftRaw = JSON.stringify({
   version: 1,
   userId: "user-1",
@@ -111,7 +121,14 @@ const legacyDraftRaw = JSON.stringify({
     commitMessage: "v1",
     isPublic: false,
     instructions: "Assar",
-    rows: baseState.rows,
+    rows: [
+      {
+        localId: "row-1",
+        name: "Farinha T65",
+        weightGrams: "500",
+        isBaseFlour: true,
+      },
+    ],
   },
 });
 const parsedLegacyDraft = parseStoredRecipeDraft(
@@ -123,6 +140,7 @@ assert.ok(parsedLegacyDraft);
 assert.equal(parsedLegacyDraft.state.yieldUnits, "");
 assert.equal(parsedLegacyDraft.state.yieldUnitWeightGrams, "");
 assert.equal(parsedLegacyDraft.state.yieldPanSize, "");
+assert.equal(parsedLegacyDraft.state.rows[0].pricePerKg, "");
 
 // 4. Write, read, and user isolation
 const storage = createMemoryStorage();

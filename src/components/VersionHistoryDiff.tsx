@@ -9,8 +9,12 @@ import {
   GitCompare,
   Pencil,
 } from "lucide-react";
+import { DEFAULT_CURRENCY, type CurrencyCode } from "@/lib/constants";
 import {
+  computeCostPerUnit,
   computeFormulaSummary,
+  formatCurrency,
+  formatCurrencyDelta,
   formatDelta,
   formatGrams,
   formatPct,
@@ -23,6 +27,7 @@ interface VersionHistoryDiffProps {
   recipeId: string;
   versions: VersionSnapshot[];
   activeViewVersionNumber: number;
+  currency?: CurrencyCode;
   isOwner?: boolean;
   onSelectVersionToView: (versionNumber: number) => void;
 }
@@ -41,6 +46,7 @@ export function VersionHistoryDiff({
   recipeId,
   versions,
   activeViewVersionNumber,
+  currency = DEFAULT_CURRENCY,
   isOwner = false,
   onSelectVersionToView,
 }: VersionHistoryDiffProps) {
@@ -109,6 +115,10 @@ export function VersionHistoryDiff({
           {versions.map((ver, index) => {
             const summary = computeFormulaSummary(ver.ingredients);
             const yieldSummary = formatYieldSummary(ver);
+            const costPerUnit = computeCostPerUnit(
+              summary.totalCost,
+              ver.yieldUnits
+            );
             const prevVer = versions[index + 1];
             const isViewing = ver.versionNumber === activeViewVersionNumber;
 
@@ -142,6 +152,17 @@ export function VersionHistoryDiff({
                         <span>•</span>
                         <span className="text-zinc-600">
                           Rendimento: {yieldSummary}
+                        </span>
+                      </>
+                    )}
+                    {summary.hasPricing && (
+                      <>
+                        <span>•</span>
+                        <span className="font-mono text-zinc-700">
+                          Custo: {formatCurrency(summary.totalCost, currency)}
+                          {costPerUnit !== null && (
+                            <> ({formatCurrency(costPerUnit, currency)}/un)</>
+                          )}
                         </span>
                       </>
                     )}
@@ -276,11 +297,23 @@ export function VersionHistoryDiff({
                     ~ rendimento alterado
                   </span>
                 )}
+                {diff.costChanged && (
+                  <span className="rounded bg-amber-100 px-2 py-0.5 font-semibold text-amber-900">
+                    ~ custo alterado
+                  </span>
+                )}
                 <span className="text-zinc-500 tabular-nums">
                   Peso total: {formatGrams(diff.totalWeightLeft)} →{" "}
                   {formatGrams(diff.totalWeightRight)} (
                   {formatDelta(diff.totalWeightDelta, "g")})
                 </span>
+                {diff.hasAnyCost && (
+                  <span className="text-zinc-600 tabular-nums">
+                    Custo total: {formatCurrency(diff.totalCostLeft, currency)} →{" "}
+                    {formatCurrency(diff.totalCostRight, currency)} (
+                    {formatCurrencyDelta(diff.totalCostDelta, currency)})
+                  </span>
+                )}
               </div>
 
               <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-600">
@@ -448,6 +481,96 @@ export function VersionHistoryDiff({
               </div>
             )}
 
+            {/* Cost changes summary if any */}
+            {diff.costChanged && (
+              <div className="overflow-hidden rounded-lg border border-stone-200">
+                <div className="border-b border-stone-200 bg-stone-50 px-4 py-2.5 text-xs font-semibold text-zinc-700">
+                  Alterações de Custo
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs sm:text-sm">
+                    <thead>
+                      <tr className="border-b border-stone-200 bg-stone-50/50 text-[11px] font-semibold text-zinc-500 uppercase">
+                        <th className="px-4 py-2">Métrica</th>
+                        <th className="border-l border-stone-200 px-3 py-2 text-right">
+                          v{diff.leftVersion.versionNumber} (Base)
+                        </th>
+                        <th className="border-l border-stone-200 px-3 py-2 text-right">
+                          v{diff.rightVersion.versionNumber} (Comparada)
+                        </th>
+                        <th className="border-l border-stone-200 px-4 py-2 text-right">
+                          Diferença
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-stone-100">
+                      <tr className="bg-amber-50/45">
+                        <td className="px-4 py-2.5 font-medium text-zinc-900">
+                          Custo total da fórmula
+                        </td>
+                        <td className="border-l border-stone-200/80 px-3 py-2.5 text-right font-mono text-zinc-700 tabular-nums">
+                          {formatCurrency(diff.totalCostLeft, currency)}
+                        </td>
+                        <td className="border-l border-stone-200/80 px-3 py-2.5 text-right font-mono font-medium text-zinc-900 tabular-nums">
+                          {formatCurrency(diff.totalCostRight, currency)}
+                        </td>
+                        <td className="border-l border-stone-200/80 px-4 py-2.5 text-right font-mono text-xs font-semibold tabular-nums">
+                          <span
+                            className={
+                              (diff.totalCostDelta ?? 0) > 0.005
+                                ? "text-rose-700"
+                                : (diff.totalCostDelta ?? 0) < -0.005
+                                  ? "text-emerald-700"
+                                  : "text-zinc-500"
+                            }
+                          >
+                            {formatCurrencyDelta(diff.totalCostDelta, currency)}
+                          </span>
+                        </td>
+                      </tr>
+
+                      {(diff.costPerUnitLeft !== null ||
+                        diff.costPerUnitRight !== null) && (
+                        <tr className="bg-amber-50/45">
+                          <td className="px-4 py-2.5 font-medium text-zinc-900">
+                            Custo por unidade
+                          </td>
+                          <td className="border-l border-stone-200/80 px-3 py-2.5 text-right font-mono text-zinc-700 tabular-nums">
+                            {formatCurrency(diff.costPerUnitLeft, currency)}
+                          </td>
+                          <td className="border-l border-stone-200/80 px-3 py-2.5 text-right font-mono font-medium text-zinc-900 tabular-nums">
+                            {formatCurrency(diff.costPerUnitRight, currency)}
+                          </td>
+                          <td className="border-l border-stone-200/80 px-4 py-2.5 text-right font-mono text-xs font-semibold tabular-nums">
+                            {diff.costPerUnitDelta !== null ? (
+                              <span
+                                className={
+                                  diff.costPerUnitDelta > 0.005
+                                    ? "text-rose-700"
+                                    : diff.costPerUnitDelta < -0.005
+                                      ? "text-emerald-700"
+                                      : "text-zinc-500"
+                                }
+                              >
+                                {formatCurrencyDelta(
+                                  diff.costPerUnitDelta,
+                                  currency
+                                )}
+                              </span>
+                            ) : diff.costPerUnitRight !== null ? (
+                              <span className="text-emerald-700">definido</span>
+                            ) : (
+                              <span className="text-rose-700">removido</span>
+                            )}
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
             {/* Side-by-Side Ingredients Diff Table */}
             <div className="overflow-hidden rounded-lg border border-stone-200">
               <div className="border-b border-stone-200 bg-stone-50 px-4 py-2.5 text-xs font-semibold text-zinc-700">
@@ -526,6 +649,11 @@ export function VersionHistoryDiff({
                                     Base alterada
                                   </span>
                                 )}
+                                {row.priceChanged && row.status === "modified" && (
+                                  <span className="rounded border border-amber-300 bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] text-amber-900">
+                                    Preço alterado
+                                  </span>
+                                )}
                               </div>
                             </td>
 
@@ -533,18 +661,37 @@ export function VersionHistoryDiff({
                             <td className="border-l border-stone-200/80 px-3 py-2.5 text-right font-mono tabular-nums">
                               {row.left ? (
                                 <div>
-                                  <span
-                                    className={
-                                      row.status === "removed"
-                                        ? "font-semibold text-rose-800"
-                                        : "text-zinc-800"
-                                    }
-                                  >
-                                    {formatGrams(row.left.weightGrams)}
-                                  </span>
-                                  <span className="ml-2 text-xs text-zinc-500">
-                                    {formatPct(row.left.bakersPct)}
-                                  </span>
+                                  <div>
+                                    <span
+                                      className={
+                                        row.status === "removed"
+                                          ? "font-semibold text-rose-800"
+                                          : "text-zinc-800"
+                                      }
+                                    >
+                                      {formatGrams(row.left.weightGrams)}
+                                    </span>
+                                    <span className="ml-2 text-xs text-zinc-500">
+                                      {formatPct(row.left.bakersPct)}
+                                    </span>
+                                  </div>
+                                  {diff.hasAnyCost &&
+                                    row.left.cost !== null && (
+                                      <div className="mt-0.5 text-[11px] text-zinc-500">
+                                        {formatCurrency(row.left.cost, currency)}
+                                        {row.left.pricePerKg !== null && (
+                                          <span className="text-zinc-400">
+                                            {" "}
+                                            (
+                                            {formatCurrency(
+                                              row.left.pricePerKg,
+                                              currency
+                                            )}
+                                            /kg)
+                                          </span>
+                                        )}
+                                      </div>
+                                    )}
                                 </div>
                               ) : (
                                 <span className="text-zinc-300">—</span>
@@ -555,18 +702,40 @@ export function VersionHistoryDiff({
                             <td className="border-l border-stone-200/80 px-3 py-2.5 text-right font-mono tabular-nums">
                               {row.right ? (
                                 <div>
-                                  <span
-                                    className={
-                                      row.status === "added"
-                                        ? "font-semibold text-emerald-800"
-                                        : "font-medium text-zinc-900"
-                                    }
-                                  >
-                                    {formatGrams(row.right.weightGrams)}
-                                  </span>
-                                  <span className="ml-2 text-xs text-zinc-500">
-                                    {formatPct(row.right.bakersPct)}
-                                  </span>
+                                  <div>
+                                    <span
+                                      className={
+                                        row.status === "added"
+                                          ? "font-semibold text-emerald-800"
+                                          : "font-medium text-zinc-900"
+                                      }
+                                    >
+                                      {formatGrams(row.right.weightGrams)}
+                                    </span>
+                                    <span className="ml-2 text-xs text-zinc-500">
+                                      {formatPct(row.right.bakersPct)}
+                                    </span>
+                                  </div>
+                                  {diff.hasAnyCost &&
+                                    row.right.cost !== null && (
+                                      <div className="mt-0.5 text-[11px] text-zinc-500">
+                                        {formatCurrency(
+                                          row.right.cost,
+                                          currency
+                                        )}
+                                        {row.right.pricePerKg !== null && (
+                                          <span className="text-zinc-400">
+                                            {" "}
+                                            (
+                                            {formatCurrency(
+                                              row.right.pricePerKg,
+                                              currency
+                                            )}
+                                            /kg)
+                                          </span>
+                                        )}
+                                      </div>
+                                    )}
                                 </div>
                               ) : (
                                 <span className="text-zinc-300">—</span>
@@ -597,6 +766,23 @@ export function VersionHistoryDiff({
                                       {formatDelta(row.deltaPct, "%")}
                                     </div>
                                   )}
+                                  {diff.hasAnyCost &&
+                                    row.deltaCost !== null && (
+                                      <div
+                                        className={`text-[11px] font-medium ${
+                                          row.deltaCost > 0.005
+                                            ? "text-rose-700"
+                                            : row.deltaCost < -0.005
+                                              ? "text-emerald-700"
+                                              : "text-zinc-400"
+                                        }`}
+                                      >
+                                        {formatCurrencyDelta(
+                                          row.deltaCost,
+                                          currency
+                                        )}
+                                      </div>
+                                    )}
                                 </div>
                               )}
                             </td>

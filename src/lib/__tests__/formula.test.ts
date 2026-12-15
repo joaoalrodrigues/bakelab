@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
 import {
+  computeCostPerUnit,
   computeFormulaSummary,
   scaleFactorFromTargetWeight,
   scaleFactorFromTargetUnits,
+  formatCurrency,
+  formatCurrencyDelta,
   formatGrams,
   formatPct,
   formatYieldUnits,
   formatYieldSummary,
   hasYieldInfo,
 } from "../formula";
+import { DEFAULT_CURRENCY, normalizeCurrency } from "../constants";
 import { diffVersions, type VersionSnapshot } from "../diff";
 
 // 1. Baker's percentage with multiple base flours
@@ -157,5 +161,84 @@ assert.equal(yieldUpdatedDiff.yieldDiff.deltaUnits, 4);
 assert.equal(yieldUpdatedDiff.yieldDiff.deltaUnitWeightGrams, -5);
 assert.equal(yieldUpdatedDiff.yieldDiff.panSizeChanged, true);
 assert.equal(yieldUpdatedDiff.yieldDiff.right.yieldPanSize, null);
+
+// 7. Cost calculations (partial, full, scaled, per unit) & currency formatting
+const pricedSummary = computeFormulaSummary(
+  [
+    { name: "Farinha T65", weightGrams: 500, pricePerKg: 24, isBaseFlour: true },
+    { name: "Água", weightGrams: 350, pricePerKg: 0, isBaseFlour: false },
+    { name: "Manteiga", weightGrams: 100, pricePerKg: 120, isBaseFlour: false },
+  ],
+  2
+);
+assert.equal(pricedSummary.hasPricing, true);
+assert.equal(pricedSummary.hasCompletePricing, true);
+assert.equal(pricedSummary.ingredients[0].cost, 12);
+assert.equal(pricedSummary.ingredients[1].cost, 0);
+assert.equal(pricedSummary.ingredients[2].cost, 12);
+assert.equal(pricedSummary.totalCost, 24);
+assert.equal(pricedSummary.scaledTotalCost, 48);
+assert.equal(computeCostPerUnit(pricedSummary.totalCost, 12), 2);
+assert.equal(computeCostPerUnit(pricedSummary.totalCost, null), null);
+
+const partialSummary = computeFormulaSummary([
+  { name: "Farinha", weightGrams: 500, pricePerKg: 20, isBaseFlour: true },
+  { name: "Água", weightGrams: 350, pricePerKg: null, isBaseFlour: false },
+]);
+assert.equal(partialSummary.hasPricing, true);
+assert.equal(partialSummary.hasCompletePricing, false);
+assert.equal(partialSummary.pricedIngredientsCount, 1);
+assert.equal(partialSummary.totalCost, 10);
+
+const unpricedSummary = computeFormulaSummary([
+  { name: "Farinha", weightGrams: 500, isBaseFlour: true },
+]);
+assert.equal(unpricedSummary.hasPricing, false);
+assert.equal(unpricedSummary.totalCost, null);
+
+assert.equal(normalizeCurrency(undefined), DEFAULT_CURRENCY);
+assert.equal(normalizeCurrency("sek"), "SEK");
+assert.equal(normalizeCurrency("BRL"), "BRL");
+assert.equal(normalizeCurrency("INVALID"), "SEK");
+assert.ok(formatCurrency(42.5, "SEK").includes("kr"));
+assert.ok(formatCurrency(42.5, "BRL").includes("R$"));
+assert.equal(formatCurrency(null, "SEK"), "—");
+assert.ok(formatCurrencyDelta(10, "SEK").startsWith("+"));
+assert.ok(formatCurrencyDelta(-5, "SEK").startsWith("-"));
+
+// 8. Cost diff between versions (price-only change detected as modified)
+const vCost1: VersionSnapshot = {
+  ...vWithYield,
+  versionNumber: 5,
+  yieldUnits: 12,
+  ingredients: [
+    { name: "Farinha T65", weightGrams: 500, pricePerKg: 20, isBaseFlour: true },
+    { name: "Manteiga", weightGrams: 100, pricePerKg: 100, isBaseFlour: false },
+  ],
+};
+const vCost2: VersionSnapshot = {
+  ...vCost1,
+  versionNumber: 6,
+  ingredients: [
+    { name: "Farinha T65", weightGrams: 500, pricePerKg: 24, isBaseFlour: true },
+    { name: "Manteiga", weightGrams: 100, pricePerKg: 100, isBaseFlour: false },
+  ],
+};
+
+const costDiff = diffVersions(vCost1, vCost2);
+assert.equal(costDiff.hasAnyCost, true);
+assert.equal(costDiff.costChanged, true);
+assert.equal(costDiff.totalCostLeft, 20);
+assert.equal(costDiff.totalCostRight, 22);
+assert.equal(costDiff.totalCostDelta, 2);
+assert.ok(
+  costDiff.costPerUnitLeft !== null &&
+    costDiff.costPerUnitRight !== null &&
+    Math.abs((costDiff.costPerUnitDelta ?? 0) - 2 / 12) < 0.0001
+);
+assert.equal(costDiff.ingredientStats.modified, 1);
+assert.equal(costDiff.ingredientStats.unchanged, 1);
+assert.equal(costDiff.ingredientRows[0].priceChanged, true);
+assert.equal(costDiff.ingredientRows[0].deltaCost, 2);
 
 console.log("All formula & diff tests passed!");

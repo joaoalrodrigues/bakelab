@@ -38,7 +38,13 @@ export default async function NewRecipePage({
   }
 
   if (!cleanForkFrom) {
-    return <FormulaEditor mode="create" userId={user.id} />;
+    return (
+      <FormulaEditor
+        mode="create"
+        userId={user.id}
+        currency={user.currency}
+      />
+    );
   }
 
   const { status, recipe } = await getRecipeById(cleanForkFrom, user.id);
@@ -81,6 +87,7 @@ export default async function NewRecipePage({
     <FormulaEditor
       mode="create"
       userId={user.id}
+      currency={user.currency}
       initialTitle={`Cópia de ${recipe.title}`}
       initialCategory={recipe.category}
       initialIsPublic={false}
@@ -92,6 +99,7 @@ export default async function NewRecipePage({
       initialIngredients={sourceVersion.ingredients.map((ing) => ({
         name: ing.name,
         weightGrams: ing.weightGrams,
+        pricePerKg: ing.pricePerKg ?? null,
         isBaseFlour: ing.isBaseFlour,
       }))}
       forkSource={{

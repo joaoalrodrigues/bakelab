@@ -2,6 +2,7 @@ export interface RecipeDraftIngredient {
   localId: string;
   name: string;
   weightGrams: string;
+  pricePerKg: string;
   isBaseFlour: boolean;
 }
 
@@ -88,6 +89,7 @@ export function areDraftStatesEqual(
     if (
       rowA.name !== rowB.name ||
       rowA.weightGrams !== rowB.weightGrams ||
+      rowA.pricePerKg !== rowB.pricePerKg ||
       rowA.isBaseFlour !== rowB.isBaseFlour
     ) {
       return false;
@@ -121,6 +123,8 @@ function sanitizeRow(raw: unknown, index: number): RecipeDraftIngredient | null 
     localId,
     name: candidate.name,
     weightGrams: candidate.weightGrams,
+    pricePerKg:
+      typeof candidate.pricePerKg === "string" ? candidate.pricePerKg : "",
     isBaseFlour: Boolean(candidate.isBaseFlour),
   };
 }

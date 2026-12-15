@@ -34,6 +34,7 @@ import {
   DEFAULT_USER_PLAN,
   getCurrencyMeta,
   RECIPE_CATEGORIES,
+  SUGGESTED_INGREDIENT_GROUPS,
   type CurrencyCode,
   type UserPlan,
 } from "@/lib/constants";
@@ -91,6 +92,7 @@ interface FormulaEditorProps {
     weightGrams: number;
     pricePerKg?: number | null;
     isPriceOverride?: boolean;
+    groupName?: string | null;
     isBaseFlour: boolean;
   }>;
   forkedFromVersion?: number | null;
@@ -103,7 +105,8 @@ function makeRow(
   isBaseFlour = false,
   explicitLocalId?: string,
   pricePerKg = "",
-  isPriceOverride = false
+  isPriceOverride = false,
+  groupName = ""
 ): EditorIngredientRow {
   return {
     localId:
@@ -113,6 +116,7 @@ function makeRow(
     weightGrams,
     pricePerKg,
     isPriceOverride,
+    groupName,
     isBaseFlour,
   };
 }
@@ -187,13 +191,14 @@ export function FormulaEditor({
                 ing.pricePerKg !== null && ing.pricePerKg !== undefined
                   ? String(ing.pricePerKg)
                   : "",
-                Boolean(ing.isPriceOverride)
+                Boolean(ing.isPriceOverride),
+                ing.groupName ?? ""
               )
             )
           : [
-              makeRow("Farinha de Trigo", "500", true, "init-0", "", false),
-              makeRow("Água", "350", false, "init-1", "", false),
-              makeRow("Sal", "10", false, "init-2", "", false),
+              makeRow("Farinha de Trigo", "500", true, "init-0", "", false, ""),
+              makeRow("Água", "350", false, "init-1", "", false, ""),
+              makeRow("Sal", "10", false, "init-2", "", false, ""),
             ],
     };
   }, [
@@ -614,6 +619,7 @@ export function FormulaEditor({
           isPriceOverride: resolved.isPriceOverride,
           priceSource: resolved.priceSource,
           catalogPricePerKg: resolved.catalogPricePerKg,
+          groupName: row.groupName.trim() || null,
           isBaseFlour: row.isBaseFlour,
           sortOrder: index,
         };
@@ -677,8 +683,42 @@ export function FormulaEditor({
     });
   };
 
+  const [showNewGroupPrompt, setShowNewGroupPrompt] = useState(false);
+  const [newGroupName, setNewGroupName] = useState("");
+
+  const availableGroupOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const options: string[] = [];
+    for (const suggestion of SUGGESTED_INGREDIENT_GROUPS) {
+      seen.add(suggestion.toLowerCase());
+      options.push(suggestion);
+    }
+    for (const row of rows) {
+      const clean = row.groupName.trim().replace(/\s+/g, " ");
+      if (clean && !seen.has(clean.toLowerCase())) {
+        seen.add(clean.toLowerCase());
+        options.push(clean);
+      }
+    }
+    return options;
+  }, [rows]);
+
   const addRow = () => {
-    setRows((prev) => [...prev, makeRow("", "", false)]);
+    setRows((prev) => {
+      const lastGroup = prev[prev.length - 1]?.groupName ?? "";
+      return [...prev, makeRow("", "", false, undefined, "", false, lastGroup)];
+    });
+  };
+
+  const addGroupRow = (groupLabel: string) => {
+    const clean = groupLabel.trim().replace(/\s+/g, " ");
+    if (!clean) return;
+    setRows((prev) => [
+      ...prev,
+      makeRow("", "", false, undefined, "", false, clean),
+    ]);
+    setNewGroupName("");
+    setShowNewGroupPrompt(false);
   };
 
   const removeRow = (localId: string) => {
@@ -767,6 +807,7 @@ export function FormulaEditor({
               ? ing.catalogPricePerKg
               : rawPrice,
           isPriceOverride: isPro ? ing.isPriceOverride : false,
+          groupName: ing.groupName,
           isBaseFlour: ing.isBaseFlour,
         };
       }),
@@ -1296,6 +1337,12 @@ export function FormulaEditor({
           </datalist>
         )}
 
+        <datalist id="fornolab-ingredient-groups">
+          {availableGroupOptions.map((option) => (
+            <option key={option} value={option} />
+          ))}
+        </datalist>
+
         {/* Mobile Stacked Ingredient List (< md) */}
         <div className="md:hidden">
           <div className="divide-y divide-stone-200">
@@ -1316,8 +1363,8 @@ export function FormulaEditor({
                     row.isBaseFlour ? "bg-amber-50/35" : "bg-white"
                   }`}
                 >
-                  {/* Line 1: Ingredient Name */}
-                  <div>
+                  {/* Line 1: Ingredient Name + Optional Section/Group */}
+                  <div className="space-y-2">
                     <input
                       type="text"
                       list={
@@ -1332,6 +1379,18 @@ export function FormulaEditor({
                       }
                       placeholder="Ex: Farinha T65, Água, Levain..."
                       className="w-full min-w-0 rounded-lg border border-stone-200 bg-white px-3 py-2 text-base text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      list="fornolab-ingredient-groups"
+                      maxLength={60}
+                      aria-label={`Seção ou grupo do ingrediente ${index + 1}`}
+                      value={row.groupName}
+                      onChange={(e) =>
+                        updateRow(row.localId, { groupName: e.target.value })
+                      }
+                      placeholder="Seção/grupo (opcional, ex: Massa, Recheio)"
+                      className="w-full min-w-0 rounded-lg border border-stone-200 bg-stone-50/70 px-3 py-1.5 text-xs text-zinc-700 placeholder:text-zinc-400 focus:border-amber-600 focus:bg-white focus:outline-none"
                     />
                   </div>
 
@@ -1500,14 +1559,105 @@ export function FormulaEditor({
 
           {/* Mobile Footer: Add Button + Summary */}
           <div className="space-y-3 border-t border-stone-200 bg-stone-50/90 p-3.5 text-xs">
-            <button
-              type="button"
-              onClick={addRow}
-              className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-zinc-800 shadow-sm hover:bg-stone-50"
-            >
-              <Plus className="h-4 w-4" />
-              Adicionar ingrediente
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={addRow}
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-2 text-xs font-medium text-zinc-800 shadow-sm hover:bg-stone-50"
+              >
+                <Plus className="h-4 w-4" />
+                Adicionar item
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowNewGroupPrompt((prev) => !prev)}
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50/70 px-3 py-2 text-xs font-medium text-amber-950 shadow-sm hover:bg-amber-100/70"
+              >
+                <Layers className="h-3.5 w-3.5 text-amber-700" />
+                Nova seção
+              </button>
+            </div>
+
+            {showNewGroupPrompt && (
+              <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50/60 p-3">
+                <div className="flex flex-wrap gap-1.5">
+                  {SUGGESTED_INGREDIENT_GROUPS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => addGroupRow(preset)}
+                      className="rounded-md border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-medium text-amber-950 hover:bg-amber-100"
+                    >
+                      + {preset}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={newGroupName}
+                    onChange={(e) => setNewGroupName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        addGroupRow(newGroupName);
+                      }
+                    }}
+                    placeholder="Ou digite o nome da seção..."
+                    className="min-w-0 flex-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={newGroupName.trim().length === 0}
+                    onClick={() => addGroupRow(newGroupName)}
+                    className="rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-40"
+                  >
+                    Criar
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {baseSummary.hasGroups && (
+              <div className="space-y-1.5 rounded-lg border border-stone-200 bg-white p-3">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
+                  Subtotais por seção (% sobre a base total)
+                </div>
+                {scaledSummary.groups.map((group) => (
+                  <div
+                    key={group.key}
+                    className="flex items-center justify-between gap-2 border-t border-stone-100 pt-1.5 text-xs"
+                  >
+                    <span className="font-medium text-zinc-800">
+                      {group.name ?? "Sem grupo"}{" "}
+                      <span className="text-[11px] font-normal text-zinc-400">
+                        ({group.ingredients.length})
+                      </span>
+                    </span>
+                    <span className="font-mono text-zinc-700 tabular-nums">
+                      {formatGrams(
+                        isPreviewScaled
+                          ? group.scaledSubtotalWeightGrams
+                          : group.subtotalWeightGrams
+                      )}{" "}
+                      · {formatPct(group.subtotalBakersPct)}
+                      {group.hasPricing && (
+                        <>
+                          {" · "}
+                          {formatCurrency(
+                            isPreviewScaled
+                              ? group.scaledSubtotalCost
+                              : group.subtotalCost,
+                            currency
+                          )}
+                        </>
+                      )}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-2 rounded-lg border border-stone-200 bg-white p-3">
               <div>
@@ -1581,7 +1731,8 @@ export function FormulaEditor({
             <thead>
               <tr className="border-b border-stone-200 bg-stone-50/50 text-[11px] font-semibold tracking-wider text-zinc-500 uppercase">
                 <th className="w-16 px-3 py-2.5 text-center">Ordem</th>
-                <th className="min-w-[210px] px-3 py-2.5">Ingrediente</th>
+                <th className="w-36 px-3 py-2.5">Seção / Grupo</th>
+                <th className="min-w-[200px] px-3 py-2.5">Ingrediente</th>
                 <th className="w-36 px-3 py-2.5 text-right">Peso Salvo (g)</th>
                 {isPreviewScaled && (
                   <th className="w-36 px-3 py-2.5 text-right text-amber-800">
@@ -1636,6 +1787,21 @@ export function FormulaEditor({
                           <ArrowDown className="h-3.5 w-3.5" />
                         </button>
                       </div>
+                    </td>
+
+                    <td className="px-3 py-2">
+                      <input
+                        type="text"
+                        list="fornolab-ingredient-groups"
+                        maxLength={60}
+                        aria-label={`Seção ou grupo do ingrediente ${index + 1}`}
+                        value={row.groupName}
+                        onChange={(e) =>
+                          updateRow(row.localId, { groupName: e.target.value })
+                        }
+                        placeholder="Sem grupo"
+                        className="w-full rounded-lg border border-stone-200 bg-stone-50/60 px-2.5 py-1.5 text-xs text-zinc-800 placeholder:text-zinc-400 focus:border-amber-600 focus:bg-white focus:outline-none"
+                      />
                     </td>
 
                     <td className="px-3 py-2">
@@ -1792,16 +1958,108 @@ export function FormulaEditor({
               })}
             </tbody>
             <tfoot className="border-t border-stone-200 bg-stone-50/90 text-xs">
-              <tr>
-                <td colSpan={2} className="px-4 py-3">
-                  <button
-                    type="button"
-                    onClick={addRow}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-800 shadow-sm hover:bg-stone-50"
+              {baseSummary.hasGroups &&
+                scaledSummary.groups.map((group) => (
+                  <tr
+                    key={`subtotal-${group.key}`}
+                    className="border-b border-stone-200/70 bg-stone-50/50 text-zinc-700"
                   >
-                    <Plus className="h-3.5 w-3.5" />
-                    Adicionar ingrediente
-                  </button>
+                    <td colSpan={3} className="px-4 py-2 font-medium">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Layers className="h-3 w-3 text-amber-700" />
+                        <span>Subtotal · {group.name ?? "Sem grupo"}</span>
+                        <span className="font-mono text-[11px] font-normal text-zinc-400">
+                          ({group.ingredients.length}{" "}
+                          {group.ingredients.length === 1 ? "item" : "itens"})
+                        </span>
+                      </span>
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono font-semibold text-zinc-800 tabular-nums">
+                      {formatGrams(group.subtotalWeightGrams)}
+                    </td>
+                    {isPreviewScaled && (
+                      <td className="px-3 py-2 text-right font-mono font-semibold text-amber-900 tabular-nums">
+                        {formatGrams(group.scaledSubtotalWeightGrams)}
+                      </td>
+                    )}
+                    <td className="px-3 py-2 text-center text-[11px] text-zinc-400">
+                      —
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono font-medium text-zinc-700 tabular-nums">
+                      {formatPct(group.subtotalBakersPct)}
+                    </td>
+                    <td
+                      colSpan={2}
+                      className="px-3 py-2 text-right font-mono font-medium text-zinc-800 tabular-nums"
+                    >
+                      {group.hasPricing
+                        ? formatCurrency(
+                            isPreviewScaled
+                              ? group.scaledSubtotalCost
+                              : group.subtotalCost,
+                            currency
+                          )
+                        : "—"}
+                    </td>
+                    <td />
+                  </tr>
+                ))}
+              <tr>
+                <td colSpan={3} className="px-4 py-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={addRow}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-800 shadow-sm hover:bg-stone-50"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Adicionar ingrediente
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowNewGroupPrompt((prev) => !prev)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50/70 px-3 py-1.5 text-xs font-medium text-amber-950 shadow-sm hover:bg-amber-100/70"
+                    >
+                      <Layers className="h-3.5 w-3.5 text-amber-700" />
+                      Nova seção
+                    </button>
+                  </div>
+                  {showNewGroupPrompt && (
+                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50/70 p-2.5">
+                      {SUGGESTED_INGREDIENT_GROUPS.map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => addGroupRow(preset)}
+                          className="rounded-md border border-amber-300 bg-white px-2 py-1 text-[11px] font-medium text-amber-950 hover:bg-amber-100"
+                        >
+                          + {preset}
+                        </button>
+                      ))}
+                      <input
+                        type="text"
+                        maxLength={60}
+                        value={newGroupName}
+                        onChange={(e) => setNewGroupName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            addGroupRow(newGroupName);
+                          }
+                        }}
+                        placeholder="Nome personalizado..."
+                        className="w-40 rounded-md border border-stone-200 bg-white px-2 py-1 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={newGroupName.trim().length === 0}
+                        onClick={() => addGroupRow(newGroupName)}
+                        className="rounded-md bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-zinc-800 disabled:opacity-40"
+                      >
+                        Adicionar
+                      </button>
+                    </div>
+                  )}
                 </td>
                 <td className="px-3 py-3 text-right font-mono font-bold text-zinc-900 tabular-nums">
                   <div>Total: {formatGrams(baseSummary.totalWeightGrams)}</div>

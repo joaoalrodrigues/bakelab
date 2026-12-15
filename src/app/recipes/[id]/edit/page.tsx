@@ -115,6 +115,7 @@ export default async function EditRecipePage({
         weightGrams: ing.weightGrams,
         pricePerKg: ing.pricePerKg ?? null,
         isPriceOverride: Boolean(ing.isPriceOverride),
+        groupName: ing.groupName ?? null,
         isBaseFlour: ing.isBaseFlour,
       }))}
       forkedFromVersion={isForked ? sourceVersion.versionNumber : null}

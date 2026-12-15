@@ -93,6 +93,7 @@ model Ingredient {
   weightGrams     Float
   pricePerKg      Float?
   isPriceOverride Boolean       @default(false)
+  groupName       String?
   isBaseFlour     Boolean       @default(false)
   sortOrder   Int           @default(0)
 

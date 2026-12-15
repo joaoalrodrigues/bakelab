@@ -8,6 +8,15 @@ export const RECIPE_CATEGORIES = [
   "Massas & Pizzas",
 ] as const;
 
+export const SUGGESTED_INGREDIENT_GROUPS = [
+  "Massa",
+  "Pré-fermento",
+  "Recheio",
+  "Cobertura",
+  "Calda",
+  "Finalização",
+] as const;
+
 export type RecipeCategory = (typeof RECIPE_CATEGORIES)[number] | string;
 
 export const BAKE_OUTCOMES = [

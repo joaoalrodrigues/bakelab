@@ -16,6 +16,7 @@ export interface FormulaIngredientInput {
   isPriceOverride?: boolean;
   priceSource?: IngredientPriceSource | null;
   catalogPricePerKg?: number | null;
+  groupName?: string | null;
   isBaseFlour: boolean;
   sortOrder?: number;
 }
@@ -24,12 +25,36 @@ export function normalizeIngredientName(name: string): string {
   return name.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
+export function normalizeGroupName(groupName?: string | null): string | null {
+  if (typeof groupName !== "string") return null;
+  const trimmed = groupName.trim().replace(/\s+/g, " ");
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+export function getIngredientGroupKey(groupName?: string | null): string {
+  const normalized = normalizeGroupName(groupName);
+  return normalized ? normalized.toLowerCase() : "__ungrouped__";
+}
+
 export interface ComputedIngredient extends FormulaIngredientInput {
   pricePerKg: number | null;
+  groupName: string | null;
   scaledWeightGrams: number;
   bakersPct: number | null;
   cost: number | null;
   scaledCost: number | null;
+}
+
+export interface FormulaIngredientGroupSummary {
+  key: string;
+  name: string | null;
+  ingredients: ComputedIngredient[];
+  subtotalWeightGrams: number;
+  scaledSubtotalWeightGrams: number;
+  subtotalBakersPct: number | null;
+  subtotalCost: number | null;
+  scaledSubtotalCost: number | null;
+  hasPricing: boolean;
 }
 
 export interface FormulaSummary {
@@ -44,6 +69,8 @@ export interface FormulaSummary {
   pricedIngredientsCount: number;
   hasPricing: boolean;
   hasCompletePricing: boolean;
+  hasGroups: boolean;
+  groups: FormulaIngredientGroupSummary[];
   ingredients: ComputedIngredient[];
 }
 
@@ -96,6 +123,7 @@ export function computeFormulaSummary(
     ...item,
     weightGrams: sanitizeWeight(item.weightGrams),
     pricePerKg: sanitizePricePerKg(item.pricePerKg),
+    groupName: normalizeGroupName(item.groupName),
     sortOrder: item.sortOrder ?? index,
   }));
 
@@ -146,6 +174,65 @@ export function computeFormulaSummary(
   const hasCompletePricing =
     normalized.length > 0 && pricedIngredientsCount === normalized.length;
 
+  const groupMap = new Map<
+    string,
+    {
+      key: string;
+      name: string | null;
+      ingredients: ComputedIngredient[];
+      subtotalWeightGrams: number;
+      scaledSubtotalWeightGrams: number;
+      subtotalCostSum: number;
+      scaledSubtotalCostSum: number;
+      hasPricing: boolean;
+    }
+  >();
+
+  for (const item of computed) {
+    const key = getIngredientGroupKey(item.groupName);
+    let bucket = groupMap.get(key);
+    if (!bucket) {
+      bucket = {
+        key,
+        name: item.groupName,
+        ingredients: [],
+        subtotalWeightGrams: 0,
+        scaledSubtotalWeightGrams: 0,
+        subtotalCostSum: 0,
+        scaledSubtotalCostSum: 0,
+        hasPricing: false,
+      };
+      groupMap.set(key, bucket);
+    }
+
+    bucket.ingredients.push(item);
+    bucket.subtotalWeightGrams += item.weightGrams;
+    bucket.scaledSubtotalWeightGrams += item.scaledWeightGrams;
+    if (item.cost !== null && item.scaledCost !== null) {
+      bucket.hasPricing = true;
+      bucket.subtotalCostSum += item.cost;
+      bucket.scaledSubtotalCostSum += item.scaledCost;
+    }
+  }
+
+  const groups: FormulaIngredientGroupSummary[] = Array.from(
+    groupMap.values()
+  ).map((bucket) => ({
+    key: bucket.key,
+    name: bucket.name,
+    ingredients: bucket.ingredients,
+    subtotalWeightGrams: bucket.subtotalWeightGrams,
+    scaledSubtotalWeightGrams: bucket.scaledSubtotalWeightGrams,
+    subtotalBakersPct: hasBaseFlour
+      ? (bucket.subtotalWeightGrams / totalBaseFlourGrams) * 100
+      : null,
+    subtotalCost: bucket.hasPricing ? bucket.subtotalCostSum : null,
+    scaledSubtotalCost: bucket.hasPricing ? bucket.scaledSubtotalCostSum : null,
+    hasPricing: bucket.hasPricing,
+  }));
+
+  const hasGroups = computed.some((item) => item.groupName !== null);
+
   return {
     totalWeightGrams,
     scaledTotalWeightGrams: totalWeightGrams * safeScale,
@@ -158,6 +245,8 @@ export function computeFormulaSummary(
     pricedIngredientsCount,
     hasPricing,
     hasCompletePricing,
+    hasGroups,
+    groups,
     ingredients: computed,
   };
 }

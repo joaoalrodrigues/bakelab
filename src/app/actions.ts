@@ -74,6 +74,14 @@ function validateRecipePayload(payload: CommitRecipePayload): string | null {
     return "O preço por kg dos ingredientes não pode ser negativo.";
   }
 
+  const hasInvalidGroup = validIngredients.some(
+    (ing) =>
+      typeof ing.groupName === "string" && ing.groupName.trim().length > 60
+  );
+  if (hasInvalidGroup) {
+    return "O nome da seção/grupo de um ingrediente deve ter no máximo 60 caracteres.";
+  }
+
   const hasBaseFlour = validIngredients.some((ing) => ing.isBaseFlour);
   if (!hasBaseFlour) {
     return "Marque pelo menos um ingrediente como Farinha Base (100%) para calcular a Porcentagem do Padeiro.";
@@ -136,20 +144,24 @@ function normalizeYield(payload: CommitRecipePayload) {
 function normalizeIngredients(ingredients: FormulaIngredientInput[]) {
   return ingredients
     .filter((ing) => ing.name.trim().length > 0)
-    .map((ing, index) => ({
-      name: ing.name.trim(),
-      weightGrams: Number(ing.weightGrams),
-      pricePerKg:
-        ing.pricePerKg !== undefined &&
-        ing.pricePerKg !== null &&
-        Number.isFinite(ing.pricePerKg) &&
-        ing.pricePerKg >= 0
-          ? Number(ing.pricePerKg)
-          : null,
-      isPriceOverride: Boolean(ing.isPriceOverride),
-      isBaseFlour: Boolean(ing.isBaseFlour),
-      sortOrder: index,
-    }));
+    .map((ing, index) => {
+      const trimmedGroup = ing.groupName?.trim().replace(/\s+/g, " ") ?? "";
+      return {
+        name: ing.name.trim(),
+        weightGrams: Number(ing.weightGrams),
+        pricePerKg:
+          ing.pricePerKg !== undefined &&
+          ing.pricePerKg !== null &&
+          Number.isFinite(ing.pricePerKg) &&
+          ing.pricePerKg >= 0
+            ? Number(ing.pricePerKg)
+            : null,
+        isPriceOverride: Boolean(ing.isPriceOverride),
+        groupName: trimmedGroup.length > 0 ? trimmedGroup : null,
+        isBaseFlour: Boolean(ing.isBaseFlour),
+        sortOrder: index,
+      };
+    });
 }
 
 async function resolveIngredientsSnapshotForCommit(

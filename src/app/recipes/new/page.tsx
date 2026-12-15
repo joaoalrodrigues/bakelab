@@ -114,6 +114,7 @@ export default async function NewRecipePage({
         weightGrams: ing.weightGrams,
         pricePerKg: ing.pricePerKg ?? null,
         isPriceOverride: false,
+        groupName: ing.groupName ?? null,
         isBaseFlour: ing.isBaseFlour,
       }))}
       forkSource={{

@@ -27,6 +27,7 @@ interface RecipePriceEditorFormProps {
 interface PriceDraftRow {
   ingredientId: string;
   name: string;
+  groupName: string | null;
   priceInput: string;
   isPriceOverride: boolean;
   catalogPricePerKg: number | null;
@@ -49,6 +50,7 @@ export function RecipePriceEditorForm({
     ingredients.map((ing) => ({
       ingredientId: ing.id,
       name: ing.name,
+      groupName: ing.groupName ?? null,
       priceInput:
         ing.pricePerKg !== null && ing.pricePerKg !== undefined
           ? String(ing.pricePerKg)
@@ -193,6 +195,11 @@ export function RecipePriceEditorForm({
                   <span className="text-sm font-medium text-zinc-900">
                     {row.name}
                   </span>
+                  {row.groupName && (
+                    <span className="rounded border border-stone-200 bg-stone-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600">
+                      {row.groupName}
+                    </span>
+                  )}
                   {usingCatalog && (
                     <span className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-800">
                       catálogo

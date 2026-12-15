@@ -462,6 +462,7 @@ export async function getRecipeById(
             weightGrams: ing.weightGrams,
             pricePerKg: ing.pricePerKg ?? null,
             isPriceOverride: ing.isPriceOverride,
+            groupName: ing.groupName ?? null,
             isBaseFlour: ing.isBaseFlour,
             sortOrder: ing.sortOrder,
           }));

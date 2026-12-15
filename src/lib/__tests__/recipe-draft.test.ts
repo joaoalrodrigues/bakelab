@@ -46,6 +46,7 @@ const baseState: RecipeDraftFormState = {
       weightGrams: "500",
       pricePerKg: "24",
       isPriceOverride: false,
+      groupName: "Massa",
       isBaseFlour: true,
     },
     {
@@ -54,6 +55,7 @@ const baseState: RecipeDraftFormState = {
       weightGrams: "375",
       pricePerKg: "",
       isPriceOverride: false,
+      groupName: "Massa",
       isBaseFlour: false,
     },
   ],
@@ -109,6 +111,14 @@ const priceModifiedState: RecipeDraftFormState = {
 };
 assert.equal(areDraftStatesEqual(baseState, priceModifiedState), false);
 
+const groupModifiedState: RecipeDraftFormState = {
+  ...baseState,
+  rows: baseState.rows.map((r, idx) =>
+    idx === 0 ? { ...r, groupName: "Pré-fermento" } : r
+  ),
+};
+assert.equal(areDraftStatesEqual(baseState, groupModifiedState), false);
+
 // Legacy stored draft without yield or pricePerKg fields remains compatible
 const legacyDraftRaw = JSON.stringify({
   version: 1,
@@ -144,6 +154,7 @@ assert.equal(parsedLegacyDraft.state.yieldUnitWeightGrams, "");
 assert.equal(parsedLegacyDraft.state.yieldPanSize, "");
 assert.equal(parsedLegacyDraft.state.rows[0].pricePerKg, "");
 assert.equal(parsedLegacyDraft.state.rows[0].isPriceOverride, false);
+assert.equal(parsedLegacyDraft.state.rows[0].groupName, "");
 
 // 4. Write, read, and user isolation
 const storage = createMemoryStorage();

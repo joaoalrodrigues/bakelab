@@ -147,6 +147,22 @@ export function VersionHistoryDiff({
                     <span>Total: {formatGrams(summary.totalWeightGrams)}</span>
                     <span>•</span>
                     <span>{ver.ingredients.length} ingredientes</span>
+                    {summary.hasGroups && (
+                      <>
+                        <span>•</span>
+                        <span className="text-zinc-600">
+                          {summary.groups.filter((g) => g.name !== null).length}{" "}
+                          {summary.groups.filter((g) => g.name !== null).length === 1
+                            ? "seção"
+                            : "seções"}
+                          :{" "}
+                          {summary.groups
+                            .map((g) => g.name)
+                            .filter((n): n is string => n !== null)
+                            .join(", ")}
+                        </span>
+                      </>
+                    )}
                     {yieldSummary && (
                       <>
                         <span>•</span>
@@ -300,6 +316,11 @@ export function VersionHistoryDiff({
                 {diff.costChanged && (
                   <span className="rounded bg-amber-100 px-2 py-0.5 font-semibold text-amber-900">
                     ~ custo alterado
+                  </span>
+                )}
+                {diff.groupsChanged && (
+                  <span className="rounded bg-amber-100 px-2 py-0.5 font-semibold text-amber-900">
+                    ~ grupos alterados
                   </span>
                 )}
                 <span className="text-zinc-500 tabular-nums">
@@ -571,6 +592,59 @@ export function VersionHistoryDiff({
               </div>
             )}
 
+            {/* Group structure changes if any */}
+            {diff.groupsChanged && (
+              <div className="overflow-hidden rounded-lg border border-stone-200">
+                <div className="border-b border-stone-200 bg-stone-50 px-4 py-2.5 text-xs font-semibold text-zinc-700">
+                  Alterações de Seções / Grupos
+                </div>
+                <div className="grid gap-3 bg-amber-50/30 p-3.5 text-xs sm:grid-cols-2">
+                  <div>
+                    <div className="font-mono font-semibold text-zinc-500">
+                      v{diff.leftVersion.versionNumber} (Base)
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {diff.leftGroups.length > 0 ? (
+                        diff.leftGroups.map((g) => (
+                          <span
+                            key={`left-group-${g}`}
+                            className="rounded-md border border-stone-200 bg-white px-2 py-0.5 font-medium text-zinc-700"
+                          >
+                            {g}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="text-zinc-400">
+                          Sem seções (lista plana)
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="font-mono font-semibold text-zinc-500">
+                      v{diff.rightVersion.versionNumber} (Comparada)
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {diff.rightGroups.length > 0 ? (
+                        diff.rightGroups.map((g) => (
+                          <span
+                            key={`right-group-${g}`}
+                            className="rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 font-medium text-amber-950"
+                          >
+                            {g}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="text-zinc-400">
+                          Sem seções (lista plana)
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Side-by-Side Ingredients Diff Table */}
             <div className="overflow-hidden rounded-lg border border-stone-200">
               <div className="border-b border-stone-200 bg-stone-50 px-4 py-2.5 text-xs font-semibold text-zinc-700">
@@ -627,7 +701,7 @@ export function VersionHistoryDiff({
                         return (
                           <tr key={row.key} className={rowBg}>
                             <td className="px-4 py-2.5">
-                              <div className="flex items-center gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
                                 {statusBadge && (
                                   <span
                                     className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded font-mono text-[10px] font-bold ${statusBadge.cls}`}
@@ -654,7 +728,36 @@ export function VersionHistoryDiff({
                                     Preço alterado
                                   </span>
                                 )}
+                                {row.groupChanged && row.status === "modified" && (
+                                  <span className="rounded border border-amber-300 bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] text-amber-900">
+                                    Grupo alterado
+                                  </span>
+                                )}
                               </div>
+                              {diff.hasAnyGroup && (
+                                <div className="mt-1 text-[11px] text-zinc-500">
+                                  {row.status === "modified" && row.groupChanged ? (
+                                    <span>
+                                      Seção:{" "}
+                                      <span className="font-medium text-zinc-600">
+                                        {row.left?.groupName ?? "Sem grupo"}
+                                      </span>{" "}
+                                      →{" "}
+                                      <span className="font-semibold text-amber-900">
+                                        {row.right?.groupName ?? "Sem grupo"}
+                                      </span>
+                                    </span>
+                                  ) : (
+                                    <span>
+                                      Seção:{" "}
+                                      <span className="font-medium text-zinc-600">
+                                        {(row.right ?? row.left)?.groupName ??
+                                          "Sem grupo"}
+                                      </span>
+                                    </span>
+                                  )}
+                                </div>
+                              )}
                             </td>
 
                             {/* Left version */}

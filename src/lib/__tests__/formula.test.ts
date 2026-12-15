@@ -340,4 +340,156 @@ try {
   }
 }
 
+// 11. Ingredient groups: baker's % on total base flour + group subtotals
+const groupedSummary = computeFormulaSummary(
+  [
+    {
+      name: "Farinha T65",
+      weightGrams: 100,
+      pricePerKg: 20,
+      groupName: "Pré-fermento",
+      isBaseFlour: true,
+    },
+    {
+      name: "Água",
+      weightGrams: 100,
+      pricePerKg: 0,
+      groupName: "Pré-fermento",
+      isBaseFlour: false,
+    },
+    {
+      name: "Farinha T65",
+      weightGrams: 400,
+      pricePerKg: 20,
+      groupName: "Massa",
+      isBaseFlour: true,
+    },
+    {
+      name: "Açúcar",
+      weightGrams: 50,
+      pricePerKg: 30,
+      groupName: "Massa",
+      isBaseFlour: false,
+    },
+    {
+      name: "Açúcar",
+      weightGrams: 100,
+      pricePerKg: 30,
+      groupName: "Recheio",
+      isBaseFlour: false,
+    },
+    {
+      name: "Canela",
+      weightGrams: 10,
+      pricePerKg: 200,
+      groupName: "  recheio ",
+      isBaseFlour: false,
+    },
+    {
+      name: "Ovo para pincelar",
+      weightGrams: 50,
+      pricePerKg: 60,
+      groupName: null,
+      isBaseFlour: false,
+    },
+  ],
+  2
+);
+
+// Total base flour across Pré-fermento (100g) + Massa (400g) = 500g
+assert.equal(groupedSummary.totalBaseFlourGrams, 500);
+assert.equal(groupedSummary.totalWeightGrams, 810);
+assert.equal(groupedSummary.scaledTotalWeightGrams, 1620);
+assert.equal(groupedSummary.hasGroups, true);
+assert.equal(groupedSummary.groups.length, 4);
+
+// Group 0: Pré-fermento (200g / 500g = 40%)
+assert.equal(groupedSummary.groups[0].name, "Pré-fermento");
+assert.equal(groupedSummary.groups[0].subtotalWeightGrams, 200);
+assert.equal(groupedSummary.groups[0].scaledSubtotalWeightGrams, 400);
+assert.equal(groupedSummary.groups[0].subtotalBakersPct, 40);
+assert.equal(groupedSummary.groups[0].subtotalCost, 2);
+assert.equal(groupedSummary.groups[0].scaledSubtotalCost, 4);
+
+// Group 1: Massa (450g / 500g = 90%)
+assert.equal(groupedSummary.groups[1].name, "Massa");
+assert.equal(groupedSummary.groups[1].subtotalWeightGrams, 450);
+assert.equal(groupedSummary.groups[1].subtotalBakersPct, 90);
+assert.equal(groupedSummary.groups[1].subtotalCost, 9.5);
+
+// Group 2: Recheio merges "Recheio" and "  recheio " (110g / 500g = 22%)
+assert.equal(groupedSummary.groups[2].name, "Recheio");
+assert.equal(groupedSummary.groups[2].ingredients.length, 2);
+assert.equal(groupedSummary.groups[2].subtotalWeightGrams, 110);
+assert.equal(groupedSummary.groups[2].subtotalBakersPct, 22);
+assert.equal(groupedSummary.groups[2].subtotalCost, 5);
+
+// Group 3: Ungrouped item
+assert.equal(groupedSummary.groups[3].name, null);
+assert.equal(groupedSummary.groups[3].subtotalWeightGrams, 50);
+assert.equal(groupedSummary.groups[3].subtotalBakersPct, 10);
+
+// Flat formula without groups preserves hasGroups = false
+assert.equal(summary.hasGroups, false);
+assert.equal(summary.groups.length, 1);
+assert.equal(summary.groups[0].name, null);
+
+// 12. Version diff with groups (same name in 2 groups + moved group)
+const vGroup1: VersionSnapshot = {
+  ...vCost1,
+  versionNumber: 7,
+  ingredients: [
+    { name: "Farinha T65", weightGrams: 500, groupName: "Massa", isBaseFlour: true },
+    { name: "Açúcar", weightGrams: 50, groupName: "Massa", isBaseFlour: false },
+    { name: "Açúcar", weightGrams: 100, groupName: "Recheio", isBaseFlour: false },
+    { name: "Manteiga", weightGrams: 80, groupName: null, isBaseFlour: false },
+  ],
+};
+
+const vGroup2: VersionSnapshot = {
+  ...vGroup1,
+  versionNumber: 8,
+  ingredients: [
+    { name: "Farinha T65", weightGrams: 500, groupName: "Massa", isBaseFlour: true },
+    { name: "Açúcar", weightGrams: 60, groupName: "Massa", isBaseFlour: false },
+    { name: "Açúcar", weightGrams: 100, groupName: "Recheio", isBaseFlour: false },
+    { name: "Manteiga", weightGrams: 80, groupName: "Recheio", isBaseFlour: false },
+  ],
+};
+
+const groupDiff = diffVersions(vGroup1, vGroup2);
+assert.equal(groupDiff.hasAnyGroup, true);
+assert.equal(groupDiff.groupsChanged, true);
+assert.deepEqual(groupDiff.leftGroups, ["Massa", "Recheio"]);
+assert.deepEqual(groupDiff.rightGroups, ["Massa", "Recheio"]);
+
+// Açúcar in Massa was modified (+10g), Açúcar in Recheio stayed unchanged!
+const sugarMassaRow = groupDiff.ingredientRows.find(
+  (r) => r.name === "Açúcar" && r.right?.groupName === "Massa"
+);
+const sugarRecheioRow = groupDiff.ingredientRows.find(
+  (r) => r.name === "Açúcar" && r.right?.groupName === "Recheio"
+);
+const butterRow = groupDiff.ingredientRows.find((r) => r.name === "Manteiga");
+
+assert.ok(sugarMassaRow);
+assert.equal(sugarMassaRow.status, "modified");
+assert.equal(sugarMassaRow.deltaGrams, 10);
+assert.equal(sugarMassaRow.groupChanged, false);
+
+assert.ok(sugarRecheioRow);
+assert.equal(sugarRecheioRow.status, "unchanged");
+assert.equal(sugarRecheioRow.groupChanged, false);
+
+// Manteiga moved from null (Sem grupo) -> Recheio
+assert.ok(butterRow);
+assert.equal(butterRow.status, "modified");
+assert.equal(butterRow.groupChanged, true);
+assert.equal(butterRow.left?.groupName, null);
+assert.equal(butterRow.right?.groupName, "Recheio");
+
+// Old ungrouped formulas report hasAnyGroup = false
+assert.equal(diff.hasAnyGroup, false);
+assert.equal(diff.groupsChanged, false);
+
 console.log("All formula & diff tests passed!");

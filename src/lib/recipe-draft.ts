@@ -4,6 +4,7 @@ export interface RecipeDraftIngredient {
   weightGrams: string;
   pricePerKg: string;
   isPriceOverride: boolean;
+  groupName: string;
   isBaseFlour: boolean;
 }
 
@@ -92,6 +93,7 @@ export function areDraftStatesEqual(
       rowA.weightGrams !== rowB.weightGrams ||
       rowA.pricePerKg !== rowB.pricePerKg ||
       rowA.isPriceOverride !== rowB.isPriceOverride ||
+      rowA.groupName !== rowB.groupName ||
       rowA.isBaseFlour !== rowB.isBaseFlour
     ) {
       return false;
@@ -128,6 +130,8 @@ function sanitizeRow(raw: unknown, index: number): RecipeDraftIngredient | null 
     pricePerKg:
       typeof candidate.pricePerKg === "string" ? candidate.pricePerKg : "",
     isPriceOverride: Boolean(candidate.isPriceOverride),
+    groupName:
+      typeof candidate.groupName === "string" ? candidate.groupName : "",
     isBaseFlour: Boolean(candidate.isBaseFlour),
   };
 }

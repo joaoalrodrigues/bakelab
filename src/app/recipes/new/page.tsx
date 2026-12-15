@@ -106,6 +106,9 @@ export default async function NewRecipePage({
       initialIsPublic={false}
       initialCommitMessage={`Fork de ${authorHandle} em ${formattedDate}`}
       initialInstructions={sourceVersion.instructions}
+      initialPercentageBaseMode={sourceVersion.percentageBaseMode}
+      initialShowHydration={sourceVersion.showHydration}
+      initialPrefermentGroups={sourceVersion.prefermentGroups}
       initialYieldUnits={sourceVersion.yieldUnits}
       initialYieldUnitWeightGrams={sourceVersion.yieldUnitWeightGrams}
       initialYieldPanSize={sourceVersion.yieldPanSize}
@@ -116,6 +119,13 @@ export default async function NewRecipePage({
         isPriceOverride: false,
         groupName: ing.groupName ?? null,
         isBaseFlour: ing.isBaseFlour,
+        isPreferment: Boolean(ing.isPreferment),
+        prefermentType: ing.prefermentType ?? null,
+        prefermentHydrationPct: ing.prefermentHydrationPct ?? null,
+        prefermentFlourGrams: ing.prefermentFlourGrams ?? null,
+        prefermentWaterGrams: ing.prefermentWaterGrams ?? null,
+        hydrationContributionPct: ing.hydrationContributionPct ?? null,
+        isSalt: ing.isSalt ?? null,
       }))}
       forkSource={{
         id: recipe.id,

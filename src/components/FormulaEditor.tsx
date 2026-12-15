@@ -22,10 +22,15 @@ import {
 import {
   canUseCostFeatures,
   DEFAULT_CURRENCY,
+  DEFAULT_PERCENTAGE_BASE_MODE,
   DEFAULT_USER_PLAN,
   getCurrencyMeta,
+  normalizePercentageBaseMode,
+  normalizePrefermentType,
   RECIPE_CATEGORIES,
   type CurrencyCode,
+  type PercentageBaseMode,
+  type PrefermentType,
   type UserPlan,
 } from "@/lib/constants";
 import {
@@ -38,6 +43,8 @@ import {
 import {
   computeCostPerUnit,
   computeFormulaSummary,
+  getIngredientGroupKey,
+  normalizePrefermentGroups,
   scaleFactorFromTargetWeight,
 } from "@/lib/formula";
 import {
@@ -50,6 +57,7 @@ import {
   formatDraftTime,
   readRecipeDraft,
   writeRecipeDraft,
+  type DraftShowHydrationMode,
   type RecipeDraftFormState,
   type RecipeDraftIngredient,
 } from "@/lib/recipe-draft";
@@ -80,6 +88,9 @@ interface FormulaEditorProps {
   initialIsPublic?: boolean;
   initialCommitMessage?: string;
   initialInstructions?: string;
+  initialPercentageBaseMode?: PercentageBaseMode | string | null;
+  initialShowHydration?: boolean | null;
+  initialPrefermentGroups?: string[] | null;
   initialYieldUnits?: number | null;
   initialYieldUnitWeightGrams?: number | null;
   initialYieldPanSize?: string | null;
@@ -90,10 +101,26 @@ interface FormulaEditorProps {
     isPriceOverride?: boolean;
     groupName?: string | null;
     isBaseFlour: boolean;
+    isPreferment?: boolean;
+    prefermentType?: PrefermentType | string | null;
+    prefermentHydrationPct?: number | null;
+    prefermentFlourGrams?: number | null;
+    prefermentWaterGrams?: number | null;
+    hydrationContributionPct?: number | null;
+    isSalt?: boolean | null;
   }>;
   forkedFromVersion?: number | null;
   forkSource?: ForkSourceInfo | null;
 }
+
+const AUTO_PREFERMENT_GROUP_NAMES = new Set([
+  "pré-fermento",
+  "pre-fermento",
+  "poolish",
+  "biga",
+  "esponja",
+  "levain",
+]);
 
 function makeRow(
   name = "",
@@ -102,7 +129,20 @@ function makeRow(
   explicitLocalId?: string,
   pricePerKg = "",
   isPriceOverride = false,
-  groupName = ""
+  groupName = "",
+  extras?: Partial<
+    Pick<
+      EditorIngredientRow,
+      | "isPreferment"
+      | "prefermentType"
+      | "prefermentMode"
+      | "prefermentHydrationPct"
+      | "prefermentFlourGrams"
+      | "prefermentWaterGrams"
+      | "hydrationContributionPct"
+      | "isSaltMode"
+    >
+  >
 ): EditorIngredientRow {
   return {
     localId:
@@ -114,7 +154,35 @@ function makeRow(
     isPriceOverride,
     groupName,
     isBaseFlour,
+    isPreferment: Boolean(extras?.isPreferment),
+    prefermentType: extras?.prefermentType ?? "levain",
+    prefermentMode: extras?.prefermentMode ?? "hydration",
+    prefermentHydrationPct: extras?.prefermentHydrationPct ?? "100",
+    prefermentFlourGrams: extras?.prefermentFlourGrams ?? "",
+    prefermentWaterGrams: extras?.prefermentWaterGrams ?? "",
+    hydrationContributionPct: extras?.hydrationContributionPct ?? "",
+    isSaltMode: extras?.isSaltMode ?? "auto",
   };
+}
+
+function parseOptionalNumber(raw?: string): number | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const parsed = parseFloat(trimmed.replace(",", "."));
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function showHydrationToMode(value?: boolean | null): DraftShowHydrationMode {
+  if (value === true) return "show";
+  if (value === false) return "hide";
+  return "auto";
+}
+
+function modeToShowHydration(mode: DraftShowHydrationMode): boolean | null {
+  if (mode === "show") return true;
+  if (mode === "hide") return false;
+  return null;
 }
 
 const DEFAULT_MARKDOWN_TEMPLATE = `### Mistura & Fermentação
@@ -140,6 +208,9 @@ export function FormulaEditor({
   initialIsPublic = false,
   initialCommitMessage,
   initialInstructions = DEFAULT_MARKDOWN_TEMPLATE,
+  initialPercentageBaseMode = DEFAULT_PERCENTAGE_BASE_MODE,
+  initialShowHydration = null,
+  initialPrefermentGroups = [],
   initialYieldUnits = null,
   initialYieldUnitWeightGrams = null,
   initialYieldPanSize = null,
@@ -165,6 +236,9 @@ export function FormulaEditor({
             ? `Nova versão baseada em v${forkedFromVersion}`
             : "",
       isPublic: initialIsPublic,
+      percentageBaseMode: normalizePercentageBaseMode(initialPercentageBaseMode),
+      showHydrationMode: showHydrationToMode(initialShowHydration),
+      prefermentGroups: normalizePrefermentGroups(initialPrefermentGroups),
       yieldUnits:
         initialYieldUnits !== null && initialYieldUnits !== undefined
           ? String(initialYieldUnits)
@@ -178,8 +252,13 @@ export function FormulaEditor({
       instructions: initialInstructions,
       rows:
         initialIngredients && initialIngredients.length > 0
-          ? initialIngredients.map((ing, index) =>
-              makeRow(
+          ? initialIngredients.map((ing, index) => {
+              const hasComposition =
+                (ing.prefermentFlourGrams !== null &&
+                  ing.prefermentFlourGrams !== undefined) ||
+                (ing.prefermentWaterGrams !== null &&
+                  ing.prefermentWaterGrams !== undefined);
+              return makeRow(
                 ing.name,
                 String(ing.weightGrams),
                 ing.isBaseFlour,
@@ -188,9 +267,41 @@ export function FormulaEditor({
                   ? String(ing.pricePerKg)
                   : "",
                 Boolean(ing.isPriceOverride),
-                ing.groupName ?? ""
-              )
-            )
+                ing.groupName ?? "",
+                {
+                  isPreferment: Boolean(ing.isPreferment),
+                  prefermentType:
+                    normalizePrefermentType(ing.prefermentType) ?? "levain",
+                  prefermentMode: hasComposition ? "composition" : "hydration",
+                  prefermentHydrationPct:
+                    ing.prefermentHydrationPct !== null &&
+                    ing.prefermentHydrationPct !== undefined
+                      ? String(ing.prefermentHydrationPct)
+                      : "100",
+                  prefermentFlourGrams:
+                    ing.prefermentFlourGrams !== null &&
+                    ing.prefermentFlourGrams !== undefined
+                      ? String(ing.prefermentFlourGrams)
+                      : "",
+                  prefermentWaterGrams:
+                    ing.prefermentWaterGrams !== null &&
+                    ing.prefermentWaterGrams !== undefined
+                      ? String(ing.prefermentWaterGrams)
+                      : "",
+                  hydrationContributionPct:
+                    ing.hydrationContributionPct !== null &&
+                    ing.hydrationContributionPct !== undefined
+                      ? String(ing.hydrationContributionPct)
+                      : "",
+                  isSaltMode:
+                    ing.isSalt === true
+                      ? "yes"
+                      : ing.isSalt === false
+                        ? "no"
+                        : "auto",
+                }
+              );
+            })
           : [
               makeRow("Farinha de Trigo", "500", true, "init-0", "", false, ""),
               makeRow("Água", "350", false, "init-1", "", false, ""),
@@ -203,6 +314,9 @@ export function FormulaEditor({
     initialIngredients,
     initialInstructions,
     initialIsPublic,
+    initialPercentageBaseMode,
+    initialPrefermentGroups,
+    initialShowHydration,
     initialTitle,
     initialYieldPanSize,
     initialYieldUnitWeightGrams,
@@ -222,6 +336,23 @@ export function FormulaEditor({
   );
   const [isPublic, setIsPublic] = useState<boolean>(initialFormState.isPublic);
   const [confirmMakePublic, setConfirmMakePublic] = useState(false);
+
+  const [percentageBaseMode, setPercentageBaseMode] =
+    useState<PercentageBaseMode>(
+      initialFormState.percentageBaseMode ?? DEFAULT_PERCENTAGE_BASE_MODE
+    );
+  const [showHydrationMode, setShowHydrationMode] =
+    useState<DraftShowHydrationMode>(
+      initialFormState.showHydrationMode ?? "auto"
+    );
+  const [prefermentGroups, setPrefermentGroups] = useState<string[]>(
+    () => initialFormState.prefermentGroups ?? []
+  );
+  const [showMassPct, setShowMassPct] = useState<boolean>(
+    () =>
+      (initialFormState.percentageBaseMode ?? DEFAULT_PERCENTAGE_BASE_MODE) ===
+      "custom_base"
+  );
 
   const [yieldUnits, setYieldUnits] = useState<string>(
     initialFormState.yieldUnits
@@ -289,6 +420,9 @@ export function FormulaEditor({
       customCategory,
       commitMessage,
       isPublic,
+      percentageBaseMode,
+      showHydrationMode,
+      prefermentGroups,
       yieldUnits,
       yieldUnitWeightGrams,
       yieldPanSize,
@@ -301,6 +435,9 @@ export function FormulaEditor({
       customCategory,
       commitMessage,
       isPublic,
+      percentageBaseMode,
+      showHydrationMode,
+      prefermentGroups,
       yieldUnits,
       yieldUnitWeightGrams,
       yieldPanSize,
@@ -327,6 +464,13 @@ export function FormulaEditor({
       setCustomCategory(state.customCategory);
       setCommitMessage(state.commitMessage);
       setIsPublic(state.isPublic);
+      const nextBaseMode = normalizePercentageBaseMode(state.percentageBaseMode);
+      setPercentageBaseMode(nextBaseMode);
+      setShowHydrationMode(state.showHydrationMode ?? "auto");
+      setPrefermentGroups(normalizePrefermentGroups(state.prefermentGroups));
+      if (nextBaseMode === "custom_base") {
+        setShowMassPct(true);
+      }
       setYieldUnits(state.yieldUnits);
       setYieldUnitWeightGrams(state.yieldUnitWeightGrams);
       setYieldPanSize(state.yieldPanSize);
@@ -642,6 +786,28 @@ export function FormulaEditor({
           userPlan
         );
 
+        const isPreferment = Boolean(row.isPreferment);
+        const prefermentMode = row.prefermentMode ?? "hydration";
+        const prefermentFlourGrams =
+          isPreferment && prefermentMode === "composition"
+            ? parseOptionalNumber(row.prefermentFlourGrams)
+            : null;
+        const prefermentWaterGrams =
+          isPreferment && prefermentMode === "composition"
+            ? parseOptionalNumber(row.prefermentWaterGrams)
+            : null;
+        const prefermentHydrationPct =
+          isPreferment && prefermentMode === "hydration"
+            ? (parseOptionalNumber(row.prefermentHydrationPct) ?? 100)
+            : null;
+        const hydrationContributionPct = isPreferment
+          ? null
+          : parseOptionalNumber(row.hydrationContributionPct);
+        const isSalt =
+          isPreferment || !row.isSaltMode || row.isSaltMode === "auto"
+            ? null
+            : row.isSaltMode === "yes";
+
         return {
           id: row.localId,
           name: row.name,
@@ -651,21 +817,44 @@ export function FormulaEditor({
           priceSource: resolved.priceSource,
           catalogPricePerKg: resolved.catalogPricePerKg,
           groupName: row.groupName.trim() || null,
-          isBaseFlour: row.isBaseFlour,
+          isBaseFlour: isPreferment ? false : row.isBaseFlour,
+          isPreferment,
+          prefermentType: isPreferment
+            ? (row.prefermentType ?? "levain")
+            : null,
+          prefermentHydrationPct,
+          prefermentFlourGrams,
+          prefermentWaterGrams,
+          hydrationContributionPct,
+          isSalt,
           sortOrder: index,
         };
       }),
     [catalogPriceMap, rows, userPlan]
   );
 
+  const formulaOptions = useMemo(
+    () => ({
+      percentageBaseMode,
+      showHydration: modeToShowHydration(showHydrationMode),
+      prefermentGroups,
+    }),
+    [percentageBaseMode, prefermentGroups, showHydrationMode]
+  );
+
   const baseSummary = useMemo(
-    () => computeFormulaSummary(parsedIngredients, 1),
-    [parsedIngredients]
+    () => computeFormulaSummary(parsedIngredients, 1, formulaOptions),
+    [formulaOptions, parsedIngredients]
   );
 
   const scaledSummary = useMemo(
-    () => computeFormulaSummary(parsedIngredients, previewScaleFactor),
-    [parsedIngredients, previewScaleFactor]
+    () =>
+      computeFormulaSummary(
+        parsedIngredients,
+        previewScaleFactor,
+        formulaOptions
+      ),
+    [formulaOptions, parsedIngredients, previewScaleFactor]
   );
 
   const validYieldUnits = useMemo(() => {
@@ -687,7 +876,16 @@ export function FormulaEditor({
     patch: Partial<Omit<EditorIngredientRow, "localId">>
   ) => {
     setRows((prev) =>
-      prev.map((row) => (row.localId === localId ? { ...row, ...patch } : row))
+      prev.map((row) => {
+        if (row.localId !== localId) return row;
+        const next: EditorIngredientRow = { ...row, ...patch };
+        if (patch.isPreferment === true) {
+          next.isBaseFlour = false;
+        } else if (patch.isBaseFlour === true) {
+          next.isPreferment = false;
+        }
+        return next;
+      })
     );
   };
 
@@ -735,12 +933,27 @@ export function FormulaEditor({
   const addGroupRow = (groupLabel: string) => {
     const clean = groupLabel.trim().replace(/\s+/g, " ");
     if (!clean) return;
+    const key = clean.toLowerCase();
     setRows((prev) =>
       appendRowToEditorGroup(
         prev,
-        clean.toLowerCase(),
+        key,
         makeRow("", "", false, undefined, "", false, clean)
       )
+    );
+    if (AUTO_PREFERMENT_GROUP_NAMES.has(key)) {
+      setPrefermentGroups((prev) =>
+        prev.includes(key) ? prev : [...prev, key]
+      );
+    }
+  };
+
+  const handleTogglePrefermentGroup = (groupKey: string) => {
+    if (groupKey === "__ungrouped__") return;
+    setPrefermentGroups((prev) =>
+      prev.includes(groupKey)
+        ? prev.filter((k) => k !== groupKey)
+        : [...prev, groupKey]
     );
   };
 
@@ -750,10 +963,27 @@ export function FormulaEditor({
 
   const handleRenameGroup = (groupKey: string, nextName: string) => {
     setRows((prev) => renameEditorGroup(prev, groupKey, nextName));
+    const nextKey = getIngredientGroupKey(nextName);
+    setPrefermentGroups((prev) => {
+      if (!prev.includes(groupKey)) return prev;
+      const filtered = prev.filter((k) => k !== groupKey);
+      if (nextKey === "__ungrouped__" || filtered.includes(nextKey)) {
+        return filtered;
+      }
+      return [...filtered, nextKey];
+    });
   };
 
   const handleUngroupSection = (groupKey: string) => {
     setRows((prev) => ungroupEditorSection(prev, groupKey));
+    setPrefermentGroups((prev) => prev.filter((k) => k !== groupKey));
+  };
+
+  const handleChangePercentageBaseMode = (nextMode: PercentageBaseMode) => {
+    setPercentageBaseMode(nextMode);
+    if (nextMode === "custom_base") {
+      setShowMassPct(true);
+    }
   };
 
   const handleMoveGroup = (groupKey: string, direction: -1 | 1) => {
@@ -826,6 +1056,9 @@ export function FormulaEditor({
       category: resolvedCategory,
       commitMessage,
       instructions,
+      percentageBaseMode,
+      showHydration: modeToShowHydration(showHydrationMode),
+      prefermentGroups,
       yieldUnits: parsedYieldUnits,
       yieldUnitWeightGrams: parsedYieldUnitWeight,
       yieldPanSize: cleanPanSize,
@@ -849,6 +1082,13 @@ export function FormulaEditor({
           isPriceOverride: isPro ? ing.isPriceOverride : false,
           groupName: ing.groupName,
           isBaseFlour: ing.isBaseFlour,
+          isPreferment: ing.isPreferment,
+          prefermentType: ing.prefermentType,
+          prefermentHydrationPct: ing.prefermentHydrationPct,
+          prefermentFlourGrams: ing.prefermentFlourGrams,
+          prefermentWaterGrams: ing.prefermentWaterGrams,
+          hydrationContributionPct: ing.hydrationContributionPct,
+          isSalt: ing.isSalt,
         };
       }),
     };
@@ -1082,6 +1322,14 @@ export function FormulaEditor({
         baseSummary={baseSummary}
         scaledSummary={scaledSummary}
         baseCostPerUnit={baseCostPerUnit}
+        percentageBaseMode={percentageBaseMode}
+        onChangePercentageBaseMode={handleChangePercentageBaseMode}
+        showHydrationMode={showHydrationMode}
+        onChangeShowHydrationMode={setShowHydrationMode}
+        showMassPct={showMassPct}
+        onToggleShowMassPct={() => setShowMassPct((prev) => !prev)}
+        prefermentGroups={prefermentGroups}
+        onTogglePrefermentGroup={handleTogglePrefermentGroup}
         currency={currency}
         currencySymbol={currencyMeta.symbol}
         currencyCode={currencyMeta.code}

@@ -1,11 +1,18 @@
 import { prisma } from "@/lib/prisma";
 import {
   normalizeCurrency,
+  normalizePercentageBaseMode,
+  normalizePrefermentType,
   normalizeUserPlan,
   type CurrencyCode,
+  type PercentageBaseMode,
   type UserPlan,
 } from "@/lib/constants";
-import { computeFormulaSummary, type FormulaIngredientInput } from "@/lib/formula";
+import {
+  computeFormulaSummary,
+  normalizePrefermentGroups,
+  type FormulaIngredientInput,
+} from "@/lib/formula";
 import {
   applyCatalogPricesToIngredients,
   buildCatalogPriceMap,
@@ -66,6 +73,9 @@ export interface RecipeDetailData {
     yieldUnits: number | null;
     yieldUnitWeightGrams: number | null;
     yieldPanSize: string | null;
+    percentageBaseMode: PercentageBaseMode;
+    showHydration: boolean | null;
+    prefermentGroups: string[];
     createdAt: string;
     ingredients: Array<FormulaIngredientInput & { id: string }>;
   }>;
@@ -286,7 +296,17 @@ export async function getDashboardRecipes(
 
     const mapped: DashboardRecipeItem[] = rows.map((recipe) => {
       const latestVersion = recipe.versions[0];
-      const summary = computeFormulaSummary(latestVersion?.ingredients ?? []);
+      const summary = computeFormulaSummary(
+        latestVersion?.ingredients ?? [],
+        1,
+        latestVersion
+          ? {
+              percentageBaseMode: latestVersion.percentageBaseMode,
+              showHydration: latestVersion.showHydration,
+              prefermentGroups: latestVersion.prefermentGroups,
+            }
+          : undefined
+      );
 
       return {
         id: recipe.id,
@@ -467,6 +487,13 @@ export async function getRecipeById(
             isPriceOverride: ing.isPriceOverride,
             groupName: ing.groupName ?? null,
             isBaseFlour: ing.isBaseFlour,
+            isPreferment: ing.isPreferment,
+            prefermentType: normalizePrefermentType(ing.prefermentType),
+            prefermentHydrationPct: ing.prefermentHydrationPct ?? null,
+            prefermentFlourGrams: ing.prefermentFlourGrams ?? null,
+            prefermentWaterGrams: ing.prefermentWaterGrams ?? null,
+            hydrationContributionPct: ing.hydrationContributionPct ?? null,
+            isSalt: ing.isSalt ?? null,
             sortOrder: ing.sortOrder,
           }));
 
@@ -491,6 +518,9 @@ export async function getRecipeById(
           yieldUnits: v.yieldUnits ?? null,
           yieldUnitWeightGrams: v.yieldUnitWeightGrams ?? null,
           yieldPanSize: v.yieldPanSize ?? null,
+          percentageBaseMode: normalizePercentageBaseMode(v.percentageBaseMode),
+          showHydration: v.showHydration ?? null,
+          prefermentGroups: normalizePrefermentGroups(v.prefermentGroups),
           createdAt: v.createdAt.toISOString(),
           ingredients: resolvedIngredients,
         };

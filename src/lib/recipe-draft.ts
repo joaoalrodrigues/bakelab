@@ -1,3 +1,16 @@
+import {
+  DEFAULT_PERCENTAGE_BASE_MODE,
+  normalizePercentageBaseMode,
+  normalizePrefermentType,
+  type PercentageBaseMode,
+  type PrefermentType,
+} from "./constants";
+import { normalizePrefermentGroups } from "./formula";
+
+export type DraftPrefermentMode = "hydration" | "composition";
+export type DraftSaltMode = "auto" | "yes" | "no";
+export type DraftShowHydrationMode = "auto" | "show" | "hide";
+
 export interface RecipeDraftIngredient {
   localId: string;
   name: string;
@@ -6,6 +19,14 @@ export interface RecipeDraftIngredient {
   isPriceOverride: boolean;
   groupName: string;
   isBaseFlour: boolean;
+  isPreferment?: boolean;
+  prefermentType?: PrefermentType;
+  prefermentMode?: DraftPrefermentMode;
+  prefermentHydrationPct?: string;
+  prefermentFlourGrams?: string;
+  prefermentWaterGrams?: string;
+  hydrationContributionPct?: string;
+  isSaltMode?: DraftSaltMode;
 }
 
 export interface RecipeDraftFormState {
@@ -14,6 +35,9 @@ export interface RecipeDraftFormState {
   customCategory: string;
   commitMessage: string;
   isPublic: boolean;
+  percentageBaseMode?: PercentageBaseMode;
+  showHydrationMode?: DraftShowHydrationMode;
+  prefermentGroups?: string[];
   yieldUnits: string;
   yieldUnitWeightGrams: string;
   yieldPanSize: string;
@@ -70,12 +94,22 @@ export function areDraftStatesEqual(
   a: RecipeDraftFormState,
   b: RecipeDraftFormState
 ): boolean {
+  const baseModeA = normalizePercentageBaseMode(a.percentageBaseMode);
+  const baseModeB = normalizePercentageBaseMode(b.percentageBaseMode);
+  const showHydrationA = a.showHydrationMode ?? "auto";
+  const showHydrationB = b.showHydrationMode ?? "auto";
+  const prefGroupsA = normalizePrefermentGroups(a.prefermentGroups).join("|");
+  const prefGroupsB = normalizePrefermentGroups(b.prefermentGroups).join("|");
+
   if (
     a.title !== b.title ||
     a.categorySelect !== b.categorySelect ||
     a.customCategory !== b.customCategory ||
     a.commitMessage !== b.commitMessage ||
     a.isPublic !== b.isPublic ||
+    baseModeA !== baseModeB ||
+    showHydrationA !== showHydrationB ||
+    prefGroupsA !== prefGroupsB ||
     a.yieldUnits !== b.yieldUnits ||
     a.yieldUnitWeightGrams !== b.yieldUnitWeightGrams ||
     a.yieldPanSize !== b.yieldPanSize ||
@@ -94,7 +128,18 @@ export function areDraftStatesEqual(
       rowA.pricePerKg !== rowB.pricePerKg ||
       rowA.isPriceOverride !== rowB.isPriceOverride ||
       rowA.groupName !== rowB.groupName ||
-      rowA.isBaseFlour !== rowB.isBaseFlour
+      rowA.isBaseFlour !== rowB.isBaseFlour ||
+      Boolean(rowA.isPreferment) !== Boolean(rowB.isPreferment) ||
+      (rowA.prefermentType ?? "levain") !== (rowB.prefermentType ?? "levain") ||
+      (rowA.prefermentMode ?? "hydration") !==
+        (rowB.prefermentMode ?? "hydration") ||
+      (rowA.prefermentHydrationPct ?? "100") !==
+        (rowB.prefermentHydrationPct ?? "100") ||
+      (rowA.prefermentFlourGrams ?? "") !== (rowB.prefermentFlourGrams ?? "") ||
+      (rowA.prefermentWaterGrams ?? "") !== (rowB.prefermentWaterGrams ?? "") ||
+      (rowA.hydrationContributionPct ?? "") !==
+        (rowB.hydrationContributionPct ?? "") ||
+      (rowA.isSaltMode ?? "auto") !== (rowB.isSaltMode ?? "auto")
     ) {
       return false;
     }
@@ -133,6 +178,35 @@ function sanitizeRow(raw: unknown, index: number): RecipeDraftIngredient | null 
     groupName:
       typeof candidate.groupName === "string" ? candidate.groupName : "",
     isBaseFlour: Boolean(candidate.isBaseFlour),
+    isPreferment: Boolean(candidate.isPreferment),
+    prefermentType:
+      normalizePrefermentType(
+        typeof candidate.prefermentType === "string"
+          ? candidate.prefermentType
+          : null
+      ) ?? "levain",
+    prefermentMode:
+      candidate.prefermentMode === "composition" ? "composition" : "hydration",
+    prefermentHydrationPct:
+      typeof candidate.prefermentHydrationPct === "string"
+        ? candidate.prefermentHydrationPct
+        : "100",
+    prefermentFlourGrams:
+      typeof candidate.prefermentFlourGrams === "string"
+        ? candidate.prefermentFlourGrams
+        : "",
+    prefermentWaterGrams:
+      typeof candidate.prefermentWaterGrams === "string"
+        ? candidate.prefermentWaterGrams
+        : "",
+    hydrationContributionPct:
+      typeof candidate.hydrationContributionPct === "string"
+        ? candidate.hydrationContributionPct
+        : "",
+    isSaltMode:
+      candidate.isSaltMode === "yes" || candidate.isSaltMode === "no"
+        ? candidate.isSaltMode
+        : "auto",
   };
 }
 
@@ -201,6 +275,21 @@ export function parseStoredRecipeDraft(
       customCategory: state.customCategory,
       commitMessage: state.commitMessage,
       isPublic: state.isPublic,
+      percentageBaseMode:
+        typeof state.percentageBaseMode === "string"
+          ? normalizePercentageBaseMode(state.percentageBaseMode)
+          : DEFAULT_PERCENTAGE_BASE_MODE,
+      showHydrationMode:
+        state.showHydrationMode === "show" || state.showHydrationMode === "hide"
+          ? state.showHydrationMode
+          : "auto",
+      prefermentGroups: Array.isArray(state.prefermentGroups)
+        ? normalizePrefermentGroups(
+            state.prefermentGroups.filter(
+              (item): item is string => typeof item === "string"
+            )
+          )
+        : [],
       yieldUnits: typeof state.yieldUnits === "string" ? state.yieldUnits : "",
       yieldUnitWeightGrams:
         typeof state.yieldUnitWeightGrams === "string"

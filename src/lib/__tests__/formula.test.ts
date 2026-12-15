@@ -736,4 +736,41 @@ assert.equal(milkBread.totalWaterGrams, 261);
 assert.equal(formatPct(milkBread.totalHydrationPct), "52.2%");
 assert.equal(milkBread.shouldShowHydration, true);
 
+// 20. Version diff detects preferment & percentage base mode changes
+const vPrefLeft: VersionSnapshot = {
+  ...v1,
+  versionNumber: 9,
+  percentageBaseMode: "total_flour",
+  ingredients: [
+    { name: "Farinha T65", weightGrams: 500, isBaseFlour: true },
+    { name: "Água", weightGrams: 385, isBaseFlour: false },
+    { name: "Levain", weightGrams: 100, isBaseFlour: false, isPreferment: false },
+    { name: "Sal", weightGrams: 10, isBaseFlour: false },
+  ],
+};
+const vPrefRight: VersionSnapshot = {
+  ...vPrefLeft,
+  versionNumber: 10,
+  percentageBaseMode: "total_flour",
+  ingredients: [
+    { name: "Farinha T65", weightGrams: 500, isBaseFlour: true },
+    { name: "Água", weightGrams: 385, isBaseFlour: false },
+    {
+      name: "Levain",
+      weightGrams: 100,
+      isBaseFlour: false,
+      isPreferment: true,
+      prefermentType: "levain",
+      prefermentHydrationPct: 100,
+    },
+    { name: "Sal", weightGrams: 10, isBaseFlour: false },
+  ],
+};
+const prefDiff = diffVersions(vPrefLeft, vPrefRight);
+assert.equal(prefDiff.prefermentChanged, true);
+assert.equal(prefDiff.baseFlourLeft, 500);
+assert.equal(prefDiff.baseFlourRight, 550);
+assert.equal(formatPct(prefDiff.totalHydrationLeft), "77.0%");
+assert.equal(formatPct(prefDiff.totalHydrationRight), "79.1%");
+
 console.log("All formula & diff tests passed!");

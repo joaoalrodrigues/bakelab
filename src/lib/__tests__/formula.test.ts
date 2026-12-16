@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import {
   computeCostPerUnit,
   computeFormulaSummary,
+  decomposePrefermentIngredient,
+  detectDefaultHydrationPct,
+  detectDefaultIsSalt,
   scaleFactorFromTargetWeight,
   scaleFactorFromTargetUnits,
   formatCurrency,
@@ -22,9 +25,13 @@ import {
 } from "../constants";
 import {
   appendRowToEditorGroup,
+  appendRowToSectionId,
+  buildInitialEditorSections,
   groupEditorRows,
+  groupRowsBySectionMeta,
   moveEditorGroup,
   moveRowWithinGroup,
+  moveRowWithinSectionId,
   renameEditorGroup,
   ungroupEditorSection,
 } from "../editor-groups";
@@ -60,10 +67,11 @@ assert.equal(scaled.scaledTotalWeightGrams, 1970);
 assert.equal(scaled.ingredients[2].scaledWeightGrams, 750);
 assert.equal(scaled.ingredients[2].bakersPct, 75);
 
-// 3. Formatting helpers
+// 3. Formatting helpers (Intl pt-BR)
 assert.equal(formatGrams(500), "500 g");
-assert.equal(formatGrams(12.34), "12.3 g");
-assert.equal(formatPct(75), "75.0%");
+assert.equal(formatGrams(12.34), "12,3 g");
+assert.equal(formatGrams(1250, { preferKg: true }), "1,25 kg");
+assert.equal(formatPct(75), "75,0%");
 assert.equal(formatPct(null), "—");
 
 // 4. Version diff engine
@@ -544,5 +552,445 @@ assert.equal(movedItem[1].id, "1");
 
 const ungrouped = ungroupEditorSection(editorRows, "recheio");
 assert.equal(ungrouped[2].groupName, "");
+
+// 14. Auto-detection safeguards (water & salt)
+assert.equal(detectDefaultHydrationPct("Água Filtrada"), 100);
+assert.equal(detectDefaultHydrationPct("Agua morna"), 100);
+assert.equal(detectDefaultHydrationPct("Gelo"), 100);
+assert.equal(detectDefaultHydrationPct("Leite Integral"), 0);
+assert.equal(detectDefaultHydrationPct("Ovos Gelados"), 0);
+assert.equal(detectDefaultHydrationPct("Água de flor de laranjeira"), 0);
+
+assert.equal(detectDefaultIsSalt("Sal Marinho"), true);
+assert.equal(detectDefaultIsSalt("Flor de Sal"), true);
+assert.equal(detectDefaultIsSalt("Sal Fino"), true);
+assert.equal(detectDefaultIsSalt("Manteiga Extra Sem Sal"), false);
+assert.equal(detectDefaultIsSalt("Manteiga Sem Sal (p/ Noisette)"), false);
+assert.equal(detectDefaultIsSalt("Unsalted Butter"), false);
+
+// 15. Campagne with Levain (100g @ 100% hydration) — acceptance criterion #1
+const campagneWithoutPreferment = computeFormulaSummary([
+  { name: "Farinha de Trigo T65", weightGrams: 350, isBaseFlour: true },
+  { name: "Farinha Integral", weightGrams: 100, isBaseFlour: true },
+  { name: "Farinha de Centeio", weightGrams: 50, isBaseFlour: true },
+  { name: "Água Filtrada", weightGrams: 385, isBaseFlour: false },
+  { name: "Levain Líquido (100%)", weightGrams: 100, isBaseFlour: false },
+  { name: "Mel Silvestre", weightGrams: 10, isBaseFlour: false },
+  { name: "Sal Marinho", weightGrams: 10, isBaseFlour: false },
+]);
+
+// Backwards compatibility: without preferment flag, numbers match legacy math
+assert.equal(campagneWithoutPreferment.hasPreferment, false);
+assert.equal(campagneWithoutPreferment.totalFlourGrams, 500);
+assert.equal(campagneWithoutPreferment.finalDoughHydrationPct, 77);
+assert.equal(campagneWithoutPreferment.totalHydrationPct, 77);
+assert.equal(campagneWithoutPreferment.saltTotalFlourPct, 2);
+assert.equal(campagneWithoutPreferment.ingredients[6].bakersPct, 2);
+
+const campagneWithLevain = computeFormulaSummary([
+  { name: "Farinha de Trigo T65", weightGrams: 350, isBaseFlour: true },
+  { name: "Farinha Integral", weightGrams: 100, isBaseFlour: true },
+  { name: "Farinha de Centeio", weightGrams: 50, isBaseFlour: true },
+  { name: "Água Filtrada", weightGrams: 385, isBaseFlour: false },
+  {
+    name: "Levain Líquido (100%)",
+    weightGrams: 100,
+    isBaseFlour: false,
+    isPreferment: true,
+    prefermentType: "levain",
+    prefermentHydrationPct: 100,
+  },
+  { name: "Mel Silvestre", weightGrams: 10, isBaseFlour: false },
+  { name: "Sal Marinho", weightGrams: 10, isBaseFlour: false },
+]);
+
+assert.equal(campagneWithLevain.hasPreferment, true);
+assert.equal(campagneWithLevain.shouldShowHydration, true);
+assert.equal(campagneWithLevain.finalDoughFlourGrams, 500);
+assert.equal(campagneWithLevain.prefermentFlourGrams, 50);
+assert.equal(campagneWithLevain.totalFlourGrams, 550);
+assert.equal(campagneWithLevain.finalDoughWaterGrams, 385);
+assert.equal(campagneWithLevain.prefermentWaterGrams, 50);
+assert.equal(campagneWithLevain.totalWaterGrams, 435);
+assert.equal(formatPct(campagneWithLevain.finalDoughHydrationPct), "77,0%");
+assert.equal(formatPct(campagneWithLevain.totalHydrationPct), "79,1%");
+assert.equal(formatPct(campagneWithLevain.saltFinalDoughPct), "2,0%");
+assert.equal(formatPct(campagneWithLevain.saltTotalFlourPct), "1,8%");
+assert.equal(formatPct(campagneWithLevain.prefermentFlourPct), "9,1%");
+assert.equal(formatPct(campagneWithLevain.ingredients[6].bakersPct), "1,8%");
+assert.equal(campagneWithLevain.ingredients[4].prefermentBreakdown?.flourGrams, 50);
+assert.equal(campagneWithLevain.ingredients[4].prefermentBreakdown?.waterGrams, 50);
+
+// Scaling preserves all hydration, salt, PFF, baker's %, and mass %
+const scaledCampagne = computeFormulaSummary(campagneWithLevain.ingredients, 2);
+assert.equal(scaledCampagne.scaledTotalFlourGrams, 1100);
+assert.equal(scaledCampagne.scaledPrefermentFlourGrams, 100);
+assert.equal(scaledCampagne.scaledTotalWaterGrams, 870);
+assert.equal(formatPct(scaledCampagne.finalDoughHydrationPct), "77,0%");
+assert.equal(formatPct(scaledCampagne.totalHydrationPct), "79,1%");
+assert.equal(formatPct(scaledCampagne.saltTotalFlourPct), "1,8%");
+assert.equal(scaledCampagne.ingredients[4].prefermentBreakdown?.scaledFlourGrams, 100);
+assert.equal(scaledCampagne.ingredients[4].prefermentBreakdown?.scaledWaterGrams, 100);
+
+// 16. Preferment by explicit composition (grams) including sponge with non-water/flour extras
+const bigaDecomp = decomposePrefermentIngredient(150, {
+  isPreferment: true,
+  prefermentType: "biga",
+  prefermentHydrationPct: 50,
+});
+assert.ok(bigaDecomp);
+assert.equal(bigaDecomp.flourGrams, 100);
+assert.equal(bigaDecomp.waterGrams, 50);
+assert.equal(bigaDecomp.hydrationPct, 50);
+
+const spongeDecomp = decomposePrefermentIngredient(
+  165,
+  {
+    isPreferment: true,
+    prefermentType: "esponja",
+    prefermentFlourGrams: 100,
+    prefermentWaterGrams: 60,
+  },
+  2
+);
+assert.ok(spongeDecomp);
+assert.equal(spongeDecomp.mode, "composition");
+assert.equal(spongeDecomp.flourGrams, 100);
+assert.equal(spongeDecomp.waterGrams, 60);
+assert.equal(spongeDecomp.otherGrams, 5);
+assert.equal(spongeDecomp.scaledFlourGrams, 200);
+assert.equal(spongeDecomp.scaledWaterGrams, 120);
+assert.equal(spongeDecomp.hydrationPct, 60);
+
+// 17. Preferment via named section (Poolish) — unified math with final dough
+const poolishSummary = computeFormulaSummary(
+  [
+    { name: "Farinha T65", weightGrams: 150, groupName: "Poolish", isBaseFlour: true },
+    { name: "Água", weightGrams: 150, groupName: "Poolish", isBaseFlour: false },
+    { name: "Fermento Biológico", weightGrams: 0.5, groupName: "Poolish", isBaseFlour: false },
+    { name: "Farinha T65", weightGrams: 350, groupName: "Massa Final", isBaseFlour: true },
+    { name: "Água", weightGrams: 235, groupName: "Massa Final", isBaseFlour: false },
+    { name: "Sal", weightGrams: 10, groupName: "Massa Final", isBaseFlour: false },
+  ],
+  1,
+  { prefermentGroups: ["Poolish"] }
+);
+
+assert.equal(poolishSummary.hasPreferment, true);
+assert.equal(poolishSummary.finalDoughFlourGrams, 350);
+assert.equal(poolishSummary.prefermentFlourGrams, 150);
+assert.equal(poolishSummary.totalFlourGrams, 500);
+assert.equal(poolishSummary.finalDoughWaterGrams, 235);
+assert.equal(poolishSummary.prefermentWaterGrams, 150);
+assert.equal(poolishSummary.totalWaterGrams, 385);
+assert.equal(formatPct(poolishSummary.finalDoughHydrationPct), "67,1%");
+assert.equal(formatPct(poolishSummary.totalHydrationPct), "77,0%");
+assert.equal(formatPct(poolishSummary.prefermentFlourPct), "30,0%");
+assert.equal(formatPct(poolishSummary.saltTotalFlourPct), "2,0%");
+assert.equal(poolishSummary.groups[0].isPrefermentGroup, true);
+assert.equal(formatPct(poolishSummary.groups[0].prefermentHydrationPct), "100,0%");
+assert.equal(formatPct(poolishSummary.groups[0].prefermentPffPct), "30,0%");
+
+// 18. Financier: custom_base (wheat + almond flour) & total_weight — acceptance criterion #2
+const financierIngredients = [
+  { name: "Farinha de Trigo T45", weightGrams: 75, isBaseFlour: true },
+  { name: "Farinha de Amêndoas", weightGrams: 110, isBaseFlour: true },
+  { name: "Açúcar de Confeiteiro", weightGrams: 190, isBaseFlour: false },
+  { name: "Claras de Ovo", weightGrams: 180, isBaseFlour: false },
+  { name: "Manteiga Sem Sal (p/ Noisette)", weightGrams: 165, isBaseFlour: false },
+  { name: "Mel de Florada", weightGrams: 20, isBaseFlour: false },
+  { name: "Flor de Sal", weightGrams: 1.5, isBaseFlour: false },
+];
+
+const financierCustomBase = computeFormulaSummary(financierIngredients, 1, {
+  percentageBaseMode: "custom_base",
+});
+assert.equal(financierCustomBase.baseWeightGrams, 185);
+assert.equal(financierCustomBase.totalWeightGrams, 741.5);
+assert.equal(financierCustomBase.shouldShowHydration, false);
+assert.equal(formatPct(financierCustomBase.ingredients[0].bakersPct), "40,5%");
+assert.equal(formatPct(financierCustomBase.ingredients[1].bakersPct), "59,5%");
+assert.equal(formatPct(financierCustomBase.ingredients[2].bakersPct), "102,7%");
+assert.equal(formatPct(financierCustomBase.ingredients[3].bakersPct), "97,3%");
+assert.equal(formatPct(financierCustomBase.ingredients[0].massPct), "10,1%");
+assert.equal(formatPct(financierCustomBase.ingredients[1].massPct), "14,8%");
+// Ensure "Manteiga Sem Sal" is NOT counted as salt (only Flor de Sal = 1.5g)
+assert.equal(financierCustomBase.totalSaltGrams, 1.5);
+
+const financierTotalWeight = computeFormulaSummary(
+  financierIngredients.map((i) => ({ ...i, isBaseFlour: false })),
+  1,
+  { percentageBaseMode: "total_weight" }
+);
+assert.equal(financierTotalWeight.hasValidBase, true);
+assert.equal(financierTotalWeight.baseWeightGrams, 741.5);
+assert.equal(financierTotalWeight.shouldShowHydration, false);
+const totalWeightPctSum = financierTotalWeight.ingredients.reduce(
+  (acc, item) => acc + (item.bakersPct ?? 0),
+  0
+);
+assert.ok(Math.abs(totalWeightPctSum - 100) < 0.001);
+
+// 19. Explicit liquid hydration contribution (milk at 87%)
+const milkBread = computeFormulaSummary([
+  { name: "Farinha Forte", weightGrams: 500, isBaseFlour: true },
+  { name: "Leite Integral", weightGrams: 300, isBaseFlour: false, hydrationContributionPct: 87 },
+  { name: "Sal Fino", weightGrams: 10, isBaseFlour: false },
+]);
+assert.equal(milkBread.totalWaterGrams, 261);
+assert.equal(formatPct(milkBread.totalHydrationPct), "52,2%");
+assert.equal(milkBread.shouldShowHydration, true);
+
+// 20. Version diff detects preferment & percentage base mode changes
+const vPrefLeft: VersionSnapshot = {
+  ...v1,
+  versionNumber: 9,
+  percentageBaseMode: "total_flour",
+  ingredients: [
+    { name: "Farinha T65", weightGrams: 500, isBaseFlour: true },
+    { name: "Água", weightGrams: 385, isBaseFlour: false },
+    { name: "Levain", weightGrams: 100, isBaseFlour: false, isPreferment: false },
+    { name: "Sal", weightGrams: 10, isBaseFlour: false },
+  ],
+};
+const vPrefRight: VersionSnapshot = {
+  ...vPrefLeft,
+  versionNumber: 10,
+  percentageBaseMode: "total_flour",
+  ingredients: [
+    { name: "Farinha T65", weightGrams: 500, isBaseFlour: true },
+    { name: "Água", weightGrams: 385, isBaseFlour: false },
+    {
+      name: "Levain",
+      weightGrams: 100,
+      isBaseFlour: false,
+      isPreferment: true,
+      prefermentType: "levain",
+      prefermentHydrationPct: 100,
+    },
+    { name: "Sal", weightGrams: 10, isBaseFlour: false },
+  ],
+};
+const prefDiff = diffVersions(vPrefLeft, vPrefRight);
+assert.equal(prefDiff.prefermentChanged, true);
+assert.equal(prefDiff.baseFlourLeft, 500);
+assert.equal(prefDiff.baseFlourRight, 550);
+assert.equal(formatPct(prefDiff.totalHydrationLeft), "77,0%");
+assert.equal(formatPct(prefDiff.totalHydrationRight), "79,1%");
+
+// 21. Multilingual PRO catalog & Free defaults + audit breakdown
+import {
+  inferFreeDefaultIngredient,
+  inferProDefaultIngredient,
+  isKnownLiquidHintName,
+} from "../ingredient-defaults";
+
+// Free defaults now share the Basic System Catalog (staples), while extended items stay manual
+const freeWater = inferFreeDefaultIngredient("Água Filtrada");
+assert.equal(freeWater.ingredientType, "liquid");
+assert.equal(freeWater.hydrationContributionPct, 100);
+assert.equal(freeWater.source, "basic_catalog");
+
+const freeMilk = inferFreeDefaultIngredient("Leite Integral");
+assert.equal(freeMilk.ingredientType, "dairy");
+assert.equal(freeMilk.hydrationContributionPct, 87);
+assert.equal(freeMilk.source, "basic_catalog");
+
+const freeCocoa = inferFreeDefaultIngredient("Cacau em pó");
+assert.equal(freeCocoa.ingredientType, "other");
+assert.equal(freeCocoa.hydrationContributionPct, 0);
+assert.equal(freeCocoa.source, "basic_catalog");
+
+const freeCoconutMilk = inferFreeDefaultIngredient("Leite de coco");
+assert.equal(freeCoconutMilk.ingredientType, "other");
+assert.equal(freeCoconutMilk.hydrationContributionPct, 0);
+assert.equal(freeCoconutMilk.source, "free_default");
+assert.equal(isKnownLiquidHintName("Leite de coco"), true);
+
+const proCoconutMilk = inferProDefaultIngredient("Leite de coco");
+assert.equal(proCoconutMilk.ingredientType, "dairy");
+assert.equal(proCoconutMilk.hydrationContributionPct, 70);
+assert.equal(proCoconutMilk.source, "pro_default");
+
+// PRO catalog: PT & EN synonyms + user catalog override precedence
+const proMilkPt = inferProDefaultIngredient("Leite Integral");
+assert.equal(proMilkPt.ingredientType, "dairy");
+assert.equal(proMilkPt.hydrationContributionPct, 87);
+
+const proMilkEn = inferProDefaultIngredient("Whole Milk");
+assert.equal(proMilkEn.ingredientType, "dairy");
+assert.equal(proMilkEn.hydrationContributionPct, 87);
+
+const proButter = inferProDefaultIngredient("Manteiga Sem Sal");
+assert.equal(proButter.ingredientType, "fat");
+assert.equal(proButter.hydrationContributionPct, 16);
+
+const proUnknown = inferProDefaultIngredient("Cardamomo em pó");
+assert.equal(proUnknown.ingredientType, "other");
+assert.equal(proUnknown.hydrationContributionPct, 0);
+assert.equal(proUnknown.isUnknown, true);
+
+const proOverridden = inferProDefaultIngredient("Leite Integral", {
+  ingredientType: "dairy",
+  hydrationContributionPct: 90,
+});
+assert.equal(proOverridden.source, "catalog");
+assert.equal(proOverridden.hydrationContributionPct, 90);
+
+// Acceptance Criterion 1: 500g flour + 150g water + 200g milk@87% + 10g salt + 100g levain@100%
+const auditSummary = computeFormulaSummary([
+  { name: "Farinha", weightGrams: 500, ingredientType: "flour", isBaseFlour: true },
+  { name: "Água", weightGrams: 150, ingredientType: "liquid", hydrationContributionPct: 100, isBaseFlour: false },
+  { name: "Leite", weightGrams: 200, ingredientType: "dairy", hydrationContributionPct: 87, isBaseFlour: false },
+  { name: "Sal", weightGrams: 10, ingredientType: "salt", isBaseFlour: false },
+  {
+    name: "Levain",
+    weightGrams: 100,
+    ingredientType: "preferment",
+    isBaseFlour: false,
+    isPreferment: true,
+    prefermentType: "levain",
+    prefermentHydrationPct: 100,
+  },
+]);
+
+assert.equal(auditSummary.totalFlourGrams, 550);
+assert.equal(auditSummary.totalWaterGrams, 374);
+assert.equal(formatPct(auditSummary.totalHydrationPct), "68,0%");
+assert.equal(formatPct(auditSummary.finalDoughHydrationPct), "64,8%");
+assert.equal(formatPct(auditSummary.saltTotalFlourPct), "1,8%");
+assert.equal(auditSummary.hydrationAudit.length, 3);
+assert.equal(auditSummary.flourAudit.length, 2);
+assert.equal(auditSummary.saltAudit.length, 1);
+
+// 22. Derived preferment cost (from composition: flour + water) + scaling + legacy migration
+const derivedCostSummary = computeFormulaSummary(
+  [
+    {
+      name: "Farinha T65",
+      weightGrams: 500,
+      pricePerKg: 12,
+      ingredientType: "flour",
+      isBaseFlour: true,
+    },
+    {
+      name: "Água",
+      weightGrams: 350,
+      pricePerKg: null,
+      ingredientType: "liquid",
+      isBaseFlour: false,
+    },
+    {
+      name: "Levain",
+      weightGrams: 100,
+      pricePerKg: 99, // legacy manual price must be overridden by derived cost on read
+      ingredientType: "preferment",
+      isBaseFlour: false,
+      isPreferment: true,
+      prefermentType: "levain",
+      prefermentHydrationPct: 100,
+    },
+  ],
+  2
+);
+
+const levainRow = derivedCostSummary.ingredients[2];
+assert.equal(levainRow.priceSource, "derived");
+assert.ok(Math.abs((levainRow.cost ?? 0) - 0.6) < 0.0001);
+assert.ok(Math.abs((levainRow.scaledCost ?? 0) - 1.2) < 0.0001);
+assert.equal(levainRow.prefermentCostDetails?.waterWithoutPrice, true);
+assert.equal(levainRow.prefermentCostDetails?.legacyManualPricePerKg, 99);
+// Total cost: 500g * 12/1000 = 6.00 + 0.60 = 6.60 (scaled 2x = 13.20)
+assert.ok(Math.abs((derivedCostSummary.totalCost ?? 0) - 6.6) < 0.0001);
+assert.ok(Math.abs((derivedCostSummary.scaledTotalCost ?? 0) - 13.2) < 0.0001);
+
+// Diff records transition from legacy manual price on preferment to derived cost
+const vLegacyPrefCost: VersionSnapshot = {
+  ...v1,
+  versionNumber: 11,
+  ingredients: [
+    { name: "Farinha T65", weightGrams: 500, pricePerKg: 12, isBaseFlour: true },
+    {
+      name: "Levain",
+      weightGrams: 100,
+      pricePerKg: 50,
+      isBaseFlour: false,
+      isPreferment: true,
+      prefermentType: "levain",
+      prefermentHydrationPct: 100,
+    },
+  ],
+};
+const vDerivedPrefCost: VersionSnapshot = {
+  ...vLegacyPrefCost,
+  versionNumber: 12,
+  ingredients: [
+    { name: "Farinha T65", weightGrams: 500, pricePerKg: 12, isBaseFlour: true },
+    {
+      name: "Levain",
+      weightGrams: 100,
+      pricePerKg: null,
+      isBaseFlour: false,
+      isPreferment: true,
+      prefermentType: "levain",
+      prefermentHydrationPct: 100,
+    },
+  ],
+};
+const prefCostDiff = diffVersions(vLegacyPrefCost, vDerivedPrefCost);
+assert.equal(prefCostDiff.ingredientRows[1].prefermentCostModeChanged, true);
+assert.equal(prefCostDiff.ingredientRows[1].status, "modified");
+
+// 23. Stable section entities preserve section & rows even when name is cleared
+const hydratedInput: Array<{
+  id: string;
+  name: string;
+  groupName: string;
+  sectionId?: string | null;
+}> = [
+  { id: "1", name: "Farinha", groupName: "Massa" },
+  { id: "2", name: "Leite", groupName: "Massa" },
+  { id: "3", name: "Açúcar", groupName: "Recheio" },
+];
+const hydrated = buildInitialEditorSections(hydratedInput, ["massa"]);
+assert.equal(hydrated.sections.length, 2);
+assert.equal(hydrated.sections[0].isPreferment, true);
+const massaId = hydrated.sections[0].id;
+const recheioId = hydrated.sections[1].id;
+
+// Simulate clearing all letters from "Massa" name -> section & items remain attached to massaId!
+const clearedSections = hydrated.sections.map((s) =>
+  s.id === massaId ? { ...s, name: "" } : s
+);
+const clearedRows = hydrated.rows.map((r) =>
+  r.sectionId === massaId ? { ...r, groupName: "" } : r
+);
+const groupedWhileEmpty = groupRowsBySectionMeta(clearedRows, clearedSections);
+assert.equal(groupedWhileEmpty[0].id, massaId);
+assert.equal(groupedWhileEmpty[0].items.length, 2);
+
+// Moving last item out of Recheio keeps Recheio as an empty section
+const rowsAfterMove = clearedRows.map((r) =>
+  r.sectionId === recheioId ? { ...r, sectionId: massaId, groupName: "" } : r
+);
+const groupedWithEmptySection = groupRowsBySectionMeta(
+  rowsAfterMove,
+  clearedSections
+);
+assert.equal(groupedWithEmptySection.length, 2);
+assert.equal(groupedWithEmptySection[1].id, recheioId);
+assert.equal(groupedWithEmptySection[1].items.length, 0);
+
+const appendedBySec = appendRowToSectionId(hydrated.rows, massaId, {
+  id: "4",
+  name: "Sal",
+  groupName: "Massa",
+  sectionId: massaId,
+});
+assert.equal(appendedBySec[2].id, "4");
+
+const movedInSec = moveRowWithinSectionId(hydrated.rows, 0, 1);
+assert.equal(movedInSec[0].id, "2");
+assert.equal(movedInSec[1].id, "1");
 
 console.log("All formula & diff tests passed!");

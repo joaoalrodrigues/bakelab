@@ -6,6 +6,18 @@ export interface EditorGroupSection<T extends { groupName: string }> {
   items: Array<{ row: T; index: number }>;
 }
 
+export interface EditorSectionMeta {
+  id: string;
+  name: string;
+  lastValidName: string;
+  isPreferment: boolean;
+}
+
+export interface EditorRowWithSection {
+  groupName: string;
+  sectionId?: string | null;
+}
+
 /**
  * Groups editor rows in order of first appearance while preserving each row's
  * original flat index so calculations and reordering stay deterministic.
@@ -29,6 +41,97 @@ export function groupEditorRows<T extends { groupName: string }>(
   });
 
   return sections;
+}
+
+export interface HydratedEditorSections<T extends EditorRowWithSection> {
+  sections: EditorSectionMeta[];
+  rows: T[];
+}
+
+/**
+ * Builds stable section entities (`id` independent of the current typed text)
+ * from saved recipe rows + `prefermentGroups`.
+ */
+export function buildInitialEditorSections<T extends EditorRowWithSection>(
+  rows: T[],
+  prefermentGroupKeys: string[] = []
+): HydratedEditorSections<T> {
+  const prefSet = new Set(
+    prefermentGroupKeys.map((k) => getIngredientGroupKey(k))
+  );
+  const sections: EditorSectionMeta[] = [];
+  const keyToId = new Map<string, string>();
+  let seq = 1;
+
+  const updatedRows = rows.map((row) => {
+    const cleanName = normalizeGroupName(row.groupName);
+    if (!cleanName) {
+      return { ...row, groupName: "", sectionId: null };
+    }
+    const key = getIngredientGroupKey(cleanName);
+    let id = keyToId.get(key);
+    if (!id) {
+      id = `sec-${seq++}`;
+      keyToId.set(key, id);
+      sections.push({
+        id,
+        name: cleanName,
+        lastValidName: cleanName,
+        isPreferment: prefSet.has(key),
+      });
+    }
+    return { ...row, groupName: cleanName, sectionId: id };
+  });
+
+  return { sections, rows: updatedRows };
+}
+
+/**
+ * Groups rows using stable `sectionId` entities so clearing a section's name
+ * or keeping an empty section never loses focus, never deletes the section,
+ * and never moves rows into "Sem seção".
+ */
+export function groupRowsBySectionMeta<T extends EditorRowWithSection>(
+  rows: T[],
+  sections: EditorSectionMeta[]
+): Array<{
+  id: string;
+  section: EditorSectionMeta | null;
+  items: Array<{ row: T; index: number }>;
+}> {
+  const bySectionId = new Map<string, Array<{ row: T; index: number }>>();
+  for (const sec of sections) {
+    bySectionId.set(sec.id, []);
+  }
+  const ungrouped: Array<{ row: T; index: number }> = [];
+
+  rows.forEach((row, index) => {
+    if (row.sectionId && bySectionId.has(row.sectionId)) {
+      bySectionId.get(row.sectionId)!.push({ row, index });
+    } else {
+      ungrouped.push({ row, index });
+    }
+  });
+
+  const result: Array<{
+    id: string;
+    section: EditorSectionMeta | null;
+    items: Array<{ row: T; index: number }>;
+  }> = sections.map((sec) => ({
+    id: sec.id,
+    section: sec,
+    items: bySectionId.get(sec.id) ?? [],
+  }));
+
+  if (ungrouped.length > 0 || sections.length === 0) {
+    result.push({
+      id: "__ungrouped__",
+      section: null,
+      items: ungrouped,
+    });
+  }
+
+  return result;
 }
 
 /** Renames every row belonging to `targetGroupKey` to `nextName`. */
@@ -65,6 +168,29 @@ export function appendRowToEditorGroup<T extends { groupName: string }>(
   let lastIndex = -1;
   rows.forEach((row, idx) => {
     if (getIngredientGroupKey(row.groupName) === targetGroupKey) {
+      lastIndex = idx;
+    }
+  });
+
+  if (lastIndex === -1) {
+    return [...rows, newRow];
+  }
+
+  const copy = [...rows];
+  copy.splice(lastIndex + 1, 0, newRow);
+  return copy;
+}
+
+/** Inserts `newRow` right after the last row belonging to `targetSectionId`. */
+export function appendRowToSectionId<T extends EditorRowWithSection>(
+  rows: T[],
+  targetSectionId: string | null,
+  newRow: T
+): T[] {
+  let lastIndex = -1;
+  rows.forEach((row, idx) => {
+    const rowSid = row.sectionId ?? null;
+    if (rowSid === targetSectionId) {
       lastIndex = idx;
     }
   });
@@ -123,6 +249,39 @@ export function moveRowWithinGroup<T extends { groupName: string }>(
   }
 
   const swapFlatIndex = sameGroupIndices[targetPosInGroup];
+  const copy = [...rows];
+  const temp = copy[flatIndex];
+  copy[flatIndex] = copy[swapFlatIndex];
+  copy[swapFlatIndex] = temp;
+  return copy;
+}
+
+/** Moves a single row up (-1) or down (+1) within its stable sectionId. */
+export function moveRowWithinSectionId<T extends EditorRowWithSection>(
+  rows: T[],
+  flatIndex: number,
+  direction: -1 | 1
+): T[] {
+  if (flatIndex < 0 || flatIndex >= rows.length) return rows;
+  const sid = rows[flatIndex].sectionId ?? null;
+  const sameSectionIndices: number[] = [];
+  rows.forEach((row, idx) => {
+    if ((row.sectionId ?? null) === sid) {
+      sameSectionIndices.push(idx);
+    }
+  });
+
+  const posInSection = sameSectionIndices.indexOf(flatIndex);
+  const targetPosInSection = posInSection + direction;
+  if (
+    posInSection === -1 ||
+    targetPosInSection < 0 ||
+    targetPosInSection >= sameSectionIndices.length
+  ) {
+    return rows;
+  }
+
+  const swapFlatIndex = sameSectionIndices[targetPosInSection];
   const copy = [...rows];
   const temp = copy[flatIndex];
   copy[flatIndex] = copy[swapFlatIndex];

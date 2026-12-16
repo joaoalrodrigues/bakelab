@@ -80,7 +80,7 @@ interface FormulaEditorProps {
   userId: string;
   currency?: CurrencyCode;
   userPlan?: UserPlan;
-  catalogItems?: Array<{ name: string; pricePerKg: number }>;
+  catalogItems?: Array<{ name: string; pricePerKg: number | null }>;
   recipeId?: string;
   currentVersionNumber?: number;
   initialTitle?: string;

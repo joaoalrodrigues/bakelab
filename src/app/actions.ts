@@ -1430,7 +1430,7 @@ export async function upsertCatalogIngredientAction(
     id: string;
     name: string;
     normalizedName: string;
-    pricePerKg: number;
+    pricePerKg: number | null;
     updatedAt: string;
   }>
 > {

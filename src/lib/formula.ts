@@ -1,4 +1,5 @@
 import {
+  DEFAULT_LOCALE,
   DEFAULT_PERCENTAGE_BASE_MODE,
   getCurrencyMeta,
   normalizePercentageBaseMode,
@@ -773,35 +774,87 @@ export function formatYieldSummary(
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
-export function formatGrams(grams: number): string {
+export function formatNumber(
+  value: number,
+  options?: {
+    minimumFractionDigits?: number;
+    maximumFractionDigits?: number;
+    locale?: string;
+    useGrouping?: boolean;
+  }
+): string {
+  if (!Number.isFinite(value)) return "0";
+  const locale = options?.locale ?? DEFAULT_LOCALE;
+  return new Intl.NumberFormat(locale, {
+    minimumFractionDigits: options?.minimumFractionDigits ?? 0,
+    maximumFractionDigits: options?.maximumFractionDigits ?? 1,
+    useGrouping: options?.useGrouping ?? false,
+  }).format(value);
+}
+
+export function formatGrams(
+  grams: number,
+  options?: { preferKg?: boolean; locale?: string }
+): string {
   if (!Number.isFinite(grams)) return "0 g";
+  const locale = options?.locale ?? DEFAULT_LOCALE;
+  if (options?.preferKg && Math.abs(grams) >= 1000) {
+    const kg = grams / 1000;
+    const formattedKg = new Intl.NumberFormat(locale, {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 2,
+      useGrouping: false,
+    }).format(Number(kg.toFixed(2)));
+    return `${formattedKg} kg`;
+  }
   const roundedInt = Math.round(grams);
   if (Math.abs(grams - roundedInt) < 0.05) {
-    return `${roundedInt} g`;
+    return `${formatNumber(roundedInt, {
+      maximumFractionDigits: 0,
+      locale,
+    })} g`;
   }
   if (Math.abs(grams) < 1 && grams !== 0) {
-    return `${Number(grams.toFixed(2))} g`;
+    return `${formatNumber(Number(grams.toFixed(2)), {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 2,
+      locale,
+    })} g`;
   }
-  return `${Number(grams.toFixed(1))} g`;
+  return `${formatNumber(Number(grams.toFixed(1)), {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 1,
+    locale,
+  })} g`;
 }
 
-export function formatPct(pct: number | null): string {
+export function formatPct(
+  pct: number | null,
+  locale = DEFAULT_LOCALE
+): string {
   if (pct === null || !Number.isFinite(pct)) return "—";
-  return `${pct.toFixed(1)}%`;
+  const formatted = new Intl.NumberFormat(locale, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+    useGrouping: false,
+  }).format(pct);
+  return `${formatted}%`;
 }
 
-export function formatDelta(value: number | null, unit: "g" | "%"): string {
+export function formatDelta(
+  value: number | null,
+  unit: "g" | "%",
+  locale = DEFAULT_LOCALE
+): string {
   if (value === null || !Number.isFinite(value)) return "—";
-  if (Math.abs(value) < 0.05) return `0 ${unit === "g" ? "g" : "%"}`.trim();
+  if (Math.abs(value) < 0.05) {
+    return unit === "g" ? "0 g" : formatPct(0, locale);
+  }
   const sign = value > 0 ? "+" : "";
   if (unit === "g") {
-    const roundedInt = Math.round(value);
-    if (Math.abs(value - roundedInt) < 0.05) {
-      return `${sign}${roundedInt} g`;
-    }
-    return `${sign}${Number(value.toFixed(1))} g`;
+    return `${sign}${formatGrams(value, { locale })}`;
   }
-  return `${sign}${value.toFixed(1)}%`;
+  return `${sign}${formatPct(value, locale)}`;
 }
 
 export function formatCurrency(

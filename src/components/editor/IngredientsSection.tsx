@@ -63,7 +63,7 @@ interface IngredientsSectionProps {
   currencySymbol: string;
   currencyCode: string;
   isPro: boolean;
-  catalogItems: Array<{ name: string; pricePerKg: number }>;
+  catalogItems: Array<{ name: string; pricePerKg: number | null }>;
   catalogPriceMap: Map<string, number>;
   showPricing: boolean;
   onTogglePricing: () => void;

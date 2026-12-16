@@ -83,6 +83,39 @@ export function getPrefermentTypeLabel(value?: string | null): string {
   );
 }
 
+export const DEFAULT_LOCALE = "pt-BR";
+
+export const INGREDIENT_TYPES = [
+  { value: "flour", label: "Farinha" },
+  { value: "liquid", label: "Líquido" },
+  { value: "dairy", label: "Laticínio" },
+  { value: "egg", label: "Ovo" },
+  { value: "fat", label: "Gordura" },
+  { value: "sugar", label: "Açúcar" },
+  { value: "salt", label: "Sal" },
+  { value: "yeast", label: "Fermento" },
+  { value: "preferment", label: "Pré-fermento" },
+  { value: "other", label: "Outro" },
+] as const;
+
+export type IngredientType = (typeof INGREDIENT_TYPES)[number]["value"];
+
+export function normalizeIngredientType(
+  value?: string | null
+): IngredientType | null {
+  if (!value) return null;
+  const normalized = value.trim().toLowerCase();
+  const match = INGREDIENT_TYPES.find((item) => item.value === normalized);
+  return match ? match.value : null;
+}
+
+export function getIngredientTypeLabel(value?: string | null): string {
+  const normalized = normalizeIngredientType(value);
+  return (
+    INGREDIENT_TYPES.find((item) => item.value === normalized)?.label ?? "Outro"
+  );
+}
+
 export const HYDRATION_CONTRIBUTION_PRESETS = [
   { label: "Água (100%)", value: 100 },
   { label: "Leite (~87%)", value: 87 },

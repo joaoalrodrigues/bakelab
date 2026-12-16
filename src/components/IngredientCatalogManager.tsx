@@ -121,7 +121,11 @@ export function IngredientCatalogManager({
       );
       setEditingId(null);
       setFeedback(
-        `"${saved.name}" atualizado para ${formatCurrency(saved.pricePerKg, currency)}/kg.`
+        `"${saved.name}" atualizado${
+          saved.pricePerKg !== null
+            ? ` para ${formatCurrency(saved.pricePerKg, currency)}/kg`
+            : ""
+        }.`
       );
       router.refresh();
     });

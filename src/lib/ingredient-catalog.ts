@@ -10,12 +10,18 @@ export interface CatalogIngredientItem {
   id: string;
   name: string;
   normalizedName: string;
-  pricePerKg: number;
+  pricePerKg: number | null;
+  ingredientType?: string | null;
+  hydrationContributionPct?: number | null;
   updatedAt: string;
 }
 
 export function buildCatalogPriceMap(
-  items: Array<{ name?: string; normalizedName?: string; pricePerKg: number }>
+  items: Array<{
+    name?: string;
+    normalizedName?: string;
+    pricePerKg?: number | null;
+  }>
 ): Map<string, number> {
   const map = new Map<string, number>();
   for (const item of items) {

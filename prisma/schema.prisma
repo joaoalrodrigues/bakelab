@@ -97,6 +97,7 @@ model Ingredient {
   pricePerKg      Float?
   isPriceOverride Boolean       @default(false)
   groupName                String?
+  ingredientType           String?
   isBaseFlour              Boolean       @default(false)
   isPreferment             Boolean       @default(false)
   prefermentType           String?
@@ -150,14 +151,16 @@ model RecipeLike {
 }
 
 model UserIngredientPrice {
-  id             String   @id @default(cuid())
-  userId         String
-  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  name           String
-  normalizedName String
-  pricePerKg     Float
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id                       String   @id @default(cuid())
+  userId                   String
+  user                     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name                     String
+  normalizedName           String
+  pricePerKg               Float?
+  ingredientType           String?
+  hydrationContributionPct Float?
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
 
   @@unique([userId, normalizedName])
   @@index([userId])

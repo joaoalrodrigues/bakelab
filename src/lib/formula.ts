@@ -20,7 +20,22 @@ export interface FormulaYield {
   yieldPanSize?: string | null;
 }
 
-export type IngredientPriceSource = "catalog" | "override" | "manual";
+export type IngredientPriceSource = "catalog" | "override" | "manual" | "derived";
+
+export interface PrefermentCostDetails {
+  flourGrams: number;
+  scaledFlourGrams: number;
+  flourPricePerKg: number | null;
+  flourCost: number;
+  scaledFlourCost: number;
+  waterGrams: number;
+  scaledWaterGrams: number;
+  waterPricePerKg: number | null;
+  waterCost: number;
+  scaledWaterCost: number;
+  waterWithoutPrice: boolean;
+  legacyManualPricePerKg: number | null;
+}
 
 export interface FormulaComputationOptions {
   percentageBaseMode?: PercentageBaseMode | string | null;
@@ -227,6 +242,7 @@ export interface ComputedIngredient extends FormulaIngredientInput {
   effectiveIsSalt: boolean;
   isInPrefermentGroup: boolean;
   prefermentBreakdown: PrefermentBreakdown | null;
+  prefermentCostDetails: PrefermentCostDetails | null;
   scaledWeightGrams: number;
   bakersPct: number | null;
   massPct: number | null;
@@ -581,6 +597,50 @@ export function computeFormulaSummary(
           totalFlourGrams > 0 &&
           (totalWaterGrams > 0 || hasPreferment);
 
+  // Resolve effective flour & water price/kg in the formula so preferment cost derives from composition
+  let baseFlourPricedWeight = 0;
+  let baseFlourPricedCost = 0;
+  let anyFlourPricedWeight = 0;
+  let anyFlourPricedCost = 0;
+  let waterPricedWeight = 0;
+  let waterPricedCost = 0;
+
+  for (const item of normalized) {
+    if (item.isPreferment || item.pricePerKg === null || item.weightGrams <= 0) {
+      continue;
+    }
+    const isFlourItem =
+      item.effectiveIngredientType === "flour" || item.isBaseFlour;
+    if (isFlourItem) {
+      anyFlourPricedWeight += item.weightGrams;
+      anyFlourPricedCost += (item.weightGrams / 1000) * item.pricePerKg;
+      if (item.isBaseFlour) {
+        baseFlourPricedWeight += item.weightGrams;
+        baseFlourPricedCost += (item.weightGrams / 1000) * item.pricePerKg;
+      }
+    }
+    const isWaterItem =
+      item.effectiveIngredientType === "liquid" &&
+      (isObviousWaterName(item.name) ||
+        item.effectiveHydrationContributionPct === 100);
+    if (isWaterItem) {
+      waterPricedWeight += item.weightGrams;
+      waterPricedCost += (item.weightGrams / 1000) * item.pricePerKg;
+    }
+  }
+
+  const effectiveFlourPricePerKg =
+    baseFlourPricedWeight > 0
+      ? (baseFlourPricedCost / baseFlourPricedWeight) * 1000
+      : anyFlourPricedWeight > 0
+        ? (anyFlourPricedCost / anyFlourPricedWeight) * 1000
+        : null;
+
+  const effectiveWaterPricePerKg =
+    waterPricedWeight > 0
+      ? (waterPricedCost / waterPricedWeight) * 1000
+      : null;
+
   let pricedIngredientsCount = 0;
   let totalCostSum = 0;
   let scaledTotalCostSum = 0;
@@ -593,8 +653,58 @@ export function computeFormulaSummary(
       totalWeightGrams > 0 ? (item.weightGrams / totalWeightGrams) * 100 : null;
 
     const scaledWeightGrams = item.weightGrams * safeScale;
-    const cost = computeIngredientCost(item.weightGrams, item.pricePerKg);
-    const scaledCost = computeIngredientCost(scaledWeightGrams, item.pricePerKg);
+    let cost: number | null = null;
+    let scaledCost: number | null = null;
+    let effectivePricePerKg = item.pricePerKg;
+    let effectivePriceSource: IngredientPriceSource | null =
+      item.priceSource ?? null;
+    let prefermentCostDetails: PrefermentCostDetails | null = null;
+
+    if (item.isPreferment && item.prefermentBreakdown) {
+      const legacyManualPricePerKg = item.pricePerKg;
+      const b = item.prefermentBreakdown;
+      const flourCost =
+        effectiveFlourPricePerKg !== null
+          ? (b.flourGrams / 1000) * effectiveFlourPricePerKg
+          : 0;
+      const waterCost =
+        effectiveWaterPricePerKg !== null
+          ? (b.waterGrams / 1000) * effectiveWaterPricePerKg
+          : 0;
+      const hasDerivedCost =
+        effectiveFlourPricePerKg !== null || effectiveWaterPricePerKg !== null;
+
+      prefermentCostDetails = {
+        flourGrams: b.flourGrams,
+        scaledFlourGrams: b.scaledFlourGrams,
+        flourPricePerKg: effectiveFlourPricePerKg,
+        flourCost,
+        scaledFlourCost: flourCost * safeScale,
+        waterGrams: b.waterGrams,
+        scaledWaterGrams: b.scaledWaterGrams,
+        waterPricePerKg: effectiveWaterPricePerKg,
+        waterCost,
+        scaledWaterCost: waterCost * safeScale,
+        waterWithoutPrice: effectiveWaterPricePerKg === null,
+        legacyManualPricePerKg,
+      };
+
+      if (hasDerivedCost) {
+        cost = flourCost + waterCost;
+        scaledCost = cost * safeScale;
+        effectivePricePerKg =
+          item.weightGrams > 0 ? (cost / item.weightGrams) * 1000 : null;
+        effectivePriceSource = "derived";
+      } else {
+        cost = null;
+        scaledCost = null;
+        effectivePricePerKg = null;
+        effectivePriceSource = null;
+      }
+    } else {
+      cost = computeIngredientCost(item.weightGrams, item.pricePerKg);
+      scaledCost = computeIngredientCost(scaledWeightGrams, item.pricePerKg);
+    }
 
     if (cost !== null && scaledCost !== null) {
       pricedIngredientsCount += 1;
@@ -609,9 +719,15 @@ export function computeFormulaSummary(
 
     return {
       ...item,
-      isPriceOverride: Boolean(item.isPriceOverride),
-      priceSource: item.priceSource ?? null,
-      catalogPricePerKg: sanitizePricePerKg(item.catalogPricePerKg),
+      pricePerKg: effectivePricePerKg,
+      isPriceOverride: item.isPreferment
+        ? false
+        : Boolean(item.isPriceOverride),
+      priceSource: effectivePriceSource,
+      catalogPricePerKg: item.isPreferment
+        ? null
+        : sanitizePricePerKg(item.catalogPricePerKg),
+      prefermentCostDetails,
       scaledWeightGrams,
       bakersPct,
       massPct,

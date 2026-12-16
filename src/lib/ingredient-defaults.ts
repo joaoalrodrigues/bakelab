@@ -13,7 +13,7 @@ export interface IngredientConceptRule {
 export interface InferredIngredientDefaults {
   ingredientType: IngredientType;
   hydrationContributionPct: number;
-  source: "catalog" | "pro_default" | "free_default" | "unknown";
+  source: "catalog" | "basic_catalog" | "pro_default" | "free_default" | "unknown";
   conceptId: string | null;
   isUnknown: boolean;
 }
@@ -37,9 +37,14 @@ function matchesSynonym(normalizedName: string, synonym: string): boolean {
   return pattern.test(normalizedName);
 }
 
-/**
- * Minimal obvious water/ice patterns used by the FREE plan default.
- */
+const AROMATIC_WATER_EXCLUSIONS = [
+  "agua de flor",
+  "agua de rosas",
+  "agua de laranjeira",
+  "orange blossom water",
+  "rose water",
+] as const;
+
 const OBVIOUS_WATER_SYNONYMS = [
   "agua",
   "agua filtrada",
@@ -51,78 +56,181 @@ const OBVIOUS_WATER_SYNONYMS = [
   "gelo",
 ] as const;
 
-const AROMATIC_WATER_EXCLUSIONS = [
-  "agua de flor",
-  "agua de rosas",
-  "agua de laranjeira",
-  "orange blossom water",
-  "rose water",
-] as const;
-
 /**
- * Minimal known liquid names used ONLY to show the non-blocking "água não definida"
- * hint in the FREE plan when hydration is 0%. Does NOT apply any automatic fraction.
+ * Shared Basic System Catalog (FREE and PRO plans).
+ * Covers the most common baking/pastry staples with type + water fraction.
+ * Prices per kg are NEVER pre-filled.
  */
-const FREE_LIQUID_HINT_SYNONYMS = [
-  "leite",
-  "milk",
-  "ovo",
-  "ovos",
-  "egg",
-  "eggs",
-  "clara",
-  "claras",
-  "egg white",
-  "gema",
-  "gemas",
-  "egg yolk",
-  "creme de leite",
-  "nata",
-  "heavy cream",
-  "cream",
-  "iogurte",
-  "yogurt",
-  "kefir",
-  "buttermilk",
-  "leitelho",
-  "suco",
-  "sumo",
-  "juice",
-  "cerveja",
-  "beer",
-  "vinho",
-  "wine",
-  "cafe",
-  "coffee",
-  "cha",
-  "tea",
-  "caldo",
-  "broth",
-  "leite condensado",
-  "condensed milk",
-  "leite de coco",
-  "coconut milk",
-  "leite vegetal",
-  "leite de aveia",
-  "oat milk",
-  "leite de amendoas",
-  "almond milk",
-] as const;
-
-/**
- * Multilingual concept catalog for the PRO plan.
- * Ordered from most specific to most general so specific matches win first.
- * Ready to accept additional languages (e.g. Swedish) by adding synonyms.
- */
-export const PRO_INGREDIENT_CONCEPTS: readonly IngredientConceptRule[] = [
-  // Aromatic waters (0% hydration, other)
+export const BASIC_INGREDIENT_CONCEPTS: readonly IngredientConceptRule[] = [
   {
     id: "aromatic_water",
     ingredientType: "other",
     hydrationPct: 0,
     synonyms: AROMATIC_WATER_EXCLUSIONS,
   },
-  // Specific dairy & plant milks before generic "leite/milk"
+  // Flours (wheat, whole wheat, rye)
+  {
+    id: "basic_flour",
+    ingredientType: "flour",
+    hydrationPct: 0,
+    synonyms: [
+      "farinha de trigo",
+      "farinha integral",
+      "farinha de centeio",
+      "farinha",
+      "wheat flour",
+      "bread flour",
+      "all purpose flour",
+      "whole wheat flour",
+      "rye flour",
+      "flour",
+    ],
+    exclude: ["amendoa", "almond", "arroz", "rice", "aveia", "oat", "rosca"],
+  },
+  // Water
+  {
+    id: "water",
+    ingredientType: "liquid",
+    hydrationPct: 100,
+    synonyms: OBVIOUS_WATER_SYNONYMS,
+  },
+  // Dairy basics (milk 87%, yogurt 85%, cream 58%)
+  {
+    id: "yogurt",
+    ingredientType: "dairy",
+    hydrationPct: 85,
+    synonyms: ["iogurte", "iogurte natural", "yogurt", "kefir"],
+    exclude: ["grego", "greek"],
+  },
+  {
+    id: "cream",
+    ingredientType: "dairy",
+    hydrationPct: 58,
+    synonyms: ["creme de leite", "creme de leite fresco", "nata", "heavy cream", "whipping cream"],
+    exclude: ["caixinha", "uht", "20%"],
+  },
+  {
+    id: "milk",
+    ingredientType: "dairy",
+    hydrationPct: 87,
+    synonyms: [
+      "leite",
+      "leite integral",
+      "leite desnatado",
+      "leite semidesnatado",
+      "milk",
+      "whole milk",
+      "skim milk",
+    ],
+    exclude: ["condensado", "condensed", "coco", "coconut", "vegetal", "aveia", "oat", "amendoa", "almond", "soja", "soy", "po", "powder"],
+  },
+  // Eggs
+  {
+    id: "egg_white",
+    ingredientType: "egg",
+    hydrationPct: 88,
+    synonyms: ["clara", "claras", "clara de ovo", "claras de ovo", "egg white", "egg whites"],
+  },
+  {
+    id: "egg_yolk",
+    ingredientType: "egg",
+    hydrationPct: 50,
+    synonyms: ["gema", "gemas", "gema de ovo", "gemas de ovo", "egg yolk", "egg yolks"],
+  },
+  {
+    id: "whole_egg",
+    ingredientType: "egg",
+    hydrationPct: 75,
+    synonyms: ["ovo", "ovos", "ovo inteiro", "ovos gelados", "egg", "eggs", "whole egg"],
+  },
+  // Fats (butter 16%, oil 0%)
+  {
+    id: "oil",
+    ingredientType: "fat",
+    hydrationPct: 0,
+    synonyms: ["oleo", "azeite", "banha", "oil", "olive oil", "lard", "ghee", "manteiga clarificada", "clarified butter"],
+  },
+  {
+    id: "butter",
+    ingredientType: "fat",
+    hydrationPct: 16,
+    synonyms: ["manteiga", "manteiga sem sal", "manteiga com sal", "butter", "unsalted butter", "salted butter"],
+    exclude: ["clarificada", "clarified", "cacau", "cocoa"],
+  },
+  // Sugars & Honey
+  {
+    id: "honey",
+    ingredientType: "sugar",
+    hydrationPct: 17,
+    synonyms: ["mel", "honey"],
+  },
+  {
+    id: "sugar",
+    ingredientType: "sugar",
+    hydrationPct: 0,
+    synonyms: [
+      "acucar",
+      "acucar refinado",
+      "acucar cristal",
+      "acucar demerara",
+      "acucar mascavo",
+      "acucar de confeiteiro",
+      "sugar",
+      "powdered sugar",
+      "brown sugar",
+    ],
+  },
+  // Salt (excluding "sem sal" / "unsalted")
+  {
+    id: "salt",
+    ingredientType: "salt",
+    hydrationPct: 0,
+    synonyms: ["sal", "sal fino", "sal marinho", "flor de sal", "fleur de sel", "sal rosa", "salt", "sea salt"],
+    exclude: ["sem sal", "unsalted"],
+  },
+  // Yeast
+  {
+    id: "yeast",
+    ingredientType: "yeast",
+    hydrationPct: 0,
+    synonyms: [
+      "fermento",
+      "fermento biologico",
+      "fermento biologico seco",
+      "fermento biologico fresco",
+      "fermento fresco",
+      "fermento seco",
+      "fermento quimico",
+      "yeast",
+      "dry yeast",
+      "fresh yeast",
+      "instant yeast",
+    ],
+  },
+  // Cocoa & Chocolate (0%, other)
+  {
+    id: "cocoa_chocolate",
+    ingredientType: "other",
+    hydrationPct: 0,
+    synonyms: [
+      "cacau",
+      "cacau em po",
+      "cocoa",
+      "cocoa powder",
+      "chocolate",
+      "chocolate amargo",
+      "chocolate meio amargo",
+      "chocolate ao leite",
+      "chocolate branco",
+    ],
+  },
+];
+
+/**
+ * Extended PRO-only concept catalog for items beyond the basic system catalog.
+ * Ready to accept additional languages (e.g. Swedish) by adding synonyms.
+ */
+export const PRO_EXTRA_INGREDIENT_CONCEPTS: readonly IngredientConceptRule[] = [
   {
     id: "condensed_milk",
     ingredientType: "dairy",
@@ -151,22 +259,10 @@ export const PRO_INGREDIENT_CONCEPTS: readonly IngredientConceptRule[] = [
     ],
   },
   {
-    id: "heavy_cream",
-    ingredientType: "dairy",
-    hydrationPct: 58,
-    synonyms: [
-      "creme de leite fresco",
-      "nata",
-      "creme fraiche",
-      "heavy cream",
-      "whipping cream",
-    ],
-  },
-  {
     id: "uht_cream",
     ingredientType: "dairy",
     hydrationPct: 72,
-    synonyms: ["creme de leite", "cream"],
+    synonyms: ["creme de leite caixinha", "creme de leite uht", "creme de leite 20%"],
   },
   {
     id: "greek_yogurt",
@@ -175,73 +271,23 @@ export const PRO_INGREDIENT_CONCEPTS: readonly IngredientConceptRule[] = [
     synonyms: ["iogurte grego", "greek yogurt"],
   },
   {
-    id: "yogurt",
-    ingredientType: "dairy",
-    hydrationPct: 85,
-    synonyms: ["iogurte", "iogurte natural", "yogurt", "kefir"],
-  },
-  {
-    id: "milk",
+    id: "buttermilk",
     ingredientType: "dairy",
     hydrationPct: 87,
-    synonyms: [
-      "leite",
-      "leite integral",
-      "leite desnatado",
-      "leite semidesnatado",
-      "buttermilk",
-      "leitelho",
-      "soro de leite",
-      "milk",
-      "whole milk",
-      "skim milk",
-    ],
-  },
-  // Eggs
-  {
-    id: "egg_white",
-    ingredientType: "egg",
-    hydrationPct: 88,
-    synonyms: ["clara", "claras", "clara de ovo", "claras de ovo", "egg white", "egg whites"],
+    synonyms: ["buttermilk", "leitelho", "soro de leite"],
   },
   {
-    id: "egg_yolk",
-    ingredientType: "egg",
-    hydrationPct: 50,
-    synonyms: ["gema", "gemas", "gema de ovo", "gemas de ovo", "egg yolk", "egg yolks"],
+    id: "creme_fraiche",
+    ingredientType: "dairy",
+    hydrationPct: 58,
+    synonyms: ["creme fraiche"],
   },
   {
-    id: "whole_egg",
-    ingredientType: "egg",
-    hydrationPct: 75,
-    synonyms: ["ovo", "ovos", "ovo inteiro", "ovos gelados", "egg", "eggs", "whole egg"],
-  },
-  // Fats (clarified butter / oils = 0%, butter = 16%)
-  {
-    id: "oil_fat_zero",
+    id: "cocoa_butter",
     ingredientType: "fat",
     hydrationPct: 0,
-    synonyms: [
-      "ghee",
-      "manteiga clarificada",
-      "clarified butter",
-      "azeite",
-      "olive oil",
-      "oleo",
-      "oil",
-      "banha",
-      "lard",
-      "manteiga de cacau",
-      "cocoa butter",
-    ],
+    synonyms: ["manteiga de cacau", "cocoa butter"],
   },
-  {
-    id: "butter",
-    ingredientType: "fat",
-    hydrationPct: 16,
-    synonyms: ["manteiga", "manteiga sem sal", "manteiga com sal", "butter", "unsalted butter", "salted butter"],
-  },
-  // Pure liquids
   {
     id: "beer_cider",
     ingredientType: "liquid",
@@ -261,59 +307,22 @@ export const PRO_INGREDIENT_CONCEPTS: readonly IngredientConceptRule[] = [
     synonyms: ["vinho", "wine"],
   },
   {
-    id: "water",
+    id: "coffee_tea",
     ingredientType: "liquid",
     hydrationPct: 100,
-    synonyms: [
-      "agua",
-      "water",
-      "gelo",
-      "ice",
-      "cafe",
-      "coffee",
-      "cha",
-      "tea",
-    ],
+    synonyms: ["cafe", "coffee", "cha", "tea"],
   },
-  // Sugars & liquid sweeteners
   {
     id: "liquid_sweetener",
     ingredientType: "sugar",
     hydrationPct: 17,
-    synonyms: ["mel", "honey", "melado", "molasses", "maple syrup", "xarope de glucose", "glucose syrup"],
+    synonyms: ["melado", "molasses", "maple syrup", "xarope de glucose", "glucose syrup"],
   },
   {
-    id: "dry_sugar",
-    ingredientType: "sugar",
-    hydrationPct: 0,
-    synonyms: [
-      "acucar",
-      "sugar",
-      "acucar refinado",
-      "acucar cristal",
-      "acucar demerara",
-      "acucar mascavo",
-      "acucar de confeiteiro",
-      "powdered sugar",
-      "brown sugar",
-    ],
-  },
-  // Flours & dry starches
-  {
-    id: "flour",
+    id: "specialty_flour",
     ingredientType: "flour",
     hydrationPct: 0,
     synonyms: [
-      "farinha",
-      "flour",
-      "farinha de trigo",
-      "wheat flour",
-      "bread flour",
-      "all purpose flour",
-      "farinha integral",
-      "whole wheat flour",
-      "centeio",
-      "rye",
       "espelta",
       "spelt",
       "semola",
@@ -329,34 +338,49 @@ export const PRO_INGREDIENT_CONCEPTS: readonly IngredientConceptRule[] = [
       "polvilho",
     ],
   },
-  // Salt (excluding "sem sal" / "unsalted")
   {
-    id: "salt",
-    ingredientType: "salt",
-    hydrationPct: 0,
-    synonyms: ["sal", "sal fino", "sal marinho", "flor de sal", "fleur de sel", "sal rosa", "salt", "sea salt"],
-    exclude: ["sem sal", "unsalted"],
-  },
-  // Yeast
-  {
-    id: "yeast",
+    id: "bicarbonate",
     ingredientType: "yeast",
     hydrationPct: 0,
-    synonyms: [
-      "fermento",
-      "fermento biologico",
-      "fermento biologico seco",
-      "fermento biologico fresco",
-      "fermento quimico",
-      "bicarbonato",
-      "yeast",
-      "dry yeast",
-      "fresh yeast",
-      "baking powder",
-      "baking soda",
-    ],
+    synonyms: ["bicarbonato", "baking powder", "baking soda"],
   },
 ];
+
+export const PRO_INGREDIENT_CONCEPTS: readonly IngredientConceptRule[] = [
+  ...PRO_EXTRA_INGREDIENT_CONCEPTS,
+  ...BASIC_INGREDIENT_CONCEPTS,
+];
+
+/**
+ * Extended liquid names outside the basic catalog, used ONLY to show the
+ * non-blocking "água não definida" hint in the FREE plan when hydration is 0%.
+ */
+const FREE_LIQUID_HINT_SYNONYMS = [
+  "leite condensado",
+  "condensed milk",
+  "leite de coco",
+  "coconut milk",
+  "leite vegetal",
+  "leite de aveia",
+  "oat milk",
+  "leite de amendoas",
+  "almond milk",
+  "buttermilk",
+  "leitelho",
+  "suco",
+  "sumo",
+  "juice",
+  "cerveja",
+  "beer",
+  "vinho",
+  "wine",
+  "cafe",
+  "coffee",
+  "cha",
+  "tea",
+  "caldo",
+  "broth",
+] as const;
 
 export function isObviousWaterName(name: string): boolean {
   const normalized = normalizeForMatch(name);
@@ -378,37 +402,19 @@ export function isKnownLiquidHintName(name: string): boolean {
 export function isFlourLikeName(name: string): boolean {
   const normalized = normalizeForMatch(name);
   if (!normalized) return false;
-  const flourRule = PRO_INGREDIENT_CONCEPTS.find((c) => c.id === "flour");
-  if (!flourRule) return false;
-  return flourRule.synonyms.some((syn) => matchesSynonym(normalized, syn));
+  return PRO_INGREDIENT_CONCEPTS.filter((c) => c.ingredientType === "flour").some(
+    (rule) => rule.synonyms.some((syn) => matchesSynonym(normalized, syn))
+  );
 }
 
-export function inferFreeDefaultIngredient(
-  name: string
-): InferredIngredientDefaults {
-  if (isObviousWaterName(name)) {
-    return {
-      ingredientType: "liquid",
-      hydrationContributionPct: 100,
-      source: "free_default",
-      conceptId: "water",
-      isUnknown: false,
-    };
-  }
-  return {
-    ingredientType: "other",
-    hydrationContributionPct: 0,
-    source: "free_default",
-    conceptId: null,
-    isUnknown: false,
-  };
-}
-
-export function matchProConcept(name: string): IngredientConceptRule | null {
+function matchConceptList(
+  name: string,
+  concepts: readonly IngredientConceptRule[]
+): IngredientConceptRule | null {
   const normalized = normalizeForMatch(name);
   if (!normalized) return null;
 
-  for (const concept of PRO_INGREDIENT_CONCEPTS) {
+  for (const concept of concepts) {
     if (
       concept.exclude &&
       concept.exclude.some((ex) => normalized.includes(ex))
@@ -422,6 +428,47 @@ export function matchProConcept(name: string): IngredientConceptRule | null {
   return null;
 }
 
+export function matchBasicConcept(name: string): IngredientConceptRule | null {
+  return matchConceptList(name, BASIC_INGREDIENT_CONCEPTS);
+}
+
+export function matchProConcept(name: string): IngredientConceptRule | null {
+  return matchConceptList(name, PRO_INGREDIENT_CONCEPTS);
+}
+
+/**
+ * Resolves defaults for FREE plan users:
+ * - Matches the shared Basic System Catalog (staples).
+ * - Unknown names stay "other" / 0% for per-recipe manual definition.
+ */
+export function inferFreeDefaultIngredient(
+  name: string
+): InferredIngredientDefaults {
+  const basic = matchBasicConcept(name);
+  if (basic) {
+    return {
+      ingredientType: basic.ingredientType,
+      hydrationContributionPct: basic.hydrationPct,
+      source: "basic_catalog",
+      conceptId: basic.id,
+      isUnknown: false,
+    };
+  }
+  return {
+    ingredientType: "other",
+    hydrationContributionPct: 0,
+    source: "free_default",
+    conceptId: null,
+    isUnknown: false,
+  };
+}
+
+/**
+ * Resolves defaults for PRO plan users:
+ * 1. User's custom "Meus Insumos" catalog
+ * 2. Shared Basic System Catalog
+ * 3. Extended PRO Catalog
+ */
 export function inferProDefaultIngredient(
   name: string,
   userCatalogItem?: {
@@ -429,33 +476,44 @@ export function inferProDefaultIngredient(
     hydrationContributionPct?: number | null;
   } | null
 ): InferredIngredientDefaults {
+  const basic = matchBasicConcept(name);
+  const proConcept = basic ?? matchConceptList(name, PRO_EXTRA_INGREDIENT_CONCEPTS);
+
   if (
     userCatalogItem &&
     (userCatalogItem.ingredientType ||
       (userCatalogItem.hydrationContributionPct !== null &&
         userCatalogItem.hydrationContributionPct !== undefined))
   ) {
-    const concept = matchProConcept(name);
     return {
       ingredientType:
-        userCatalogItem.ingredientType ?? concept?.ingredientType ?? "other",
+        userCatalogItem.ingredientType ?? proConcept?.ingredientType ?? "other",
       hydrationContributionPct:
         userCatalogItem.hydrationContributionPct ??
-        concept?.hydrationPct ??
+        proConcept?.hydrationPct ??
         0,
       source: "catalog",
-      conceptId: concept?.id ?? null,
+      conceptId: proConcept?.id ?? null,
       isUnknown: false,
     };
   }
 
-  const concept = matchProConcept(name);
-  if (concept) {
+  if (basic) {
     return {
-      ingredientType: concept.ingredientType,
-      hydrationContributionPct: concept.hydrationPct,
+      ingredientType: basic.ingredientType,
+      hydrationContributionPct: basic.hydrationPct,
+      source: "basic_catalog",
+      conceptId: basic.id,
+      isUnknown: false,
+    };
+  }
+
+  if (proConcept) {
+    return {
+      ingredientType: proConcept.ingredientType,
+      hydrationContributionPct: proConcept.hydrationPct,
       source: "pro_default",
-      conceptId: concept.id,
+      conceptId: proConcept.id,
       isUnknown: false,
     };
   }

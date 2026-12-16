@@ -21,6 +21,17 @@ import {
   searchUsersByHandle,
   type UserSearchSummary,
 } from "@/lib/profile-data";
+import { validateImageInput } from "@/lib/media";
+import {
+  canDeleteBakeLog,
+  canDeleteRecipeComment,
+  canWriteBakeLog,
+  canWriteRecipeComment,
+  validateBakeLogPayload,
+  validateRecipeCommentBody,
+  type AddBakeLogPayload,
+  type RecipeCommentEntry,
+} from "@/lib/bake-log";
 
 export interface CommitRecipePayload {
   title: string;
@@ -457,12 +468,7 @@ export async function commitNewVersionAction(
   }
 }
 
-export interface AddBakeLogPayload {
-  versionId?: string | null;
-  versionNumber: number;
-  outcome: string;
-  notes: string;
-}
+export type { AddBakeLogPayload };
 
 export async function addBakeLogAction(
   recipeId: string,
@@ -476,13 +482,12 @@ export async function addBakeLogAction(
     };
   }
 
-  const cleanNotes = payload.notes.trim();
-  if (cleanNotes.length < 2) {
-    return {
-      ok: false,
-      error: "Escreva uma nota sobre o resultado da fornada.",
-    };
+  const validation = validateBakeLogPayload(payload);
+  if (!validation.ok) {
+    return { ok: false, error: validation.error };
   }
+
+  const data = validation.data;
 
   try {
     const recipe = await prisma.recipe.findUnique({
@@ -494,14 +499,80 @@ export async function addBakeLogAction(
       return { ok: false, error: "Receita não encontrada." };
     }
 
+    if (!canWriteBakeLog(recipe, user.id)) {
+      return {
+        ok: false,
+        error:
+          "Apenas o dono da fórmula pode registrar fornadas neste diário. Faça um fork para manter o seu próprio diário ou deixe um comentário.",
+      };
+    }
+
+    let resolvedVersionId: string | null = null;
+    if (data.versionId) {
+      const matchedVersion = await prisma.recipeVersion.findFirst({
+        where: {
+          id: data.versionId,
+          recipeId,
+        },
+        select: { id: true },
+      });
+      resolvedVersionId = matchedVersion?.id ?? null;
+    }
+
+    if (!resolvedVersionId) {
+      const fallbackVersion = await prisma.recipeVersion.findFirst({
+        where: {
+          recipeId,
+          versionNumber: data.versionNumber,
+        },
+        select: { id: true },
+      });
+      resolvedVersionId = fallbackVersion?.id ?? null;
+    }
+
+    // Proteção contra duplo envio acidental em janela curta
+    const recentWindowStart = new Date(Date.now() - 8000);
+    const duplicate = await prisma.bakeLog.findFirst({
+      where: {
+        recipeId,
+        authorId: user.id,
+        versionNumber: data.versionNumber,
+        outcome: data.outcome,
+        ovenTempC: data.ovenTempC,
+        bakeTimeMinutes: data.bakeTimeMinutes,
+        fermentationTime: data.fermentationTime,
+        ambientTempC: data.ambientTempC,
+        doughTempC: data.doughTempC,
+        scaleUsed: data.scaleUsed,
+        notes: data.notes,
+        bakedAt: { gte: recentWindowStart },
+      },
+      select: { id: true },
+    });
+
+    if (duplicate) {
+      return {
+        ok: false,
+        error:
+          "Esta fornada acabou de ser registrada. Limpe ou altere os campos antes de enviar outro registro.",
+      };
+    }
+
     const log = await prisma.bakeLog.create({
       data: {
         recipeId,
         authorId: user.id,
-        versionId: payload.versionId ?? null,
-        versionNumber: payload.versionNumber,
-        outcome: payload.outcome || "sucesso",
-        notes: cleanNotes,
+        versionId: resolvedVersionId,
+        versionNumber: data.versionNumber,
+        outcome: data.outcome,
+        ovenTempC: data.ovenTempC,
+        bakeTimeMinutes: data.bakeTimeMinutes,
+        fermentationTime: data.fermentationTime,
+        ambientTempC: data.ambientTempC,
+        doughTempC: data.doughTempC,
+        scaleUsed: data.scaleUsed,
+        photoUrl: data.photoUrl,
+        notes: data.notes,
       },
     });
 
@@ -514,7 +585,7 @@ export async function addBakeLogAction(
     console.error("Erro ao adicionar diário de fornada:", err);
     return {
       ok: false,
-      error: "Erro ao salvar nota no Diário de Fornada.",
+      error: "Erro ao salvar registro no Diário de Fornada.",
     };
   }
 }
@@ -527,7 +598,7 @@ export async function deleteBakeLogAction(
   if (!user) {
     return {
       ok: false,
-      error: "Faça login para remover anotações.",
+      error: "Faça login para remover registros do diário.",
     };
   }
 
@@ -542,15 +613,18 @@ export async function deleteBakeLogAction(
     });
 
     if (!log) {
-      return { ok: false, error: "Anotação não encontrada." };
+      return { ok: false, error: "Registro de fornada não encontrado." };
     }
 
-    const isAllowed =
-      log.authorId === user.id || log.recipe.authorId === user.id;
-    if (!isAllowed) {
+    if (
+      !canDeleteBakeLog(
+        { authorId: log.authorId, recipeAuthorId: log.recipe.authorId },
+        user.id
+      )
+    ) {
       return {
         ok: false,
-        error: "Você só pode remover suas próprias anotações ou anotações nas suas receitas.",
+        error: "Você só pode remover registros do seu próprio diário.",
       };
     }
 
@@ -565,7 +639,148 @@ export async function deleteBakeLogAction(
     console.error("Erro ao remover nota de fornada:", err);
     return {
       ok: false,
-      error: "Não foi possível remover a anotação.",
+      error: "Não foi possível remover o registro do diário.",
+    };
+  }
+}
+
+export async function addRecipeCommentAction(
+  recipeId: string,
+  payload: { body: string }
+): Promise<ActionResult<{ comment: RecipeCommentEntry }>> {
+  const user = await getCurrentUser();
+  if (!user) {
+    return {
+      ok: false,
+      error: "Entre ou crie uma conta para comentar nesta fórmula.",
+    };
+  }
+
+  const bodyCheck = validateRecipeCommentBody(payload?.body);
+  if (!bodyCheck.ok) {
+    return { ok: false, error: bodyCheck.error };
+  }
+
+  try {
+    const recipe = await prisma.recipe.findUnique({
+      where: { id: recipeId },
+      select: { id: true, isPublic: true, authorId: true },
+    });
+
+    if (!recipe || !canWriteRecipeComment(recipe, user.id)) {
+      return { ok: false, error: "Receita não encontrada." };
+    }
+
+    const recentWindowStart = new Date(Date.now() - 8000);
+    const duplicate = await prisma.recipeComment.findFirst({
+      where: {
+        recipeId,
+        authorId: user.id,
+        body: bodyCheck.body,
+        createdAt: { gte: recentWindowStart },
+      },
+      select: { id: true },
+    });
+
+    if (duplicate) {
+      return {
+        ok: false,
+        error: "Este comentário acabou de ser publicado.",
+      };
+    }
+
+    const created = await prisma.recipeComment.create({
+      data: {
+        recipeId,
+        authorId: user.id,
+        body: bodyCheck.body,
+      },
+      include: {
+        author: {
+          select: {
+            id: true,
+            name: true,
+            username: true,
+            avatarUrl: true,
+          },
+        },
+      },
+    });
+
+    revalidatePath(`/recipes/${recipeId}`);
+    return {
+      ok: true,
+      data: {
+        comment: {
+          id: created.id,
+          authorId: created.author.id,
+          authorName: created.author.name,
+          authorUsername: created.author.username,
+          authorAvatarUrl: created.author.avatarUrl ?? null,
+          body: created.body,
+          createdAt: created.createdAt.toISOString(),
+        },
+      },
+    };
+  } catch (err) {
+    console.error("Erro ao adicionar comentário na receita:", err);
+    return {
+      ok: false,
+      error: "Erro ao publicar comentário na fórmula.",
+    };
+  }
+}
+
+export async function deleteRecipeCommentAction(
+  recipeId: string,
+  commentId: string
+): Promise<ActionResult> {
+  const user = await getCurrentUser();
+  if (!user) {
+    return {
+      ok: false,
+      error: "Faça login para remover comentários.",
+    };
+  }
+
+  try {
+    const comment = await prisma.recipeComment.findFirst({
+      where: { id: commentId, recipeId },
+      select: {
+        id: true,
+        authorId: true,
+        recipe: { select: { authorId: true } },
+      },
+    });
+
+    if (!comment) {
+      return { ok: false, error: "Comentário não encontrado." };
+    }
+
+    if (
+      !canDeleteRecipeComment(
+        {
+          authorId: comment.authorId,
+          recipeAuthorId: comment.recipe.authorId,
+        },
+        user.id
+      )
+    ) {
+      return {
+        ok: false,
+        error:
+          "Você só pode remover seus próprios comentários ou comentários nas suas fórmulas.",
+      };
+    }
+
+    await prisma.recipeComment.delete({ where: { id: comment.id } });
+    revalidatePath(`/recipes/${recipeId}`);
+    return { ok: true };
+  } catch (err) {
+    console.error("Erro ao remover comentário:", err);
+    return {
+      ok: false,
+      error: "Não foi possível remover o comentário.",
     };
   }
 }
@@ -865,65 +1080,17 @@ export interface UpdateProfilePayload {
 const MAX_BIO_LENGTH = 300;
 const MAX_AVATAR_URL_LENGTH = 500;
 const MAX_AVATAR_DATA_URL_LENGTH = 350_000;
-const SAFE_IMAGE_DATA_URL_REGEX =
-  /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
 
 function validateAvatarUrl(raw: string): {
   valid: boolean;
   value: string | null;
   error?: string;
 } {
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    return { valid: true, value: null };
-  }
-
-  if (trimmed.startsWith("data:image/")) {
-    if (trimmed.length > MAX_AVATAR_DATA_URL_LENGTH) {
-      return {
-        valid: false,
-        value: null,
-        error:
-          "A imagem selecionada é muito grande. Escolha uma foto menor ou informe uma URL.",
-      };
-    }
-    if (!SAFE_IMAGE_DATA_URL_REGEX.test(trimmed)) {
-      return {
-        valid: false,
-        value: null,
-        error: "Formato de imagem inválido. Use PNG, JPG, WEBP ou GIF.",
-      };
-    }
-    return { valid: true, value: trimmed };
-  }
-
-  if (trimmed.length > MAX_AVATAR_URL_LENGTH) {
-    return {
-      valid: false,
-      value: null,
-      error: "A URL do avatar deve ter no máximo 500 caracteres.",
-    };
-  }
-
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-      return {
-        valid: false,
-        value: null,
-        error:
-          "Informe uma URL de imagem válida iniciando com http:// ou https://.",
-      };
-    }
-    return { valid: true, value: trimmed };
-  } catch {
-    return {
-      valid: false,
-      value: null,
-      error:
-        "Informe uma URL de imagem válida iniciando com http:// ou https://.",
-    };
-  }
+  return validateImageInput(raw, {
+    maxDataUrlLength: MAX_AVATAR_DATA_URL_LENGTH,
+    maxHttpUrlLength: MAX_AVATAR_URL_LENGTH,
+    label: "do avatar",
+  });
 }
 
 export async function updateProfileAction(

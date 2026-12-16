@@ -792,6 +792,11 @@ export function VersionHistoryDiff({
                                     {formatPct(row.right.effectiveHydrationContributionPct)}
                                   </span>
                                 )}
+                                {row.prefermentCostModeChanged && row.status === "modified" && (
+                                  <span className="rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 font-mono text-[10px] text-sky-900">
+                                    custo: calculado pela composição
+                                  </span>
+                                )}
                               </div>
                               {diff.hasAnyGroup && (
                                 <div className="mt-1 text-[11px] text-zinc-500">

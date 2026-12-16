@@ -120,6 +120,50 @@ export function FormulaBenchView({
   const tableColSpan =
     3 + (showDualMassColumn ? 1 : 0) + (hasVisiblePricing ? 1 : 0);
 
+  const renderIngredientPriceMeta = (ing: ComputedIngredient) => {
+    if (!showCosts) return null;
+    if (ing.isPreferment && ing.prefermentCostDetails) {
+      const d = ing.prefermentCostDetails;
+      if (d.flourPricePerKg === null && d.waterPricePerKg === null) {
+        return null;
+      }
+      return (
+        <div className="mt-0.5 flex flex-wrap items-center gap-1 font-mono text-[11px] text-zinc-500 tabular-nums">
+          <span className="rounded border border-sky-200 bg-sky-50 px-1 py-0 text-[9px] font-semibold text-sky-800">
+            composição
+          </span>
+          <span>
+            {formatW(d.scaledFlourGrams)} farinha
+            {d.flourPricePerKg !== null
+              ? ` × ${formatCurrency(d.flourPricePerKg, currency)}/kg`
+              : ""}
+            {d.waterWithoutPrice
+              ? " · água sem preço"
+              : d.waterPricePerKg !== null
+                ? ` + ${formatW(d.scaledWaterGrams)} água × ${formatCurrency(d.waterPricePerKg, currency)}/kg`
+                : ""}
+          </span>
+        </div>
+      );
+    }
+    if (ing.pricePerKg === null) return null;
+    return (
+      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-zinc-400 tabular-nums">
+        <span>{formatCurrency(ing.pricePerKg, currency)}/kg</span>
+        {ing.priceSource === "catalog" && (
+          <span className="rounded border border-emerald-200 bg-emerald-50 px-1 py-0 text-[9px] font-semibold text-emerald-700">
+            catálogo
+          </span>
+        )}
+        {ing.priceSource === "override" && (
+          <span className="rounded border border-amber-200 bg-amber-50 px-1 py-0 text-[9px] font-semibold text-amber-800">
+            sobrescrito
+          </span>
+        )}
+      </div>
+    );
+  };
+
   const renderIngredientBadges = (ing: ComputedIngredient) => (
     <>
       <div className="flex flex-wrap items-center gap-1.5">
@@ -888,23 +932,7 @@ export function FormulaBenchView({
                             >
                               <td className="px-4 py-3">
                                 {renderIngredientBadges(ing)}
-                                {showCosts && ing.pricePerKg !== null && (
-                                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-zinc-400 tabular-nums">
-                                    <span>
-                                      {formatCurrency(ing.pricePerKg, currency)}/kg
-                                    </span>
-                                    {ing.priceSource === "catalog" && (
-                                      <span className="rounded border border-emerald-200 bg-emerald-50 px-1 py-0 text-[9px] font-semibold text-emerald-700">
-                                        catálogo
-                                      </span>
-                                    )}
-                                    {ing.priceSource === "override" && (
-                                      <span className="rounded border border-amber-200 bg-amber-50 px-1 py-0 text-[9px] font-semibold text-amber-800">
-                                        sobrescrito
-                                      </span>
-                                    )}
-                                  </div>
-                                )}
+                                {renderIngredientPriceMeta(ing)}
                               </td>
                               <td className="px-3 py-3 text-right font-mono tabular-nums">
                                 <span
@@ -912,11 +940,11 @@ export function FormulaBenchView({
                                     isScaled ? "text-amber-900" : "text-zinc-900"
                                   }`}
                                 >
-                                  {formatGrams(ing.scaledWeightGrams)}
+                                  {formatW(ing.scaledWeightGrams)}
                                 </span>
                                 {isScaled && (
                                   <div className="text-[11px] text-zinc-400">
-                                    orig: {formatGrams(ing.weightGrams)}
+                                    orig: {formatW(ing.weightGrams)}
                                   </div>
                                 )}
                               </td>
@@ -1029,23 +1057,7 @@ export function FormulaBenchView({
                         >
                           <td className="px-4 py-3">
                             {renderIngredientBadges(ing)}
-                            {showCosts && ing.pricePerKg !== null && (
-                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-zinc-400 tabular-nums">
-                                <span>
-                                  {formatCurrency(ing.pricePerKg, currency)}/kg
-                                </span>
-                                {ing.priceSource === "catalog" && (
-                                  <span className="rounded border border-emerald-200 bg-emerald-50 px-1 py-0 text-[9px] font-semibold text-emerald-700">
-                                    catálogo
-                                  </span>
-                                )}
-                                {ing.priceSource === "override" && (
-                                  <span className="rounded border border-amber-200 bg-amber-50 px-1 py-0 text-[9px] font-semibold text-amber-800">
-                                    sobrescrito
-                                  </span>
-                                )}
-                              </div>
-                            )}
+                            {renderIngredientPriceMeta(ing)}
                           </td>
                           <td className="px-3 py-3 text-right font-mono tabular-nums">
                             <span
@@ -1053,11 +1065,11 @@ export function FormulaBenchView({
                                 isScaled ? "text-amber-900" : "text-zinc-900"
                               }`}
                             >
-                              {formatGrams(ing.scaledWeightGrams)}
+                              {formatW(ing.scaledWeightGrams)}
                             </span>
                             {isScaled && (
                               <div className="text-[11px] text-zinc-400">
-                                orig: {formatGrams(ing.weightGrams)}
+                                orig: {formatW(ing.weightGrams)}
                               </div>
                             )}
                           </td>

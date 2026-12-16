@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -12,6 +12,7 @@ import {
   Coins,
   Droplets,
   FlaskConical,
+  GripVertical,
   Layers,
   Plus,
   RotateCcw,
@@ -19,7 +20,6 @@ import {
   SlidersHorizontal,
   Sparkles,
   Trash2,
-  Ungroup,
   Wheat,
   X,
 } from "lucide-react";
@@ -36,28 +36,208 @@ import {
   type PrefermentType,
 } from "@/lib/constants";
 import {
-  groupEditorRows,
-  type EditorGroupSection,
+  groupRowsBySectionMeta,
+  type EditorSectionMeta,
 } from "@/lib/editor-groups";
 import {
   formatCurrency,
   formatGrams,
   formatPct,
+  getIngredientGroupKey,
   normalizeIngredientName,
   type ComputedIngredient,
   type FormulaSummary,
 } from "@/lib/formula";
-import { isFlourLikeName } from "@/lib/ingredient-defaults";
+import {
+  isFlourLikeName,
+  matchBasicConcept,
+} from "@/lib/ingredient-defaults";
 import type {
   DraftShowHydrationMode,
   RecipeDraftIngredient,
 } from "@/lib/recipe-draft";
+
+interface SectionNameComboboxProps {
+  sectionId: string;
+  value: string;
+  options: string[];
+  onChange: (nextValue: string) => void;
+  onCommit: () => void;
+}
+
+function SectionNameCombobox({
+  sectionId,
+  value,
+  options,
+  onChange,
+  onCommit,
+}: SectionNameComboboxProps) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState<number>(-1);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const filteredOptions = useMemo(() => {
+    const q = value.trim().toLowerCase();
+    if (!q) return options;
+    const matches = options.filter((opt) => opt.toLowerCase().includes(q));
+    return matches.length > 0 ? matches : options;
+  }, [options, value]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handlePointerDown = (event: MouseEvent | TouchEvent) => {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(event.target as Node)
+      ) {
+        setIsOpen(false);
+        setHighlightedIndex(-1);
+      }
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("touchstart", handlePointerDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("touchstart", handlePointerDown);
+    };
+  }, [isOpen]);
+
+  const selectOption = (opt: string) => {
+    onChange(opt);
+    setIsOpen(false);
+    setHighlightedIndex(-1);
+    inputRef.current?.focus();
+  };
+
+  return (
+    <div ref={containerRef} className="relative min-w-[150px] max-w-[250px]">
+      <div className="flex items-center rounded-md border border-stone-300/90 bg-white focus-within:border-amber-600">
+        <input
+          ref={inputRef}
+          type="text"
+          role="combobox"
+          aria-expanded={isOpen}
+          aria-controls={`section-listbox-${sectionId}`}
+          aria-autocomplete="list"
+          aria-label="Nome da seção"
+          maxLength={60}
+          value={value}
+          placeholder="Seção sem nome"
+          onChange={(e) => {
+            onChange(e.target.value);
+            setHighlightedIndex(-1);
+          }}
+          onBlur={(e) => {
+            const nextFocused = e.relatedTarget as Node | null;
+            if (
+              containerRef.current &&
+              nextFocused &&
+              containerRef.current.contains(nextFocused)
+            ) {
+              return;
+            }
+            setIsOpen(false);
+            setHighlightedIndex(-1);
+            onCommit();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              if (!isOpen) {
+                setIsOpen(true);
+                setHighlightedIndex(0);
+              } else {
+                setHighlightedIndex((prev) =>
+                  prev + 1 < filteredOptions.length ? prev + 1 : 0
+                );
+              }
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              if (!isOpen) {
+                setIsOpen(true);
+                setHighlightedIndex(Math.max(0, filteredOptions.length - 1));
+              } else {
+                setHighlightedIndex((prev) =>
+                  prev - 1 >= 0 ? prev - 1 : filteredOptions.length - 1
+                );
+              }
+            } else if (e.key === "Enter") {
+              if (
+                isOpen &&
+                highlightedIndex >= 0 &&
+                filteredOptions[highlightedIndex]
+              ) {
+                e.preventDefault();
+                selectOption(filteredOptions[highlightedIndex]);
+              } else {
+                setIsOpen(false);
+                onCommit();
+              }
+            } else if (e.key === "Escape") {
+              if (isOpen) {
+                e.preventDefault();
+                setIsOpen(false);
+                setHighlightedIndex(-1);
+              }
+            }
+          }}
+          className="min-w-0 flex-1 bg-transparent px-2 py-1 text-xs font-semibold text-zinc-900 placeholder:font-normal placeholder:text-zinc-400 focus:outline-none"
+        />
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label="Abrir sugestões de seção"
+          onMouseDown={(e) => {
+            e.preventDefault();
+          }}
+          onClick={() => {
+            setIsOpen((prev) => !prev);
+            inputRef.current?.focus();
+          }}
+          className="flex h-6 w-6 shrink-0 items-center justify-center text-zinc-400 hover:text-zinc-700"
+        >
+          <ChevronDown className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      {isOpen && filteredOptions.length > 0 && (
+        <ul
+          id={`section-listbox-${sectionId}`}
+          role="listbox"
+          className="absolute left-0 z-30 mt-1 max-h-48 w-full overflow-y-auto rounded-lg border border-stone-200 bg-white py-1 shadow-lg"
+        >
+          {filteredOptions.map((opt, idx) => (
+            <li
+              key={opt}
+              role="option"
+              aria-selected={idx === highlightedIndex}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                selectOption(opt);
+              }}
+              onMouseEnter={() => setHighlightedIndex(idx)}
+              className={`cursor-pointer px-2.5 py-1.5 text-xs ${
+                idx === highlightedIndex
+                  ? "bg-amber-50 font-semibold text-amber-950"
+                  : "text-zinc-700 hover:bg-stone-50"
+              }`}
+            >
+              {opt}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 export type EditorToolPanel = "sections" | "scale" | "pricing" | null;
 type AuditCardKey = "totalHydration" | "finalHydration" | "flour" | "salt";
 
 interface IngredientsSectionProps {
   rows: RecipeDraftIngredient[];
+  sections: EditorSectionMeta[];
   baseSummary: FormulaSummary;
   scaledSummary: FormulaSummary;
   baseCostPerUnit: number | null;
@@ -69,8 +249,7 @@ interface IngredientsSectionProps {
   onToggleShowMassPct: () => void;
   preferKg: boolean;
   onTogglePreferKg: () => void;
-  prefermentGroups: string[];
-  onTogglePrefermentGroup: (groupKey: string) => void;
+  onTogglePrefermentSection: (sectionId: string) => void;
   currency: CurrencyCode;
   currencySymbol: string;
   currencyCode: string;
@@ -104,18 +283,26 @@ interface IngredientsSectionProps {
     catalogPrice: number | null,
     nextValue: string
   ) => void;
-  onAddRow: (groupName?: string) => void;
+  onAddRow: (targetSectionId?: string | null) => void;
   onAddGroupRow: (groupLabel: string) => void;
   onRemoveRow: (localId: string) => void;
   onMoveRow: (index: number, direction: -1 | 1) => void;
   onMoveRowInGroup: (index: number, direction: -1 | 1) => void;
-  onRenameGroup: (groupKey: string, nextName: string) => void;
-  onUngroupSection: (groupKey: string) => void;
-  onMoveGroup: (groupKey: string, direction: -1 | 1) => void;
+  onMoveRowToSection: (localId: string, targetSectionId: string | null) => void;
+  onReorderRow: (
+    draggedLocalId: string,
+    targetLocalId: string | null,
+    targetSectionId: string | null
+  ) => void;
+  onRenameSection: (sectionId: string, nextName: string) => void;
+  onCommitSectionName: (sectionId: string) => void;
+  onRemoveSection: (sectionId: string) => void;
+  onMoveSection: (sectionId: string, direction: -1 | 1) => void;
 }
 
 export function IngredientsSection({
   rows,
+  sections,
   baseSummary,
   scaledSummary,
   baseCostPerUnit,
@@ -127,8 +314,7 @@ export function IngredientsSection({
   onToggleShowMassPct,
   preferKg,
   onTogglePreferKg,
-  prefermentGroups,
-  onTogglePrefermentGroup,
+  onTogglePrefermentSection,
   currency,
   currencySymbol,
   currencyCode,
@@ -152,12 +338,19 @@ export function IngredientsSection({
   onRemoveRow,
   onMoveRow,
   onMoveRowInGroup,
-  onRenameGroup,
-  onUngroupSection,
-  onMoveGroup,
+  onMoveRowToSection,
+  onReorderRow,
+  onRenameSection,
+  onCommitSectionName,
+  onRemoveSection,
+  onMoveSection,
 }: IngredientsSectionProps) {
   const [newGroupName, setNewGroupName] = useState("");
   const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
+  const [confirmRemoveSectionId, setConfirmRemoveSectionId] = useState<
+    string | null
+  >(null);
+  const [draggedRowId, setDraggedRowId] = useState<string | null>(null);
   const [activeAuditCard, setActiveAuditCard] = useState<AuditCardKey | null>(
     null
   );
@@ -196,24 +389,12 @@ export function IngredientsSection({
   const useWideDesktopBreakpoint =
     canShowCosts || showScaleColumn || showDualMassColumn;
 
-  const sections: EditorGroupSection<RecipeDraftIngredient>[] = useMemo(
-    () => groupEditorRows(rows),
-    [rows]
+  const sectionBuckets = useMemo(
+    () => groupRowsBySectionMeta(rows, sections),
+    [rows, sections]
   );
 
-  const hasGroups = baseSummary.hasGroups;
-
-  const namedSectionOptions = useMemo(() => {
-    const seen = new Set<string>();
-    const list: string[] = [];
-    for (const s of sections) {
-      if (s.name && !seen.has(s.key)) {
-        seen.add(s.key);
-        list.push(s.name);
-      }
-    }
-    return list;
-  }, [sections]);
+  const hasGroups = sections.length > 0;
 
   const availableGroupOptions = useMemo(() => {
     const seen = new Set<string>();
@@ -222,14 +403,15 @@ export function IngredientsSection({
       seen.add(suggestion.toLowerCase());
       options.push(suggestion);
     }
-    for (const name of namedSectionOptions) {
-      if (!seen.has(name.toLowerCase())) {
-        seen.add(name.toLowerCase());
-        options.push(name);
+    for (const sec of sections) {
+      const clean = sec.name.trim();
+      if (clean && !seen.has(clean.toLowerCase())) {
+        seen.add(clean.toLowerCase());
+        options.push(clean);
       }
     }
     return options;
-  }, [namedSectionOptions]);
+  }, [sections]);
 
   const handleCreateGroup = (label: string) => {
     const clean = label.trim().replace(/\s+/g, " ");
@@ -275,10 +457,13 @@ export function IngredientsSection({
   };
 
   const renderGroupHeaderContent = (
-    section: EditorGroupSection<RecipeDraftIngredient>,
+    section: EditorSectionMeta | null,
     sectionIndex: number
   ) => {
-    const groupSummary = scaledSummary.groups.find((g) => g.key === section.key);
+    const lookupKey = section
+      ? getIngredientGroupKey(section.name || section.lastValidName)
+      : "__ungrouped__";
+    const groupSummary = scaledSummary.groups.find((g) => g.key === lookupKey);
     const subtotalWeight = groupSummary
       ? isPreviewScaled
         ? groupSummary.scaledSubtotalWeightGrams
@@ -291,111 +476,148 @@ export function IngredientsSection({
         ? groupSummary.scaledSubtotalCost
         : groupSummary.subtotalCost
       : null;
-    const isPrefermentSection =
-      section.name !== null && prefermentGroups.includes(section.key);
+    const isPrefermentSection = Boolean(section?.isPreferment);
+    const isConfirmingRemove =
+      section !== null && confirmRemoveSectionId === section.id;
 
     return (
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <Layers className="h-3.5 w-3.5 shrink-0 text-amber-700" />
-          {section.name !== null ? (
-            <input
-              type="text"
-              list="fornolab-ingredient-groups"
-              maxLength={60}
-              aria-label={`Nome da seção ${section.name}`}
-              value={section.name}
-              onChange={(e) => onRenameGroup(section.key, e.target.value)}
-              className="min-w-[140px] max-w-[240px] rounded-md border border-stone-300/80 bg-white px-2 py-1 text-xs font-semibold text-zinc-900 focus:border-amber-600 focus:outline-none"
-            />
-          ) : (
-            <span className="text-xs font-semibold uppercase tracking-wide text-zinc-600">
-              Outros ingredientes (sem seção)
-            </span>
-          )}
-          {isPrefermentSection && (
-            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-900">
-              <FlaskConical className="h-3 w-3 shrink-0 text-sky-700" />
-              Pré-fermento
-              {groupSummary?.prefermentHydrationPct !== null &&
-                groupSummary?.prefermentHydrationPct !== undefined && (
-                  <> · {formatPct(groupSummary.prefermentHydrationPct)} hidr.</>
-                )}
-              {groupSummary?.prefermentPffPct !== null &&
-                groupSummary?.prefermentPffPct !== undefined && (
-                  <> · {formatPct(groupSummary.prefermentPffPct)} PFF</>
-                )}
-            </span>
-          )}
-          <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
-            {formatW(subtotalWeight)} · {formatPct(subtotalPct)}
-            {showDualMassColumn && subtotalMassPct !== null && (
-              <> ({formatPct(subtotalMassPct)} massa)</>
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            <Layers className="h-3.5 w-3.5 shrink-0 text-amber-700" />
+            {section !== null ? (
+              <SectionNameCombobox
+                sectionId={section.id}
+                value={section.name}
+                options={availableGroupOptions}
+                onChange={(nextVal) => onRenameSection(section.id, nextVal)}
+                onCommit={() => onCommitSectionName(section.id)}
+              />
+            ) : (
+              <span className="text-xs font-semibold uppercase tracking-wide text-zinc-600">
+                Outros ingredientes (sem seção)
+              </span>
             )}
-            {canShowCosts && subtotalCost !== null && (
-              <> · {formatCurrency(subtotalCost, currency)}</>
+            {isPrefermentSection && (
+              <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-900">
+                <FlaskConical className="h-3 w-3 shrink-0 text-sky-700" />
+                Pré-fermento
+                {groupSummary?.prefermentHydrationPct !== null &&
+                  groupSummary?.prefermentHydrationPct !== undefined && (
+                    <> · {formatPct(groupSummary.prefermentHydrationPct)} hidr.</>
+                  )}
+                {groupSummary?.prefermentPffPct !== null &&
+                  groupSummary?.prefermentPffPct !== undefined && (
+                    <> · {formatPct(groupSummary.prefermentPffPct)} PFF</>
+                  )}
+              </span>
             )}
-          </span>
-        </div>
+            <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
+              {formatW(subtotalWeight)} · {formatPct(subtotalPct)}
+              {showDualMassColumn && subtotalMassPct !== null && (
+                <> ({formatPct(subtotalMassPct)} massa)</>
+              )}
+              {canShowCosts && subtotalCost !== null && (
+                <> · {formatCurrency(subtotalCost, currency)}</>
+              )}
+            </span>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-1">
-          {section.name !== null && (
+          <div className="flex flex-wrap items-center gap-1">
+            {section !== null && (
+              <button
+                type="button"
+                aria-pressed={isPrefermentSection}
+                onClick={() => onTogglePrefermentSection(section.id)}
+                title="Marcar esta seção como pré-fermento (Poolish, Biga, Esponja, Levain...)"
+                className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
+                  isPrefermentSection
+                    ? "border-sky-300 bg-sky-50 text-sky-900 hover:bg-sky-100"
+                    : "border-stone-200 bg-white text-zinc-600 hover:bg-stone-50"
+                }`}
+              >
+                <FlaskConical className="h-3 w-3" />
+                <span>Pré-fermento</span>
+              </button>
+            )}
             <button
               type="button"
-              aria-pressed={isPrefermentSection}
-              onClick={() => onTogglePrefermentGroup(section.key)}
-              title="Marcar esta seção como pré-fermento (Poolish, Biga, Esponja, Levain...)"
-              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
-                isPrefermentSection
-                  ? "border-sky-300 bg-sky-50 text-sky-900 hover:bg-sky-100"
-                  : "border-stone-200 bg-white text-zinc-600 hover:bg-stone-50"
-              }`}
+              onClick={() => onAddRow(section ? section.id : null)}
+              className="inline-flex items-center gap-1 rounded-md border border-stone-300 bg-white px-2 py-1 text-[11px] font-medium text-zinc-800 hover:bg-stone-50"
             >
-              <FlaskConical className="h-3 w-3" />
-              <span>Pré-fermento</span>
+              <Plus className="h-3 w-3" />
+              Item
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => onAddRow(section.name ?? "")}
-            className="inline-flex items-center gap-1 rounded-md border border-stone-300 bg-white px-2 py-1 text-[11px] font-medium text-zinc-800 hover:bg-stone-50"
-          >
-            <Plus className="h-3 w-3" />
-            Item
-          </button>
 
-          <button
-            type="button"
-            onClick={() => onMoveGroup(section.key, -1)}
-            disabled={sectionIndex === 0}
-            title="Mover seção para cima"
-            className="rounded-md border border-stone-200 bg-white p-1 text-zinc-500 hover:bg-stone-100 hover:text-zinc-800 disabled:opacity-30"
-          >
-            <ArrowUp className="h-3.5 w-3.5" />
-          </button>
+            {section !== null && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onMoveSection(section.id, -1)}
+                  disabled={sectionIndex === 0}
+                  title="Mover seção para cima"
+                  className="rounded-md border border-stone-200 bg-white p-1 text-zinc-500 hover:bg-stone-100 hover:text-zinc-800 disabled:opacity-30"
+                >
+                  <ArrowUp className="h-3.5 w-3.5" />
+                </button>
 
-          <button
-            type="button"
-            onClick={() => onMoveGroup(section.key, 1)}
-            disabled={sectionIndex === sections.length - 1}
-            title="Mover seção para baixo"
-            className="rounded-md border border-stone-200 bg-white p-1 text-zinc-500 hover:bg-stone-100 hover:text-zinc-800 disabled:opacity-30"
-          >
-            <ArrowDown className="h-3.5 w-3.5" />
-          </button>
+                <button
+                  type="button"
+                  onClick={() => onMoveSection(section.id, 1)}
+                  disabled={sectionIndex >= sections.length - 1}
+                  title="Mover seção para baixo"
+                  className="rounded-md border border-stone-200 bg-white p-1 text-zinc-500 hover:bg-stone-100 hover:text-zinc-800 disabled:opacity-30"
+                >
+                  <ArrowDown className="h-3.5 w-3.5" />
+                </button>
 
-          {section.name !== null && (
-            <button
-              type="button"
-              onClick={() => onUngroupSection(section.key)}
-              title="Desagrupar itens desta seção"
-              className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-white px-2 py-1 text-[11px] font-medium text-zinc-600 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
-            >
-              <Ungroup className="h-3 w-3" />
-              <span className="hidden sm:inline">Desagrupar</span>
-            </button>
-          )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setConfirmRemoveSectionId((prev) =>
+                      prev === section.id ? null : section.id
+                    )
+                  }
+                  title="Remover esta seção"
+                  className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-white px-2 py-1 text-[11px] font-medium text-zinc-600 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  <span className="hidden sm:inline">Remover</span>
+                </button>
+              </>
+            )}
+          </div>
         </div>
+
+        {isConfirmingRemove && section && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-rose-200 bg-rose-50/90 px-3 py-2 text-xs text-rose-950">
+            <span>
+              Remover a seção{" "}
+              <strong>{section.name.trim() || section.lastValidName}</strong>?
+              Os ingredientes dela serão movidos para{" "}
+              <strong>Sem seção</strong>.
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onRemoveSection(section.id);
+                  setConfirmRemoveSectionId(null);
+                }}
+                className="rounded bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-700"
+              >
+                Remover seção
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmRemoveSectionId(null)}
+                className="rounded border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-700 hover:bg-stone-50"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     );
   };
@@ -540,7 +762,7 @@ export function IngredientsSection({
     return (
       <div className="space-y-3 rounded-lg border border-stone-200 bg-stone-50/90 p-3 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-3">
             <label className="inline-flex items-center gap-1.5 font-medium text-zinc-700">
               <span>Tipo:</span>
               <select
@@ -559,6 +781,31 @@ export function IngredientsSection({
                 ))}
               </select>
             </label>
+
+            {sections.length > 0 && (
+              <label className="inline-flex items-center gap-1.5 font-medium text-zinc-700">
+                <span>Seção:</span>
+                <select
+                  aria-label={`Seção do ingrediente ${row.name || "novo"}`}
+                  value={row.sectionId ?? ""}
+                  onChange={(e) =>
+                    onMoveRowToSection(
+                      row.localId,
+                      e.target.value ? e.target.value : null
+                    )
+                  }
+                  className="rounded-md border border-stone-300 bg-white px-2 py-1 text-xs font-medium text-zinc-900 focus:border-amber-600 focus:outline-none"
+                >
+                  <option value="">Sem seção</option>
+                  {sections.map((sec) => (
+                    <option key={sec.id} value={sec.id}>
+                      {sec.name.trim() || sec.lastValidName}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
             {activeType === "flour" && (
               <span className="text-[11px] text-zinc-500">
                 Farinhas contribuem 0% de água e contam na Farinha Total quando
@@ -853,12 +1100,14 @@ export function IngredientsSection({
               </button>
             ) : (
               <span className="text-[11px] text-zinc-500">
-                Catálogo automático de fração de água faz parte do{" "}
+                {matchBasicConcept(row.name)
+                  ? "Básico do sistema (ajuste vale só nesta receita)."
+                  : "Ajuste manual nesta receita."}{" "}
                 <Link
                   href="/conta"
                   className="font-medium text-amber-800 underline hover:text-amber-950"
                 >
-                  Plano PRO
+                  Catálogo personalizável é PRO
                 </Link>
                 .
               </span>
@@ -884,8 +1133,9 @@ export function IngredientsSection({
   const renderCardRow = (
     row: RecipeDraftIngredient,
     index: number,
-    section: EditorGroupSection<RecipeDraftIngredient> | null,
-    posInSection: number
+    section: EditorSectionMeta | null,
+    posInSection: number,
+    sectionItemCount: number
   ) => {
     const computed = scaledSummary.ingredients[index];
     const isExpanded = expandedRowId === row.localId;
@@ -1026,64 +1276,104 @@ export function IngredientsSection({
         {isExpanded && renderRowTechnicalPanel(row, computed)}
 
         {/* Line 3 (PRO + Preços ativo): Price/kg + Cost */}
-        {canShowCosts && (
-          <div className="space-y-1 rounded-lg border border-stone-200/80 bg-stone-50/60 p-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex min-w-[140px] flex-1 items-center rounded-lg border border-stone-200 bg-white focus-within:border-amber-600">
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  step="any"
-                  min="0"
-                  aria-label={`Preço por kg do ingrediente ${index + 1}`}
-                  value={displayedPrice}
-                  onChange={(e) =>
-                    onUpdateRowPrice(row, matchedCatalogPrice, e.target.value)
-                  }
-                  placeholder="Preço/kg (opcional)"
-                  className="min-w-0 flex-1 bg-transparent py-1.5 pr-1 pl-2.5 text-right font-mono text-sm text-zinc-900 tabular-nums placeholder:text-left placeholder:font-sans placeholder:text-xs placeholder:text-zinc-400 focus:outline-none"
-                />
-                <span className="shrink-0 pr-2.5 font-mono text-[11px] text-zinc-400 select-none">
-                  {currencySymbol}/kg
+        {canShowCosts &&
+          (computed?.isPreferment ? (
+            <div className="space-y-1 rounded-lg border border-sky-200/80 bg-sky-50/40 p-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-medium text-sky-900">
+                  Custo calculado pela composição
                 </span>
+                {computed.cost !== null ? (
+                  <span className="font-mono font-semibold text-zinc-900 tabular-nums">
+                    {formatCurrency(
+                      isPreviewScaled ? computed.scaledCost : computed.cost,
+                      currency
+                    )}
+                  </span>
+                ) : (
+                  <span className="font-mono text-zinc-400">—</span>
+                )}
+              </div>
+              {computed.prefermentCostDetails && (
+                <div className="font-mono text-[11px] text-zinc-600">
+                  {formatW(
+                    isPreviewScaled
+                      ? computed.prefermentCostDetails.scaledFlourGrams
+                      : computed.prefermentCostDetails.flourGrams
+                  )}{" "}
+                  farinha
+                  {computed.prefermentCostDetails.flourPricePerKg !== null
+                    ? ` × ${formatCurrency(computed.prefermentCostDetails.flourPricePerKg, currency)}/kg`
+                    : " (sem preço)"}
+                  {" · "}
+                  {computed.prefermentCostDetails.waterWithoutPrice
+                    ? "água sem preço"
+                    : `${formatW(
+                        isPreviewScaled
+                          ? computed.prefermentCostDetails.scaledWaterGrams
+                          : computed.prefermentCostDetails.waterGrams
+                      )} água × ${formatCurrency(computed.prefermentCostDetails.waterPricePerKg, currency)}/kg`}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-1 rounded-lg border border-stone-200/80 bg-stone-50/60 p-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-[140px] flex-1 items-center rounded-lg border border-stone-200 bg-white focus-within:border-amber-600">
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    step="any"
+                    min="0"
+                    aria-label={`Preço por kg do ingrediente ${index + 1}`}
+                    value={displayedPrice}
+                    onChange={(e) =>
+                      onUpdateRowPrice(row, matchedCatalogPrice, e.target.value)
+                    }
+                    placeholder="Preço/kg (opcional)"
+                    className="min-w-0 flex-1 bg-transparent py-1.5 pr-1 pl-2.5 text-right font-mono text-sm text-zinc-900 tabular-nums placeholder:text-left placeholder:font-sans placeholder:text-xs placeholder:text-zinc-400 focus:outline-none"
+                  />
+                  <span className="shrink-0 pr-2.5 font-mono text-[11px] text-zinc-400 select-none">
+                    {currencySymbol}/kg
+                  </span>
+                </div>
+
+                {computed?.cost !== null && (
+                  <div className="shrink-0 text-right font-mono text-xs font-semibold text-zinc-800 tabular-nums">
+                    {formatCurrency(
+                      isPreviewScaled ? computed.scaledCost : computed.cost,
+                      currency
+                    )}
+                  </div>
+                )}
               </div>
 
-              {computed?.cost !== null && (
-                <div className="shrink-0 text-right font-mono text-xs font-semibold text-zinc-800 tabular-nums">
-                  {formatCurrency(
-                    isPreviewScaled ? computed.scaledCost : computed.cost,
-                    currency
+              {usingCatalog && (
+                <div className="text-[11px] text-emerald-700">
+                  Preço sincronizado do catálogo
+                </div>
+              )}
+              {row.isPriceOverride && (
+                <div className="flex items-center justify-between text-[11px] text-amber-800">
+                  <span>Sobrescrito nesta receita</span>
+                  {matchedCatalogPrice !== null && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateRow(row.localId, {
+                          pricePerKg: "",
+                          isPriceOverride: false,
+                        })
+                      }
+                      className="font-medium underline hover:text-amber-950"
+                    >
+                      Usar catálogo
+                    </button>
                   )}
                 </div>
               )}
             </div>
-
-            {usingCatalog && (
-              <div className="text-[11px] text-emerald-700">
-                Preço sincronizado do catálogo
-              </div>
-            )}
-            {row.isPriceOverride && (
-              <div className="flex items-center justify-between text-[11px] text-amber-800">
-                <span>Sobrescrito nesta receita</span>
-                {matchedCatalogPrice !== null && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onUpdateRow(row.localId, {
-                        pricePerKg: "",
-                        isPriceOverride: false,
-                      })
-                    }
-                    className="font-medium underline hover:text-amber-950"
-                  >
-                    Usar catálogo
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        )}
+          ))}
 
         {/* Line 4 (Escala ativa): Scaled weight & cost */}
         {isPreviewScaled && (
@@ -1124,7 +1414,7 @@ export function IngredientsSection({
               }
               disabled={
                 section
-                  ? posInSection === section.items.length - 1
+                  ? posInSection === sectionItemCount - 1
                   : index === rows.length - 1
               }
               aria-label={`Mover ingrediente ${index + 1} para baixo`}
@@ -1135,19 +1425,22 @@ export function IngredientsSection({
             </button>
           </div>
 
-          {hasGroups && namedSectionOptions.length > 0 && (
+          {sections.length > 0 && (
             <select
               aria-label={`Mover ${row.name || `ingrediente ${index + 1}`} para outra seção`}
-              value={section?.name ?? ""}
+              value={row.sectionId ?? ""}
               onChange={(e) =>
-                onUpdateRow(row.localId, { groupName: e.target.value })
+                onMoveRowToSection(
+                  row.localId,
+                  e.target.value ? e.target.value : null
+                )
               }
               className="min-h-[44px] rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-xs text-zinc-700 focus:border-amber-600 focus:bg-white focus:outline-none"
             >
               <option value="">Sem seção</option>
-              {namedSectionOptions.map((opt) => (
-                <option key={opt} value={opt}>
-                  Seção: {opt}
+              {sections.map((sec) => (
+                <option key={sec.id} value={sec.id}>
+                  Seção: {sec.name.trim() || sec.lastValidName}
                 </option>
               ))}
             </select>
@@ -1167,8 +1460,9 @@ export function IngredientsSection({
   const renderDesktopRow = (
     row: RecipeDraftIngredient,
     index: number,
-    section: EditorGroupSection<RecipeDraftIngredient> | null,
-    posInSection: number
+    section: EditorSectionMeta | null,
+    posInSection: number,
+    sectionItemCount: number
   ) => {
     const computed = scaledSummary.ingredients[index];
     const isExpanded = expandedRowId === row.localId;
@@ -1185,16 +1479,43 @@ export function IngredientsSection({
     return (
       <Fragment key={row.localId}>
         <tr
+          draggable
+          onDragStart={() => setDraggedRowId(row.localId)}
+          onDragEnd={() => setDraggedRowId(null)}
+          onDragOver={(e) => {
+            if (draggedRowId && draggedRowId !== row.localId) {
+              e.preventDefault();
+            }
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            if (draggedRowId && draggedRowId !== row.localId) {
+              onReorderRow(
+                draggedRowId,
+                row.localId,
+                section ? section.id : null
+              );
+            }
+            setDraggedRowId(null);
+          }}
           className={
-            computed?.isPreferment
-              ? "bg-sky-50/35"
-              : row.isBaseFlour && showBaseColumn
-                ? "bg-amber-50/30"
-                : "bg-white"
+            draggedRowId === row.localId
+              ? "opacity-50"
+              : computed?.isPreferment
+                ? "bg-sky-50/35"
+                : row.isBaseFlour && showBaseColumn
+                  ? "bg-amber-50/30"
+                  : "bg-white"
           }
         >
           <td className="px-3 py-2 text-center align-top">
             <div className="inline-flex items-center gap-0.5 pt-1">
+              <span
+                title="Arraste para reordenar ou mover de seção"
+                className="cursor-grab text-zinc-300 hover:text-zinc-500 active:cursor-grabbing"
+              >
+                <GripVertical className="h-3.5 w-3.5" />
+              </span>
               <button
                 type="button"
                 onClick={() =>
@@ -1213,7 +1534,7 @@ export function IngredientsSection({
                 }
                 disabled={
                   section
-                    ? posInSection === section.items.length - 1
+                    ? posInSection === sectionItemCount - 1
                     : index === rows.length - 1
                 }
                 title="Mover para baixo"
@@ -1344,77 +1665,121 @@ export function IngredientsSection({
             </td>
           )}
 
-          {canShowCosts && (
-            <>
-              <td className="w-32 px-3 py-2 align-top">
-                <div className="flex items-center rounded-lg border border-stone-200 bg-white focus-within:border-amber-600">
-                  <input
-                    type="number"
-                    step="any"
-                    min="0"
-                    aria-label={`Preço por kg do ingrediente ${index + 1}`}
-                    value={displayedPrice}
-                    onChange={(e) =>
-                      onUpdateRowPrice(row, matchedCatalogPrice, e.target.value)
-                    }
-                    placeholder="—"
-                    className="min-w-0 flex-1 bg-transparent py-1.5 pr-1 pl-2 text-right font-mono text-xs font-medium text-zinc-900 tabular-nums placeholder:text-zinc-300 focus:outline-none"
-                  />
-                  <span className="shrink-0 pr-2 font-mono text-[10px] text-zinc-400 select-none">
-                    /kg
-                  </span>
-                </div>
-                {usingCatalog && (
-                  <div className="mt-0.5 text-right font-mono text-[10px] text-emerald-700">
-                    catálogo
+          {canShowCosts &&
+            (computed?.isPreferment ? (
+              <>
+                <td className="w-36 px-3 py-2 align-top">
+                  <div
+                    title="O custo do pré-fermento é calculado automaticamente a partir da farinha e da água da composição"
+                    className="rounded-lg border border-sky-200/80 bg-sky-50/60 px-2.5 py-1.5 text-center text-[11px] font-medium text-sky-900"
+                  >
+                    calculado pela composição
                   </div>
-                )}
-                {row.isPriceOverride && (
-                  <div className="mt-0.5 flex items-center justify-end gap-1.5 text-[10px]">
-                    <span className="font-mono text-amber-800">sobrescrito</span>
-                    {matchedCatalogPrice !== null && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onUpdateRow(row.localId, {
-                            pricePerKg: "",
-                            isPriceOverride: false,
-                          })
-                        }
-                        className="text-zinc-500 underline hover:text-zinc-800"
-                      >
-                        catálogo
-                      </button>
-                    )}
-                  </div>
-                )}
-              </td>
+                </td>
 
-              <td className="w-24 px-3 py-2.5 text-right align-top font-mono text-xs tabular-nums">
-                {computed?.cost !== null ? (
-                  <div>
-                    <span
-                      className={`font-semibold ${
-                        isPreviewScaled ? "text-amber-900" : "text-zinc-800"
-                      }`}
-                    >
-                      {formatCurrency(
-                        isPreviewScaled ? computed.scaledCost : computed.cost,
-                        currency
+                <td className="w-32 px-3 py-2 text-right align-top font-mono text-xs tabular-nums">
+                  {computed.cost !== null ? (
+                    <div>
+                      <span
+                        className={`font-semibold ${
+                          isPreviewScaled ? "text-amber-900" : "text-zinc-800"
+                        }`}
+                      >
+                        {formatCurrency(
+                          isPreviewScaled ? computed.scaledCost : computed.cost,
+                          currency
+                        )}
+                      </span>
+                      {computed.prefermentCostDetails && (
+                        <div className="mt-0.5 text-[10px] font-normal text-zinc-500">
+                          {formatW(
+                            isPreviewScaled
+                              ? computed.prefermentCostDetails.scaledFlourGrams
+                              : computed.prefermentCostDetails.flourGrams
+                          )}{" "}
+                          farinha
+                          {computed.prefermentCostDetails.waterWithoutPrice
+                            ? " · água sem preço"
+                            : ""}
+                        </div>
                       )}
+                    </div>
+                  ) : (
+                    <span className="text-zinc-400">—</span>
+                  )}
+                </td>
+              </>
+            ) : (
+              <>
+                <td className="w-32 px-3 py-2 align-top">
+                  <div className="flex items-center rounded-lg border border-stone-200 bg-white focus-within:border-amber-600">
+                    <input
+                      type="number"
+                      step="any"
+                      min="0"
+                      aria-label={`Preço por kg do ingrediente ${index + 1}`}
+                      value={displayedPrice}
+                      onChange={(e) =>
+                        onUpdateRowPrice(row, matchedCatalogPrice, e.target.value)
+                      }
+                      placeholder="—"
+                      className="min-w-0 flex-1 bg-transparent py-1.5 pr-1 pl-2 text-right font-mono text-xs font-medium text-zinc-900 tabular-nums placeholder:text-zinc-300 focus:outline-none"
+                    />
+                    <span className="shrink-0 pr-2 font-mono text-[10px] text-zinc-400 select-none">
+                      /kg
                     </span>
-                    {isPreviewScaled && (
-                      <div className="text-[10px] text-zinc-400">
-                        orig: {formatCurrency(computed.cost, currency)}
-                      </div>
-                    )}
                   </div>
-                ) : (
-                  <span className="text-zinc-300">—</span>
-                )}
-              </td>
-            </>
-          )}
+                  {usingCatalog && (
+                    <div className="mt-0.5 text-right font-mono text-[10px] text-emerald-700">
+                      catálogo
+                    </div>
+                  )}
+                  {row.isPriceOverride && (
+                    <div className="mt-0.5 flex items-center justify-end gap-1.5 text-[10px]">
+                      <span className="font-mono text-amber-800">sobrescrito</span>
+                      {matchedCatalogPrice !== null && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateRow(row.localId, {
+                              pricePerKg: "",
+                              isPriceOverride: false,
+                            })
+                          }
+                          className="text-zinc-500 underline hover:text-zinc-800"
+                        >
+                          catálogo
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </td>
+
+                <td className="w-24 px-3 py-2.5 text-right align-top font-mono text-xs tabular-nums">
+                  {computed?.cost !== null ? (
+                    <div>
+                      <span
+                        className={`font-semibold ${
+                          isPreviewScaled ? "text-amber-900" : "text-zinc-800"
+                        }`}
+                      >
+                        {formatCurrency(
+                          isPreviewScaled ? computed.scaledCost : computed.cost,
+                          currency
+                        )}
+                      </span>
+                      {isPreviewScaled && (
+                        <div className="text-[10px] text-zinc-400">
+                          orig: {formatCurrency(computed.cost, currency)}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <span className="text-zinc-300">—</span>
+                  )}
+                </td>
+              </>
+            ))}
 
           <td className="w-12 px-3 py-2 text-center align-top">
             <button
@@ -2066,32 +2431,40 @@ export function IngredientsSection({
         </datalist>
       )}
 
-      <datalist id="fornolab-ingredient-groups">
-        {availableGroupOptions.map((option) => (
-          <option key={option} value={option} />
-        ))}
-      </datalist>
-
       {/* Stacked Card View (Mobile & Tablet) */}
       <div className={useWideDesktopBreakpoint ? "xl:hidden" : "md:hidden"}>
         {hasGroups ? (
           <div className="divide-y divide-stone-200">
-            {sections.map((section, sectionIndex) => (
-              <div key={section.key}>
+            {sectionBuckets.map((bucket, sectionIndex) => (
+              <div key={bucket.id}>
                 <div className="border-b border-stone-200 bg-stone-100/90 px-3.5 py-2.5">
-                  {renderGroupHeaderContent(section, sectionIndex)}
+                  {renderGroupHeaderContent(bucket.section, sectionIndex)}
                 </div>
-                <div className="divide-y divide-stone-200">
-                  {section.items.map(({ row, index }, posInSection) =>
-                    renderCardRow(row, index, section, posInSection)
-                  )}
-                </div>
+                {bucket.items.length === 0 ? (
+                  <div className="bg-stone-50/50 px-3.5 py-3 text-xs text-zinc-500">
+                    Seção vazia — adicione um item ou remova a seção.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-stone-200">
+                    {bucket.items.map(({ row, index }, posInSection) =>
+                      renderCardRow(
+                        row,
+                        index,
+                        bucket.section,
+                        posInSection,
+                        bucket.items.length
+                      )
+                    )}
+                  </div>
+                )}
               </div>
             ))}
           </div>
         ) : (
           <div className="divide-y divide-stone-200">
-            {rows.map((row, index) => renderCardRow(row, index, null, index))}
+            {rows.map((row, index) =>
+              renderCardRow(row, index, null, index, rows.length)
+            )}
           </div>
         )}
 
@@ -2215,20 +2588,54 @@ export function IngredientsSection({
           </thead>
           <tbody className="divide-y divide-stone-100">
             {hasGroups
-              ? sections.map((section, sectionIndex) => (
-                  <Fragment key={section.key}>
-                    <tr className="border-t border-stone-200 bg-stone-100/90">
+              ? sectionBuckets.map((bucket, sectionIndex) => (
+                  <Fragment key={bucket.id}>
+                    <tr
+                      onDragOver={(e) => {
+                        if (draggedRowId) e.preventDefault();
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        if (draggedRowId) {
+                          onReorderRow(
+                            draggedRowId,
+                            null,
+                            bucket.section ? bucket.section.id : null
+                          );
+                        }
+                        setDraggedRowId(null);
+                      }}
+                      className="border-t border-stone-200 bg-stone-100/90"
+                    >
                       <td colSpan={desktopColCount} className="px-3.5 py-2">
-                        {renderGroupHeaderContent(section, sectionIndex)}
+                        {renderGroupHeaderContent(bucket.section, sectionIndex)}
                       </td>
                     </tr>
-                    {section.items.map(({ row, index }, posInSection) =>
-                      renderDesktopRow(row, index, section, posInSection)
+                    {bucket.items.length === 0 ? (
+                      <tr className="bg-stone-50/40">
+                        <td
+                          colSpan={desktopColCount}
+                          className="px-4 py-3 text-xs text-zinc-500"
+                        >
+                          Seção vazia — adicione um item ou arraste um ingrediente
+                          para cá.
+                        </td>
+                      </tr>
+                    ) : (
+                      bucket.items.map(({ row, index }, posInSection) =>
+                        renderDesktopRow(
+                          row,
+                          index,
+                          bucket.section,
+                          posInSection,
+                          bucket.items.length
+                        )
+                      )
                     )}
                   </Fragment>
                 ))
               : rows.map((row, index) =>
-                  renderDesktopRow(row, index, null, index)
+                  renderDesktopRow(row, index, null, index, rows.length)
                 )}
           </tbody>
           <tfoot className="border-t border-stone-200 bg-stone-50/90 text-xs">

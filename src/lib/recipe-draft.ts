@@ -7,6 +7,7 @@ import {
   type PercentageBaseMode,
   type PrefermentType,
 } from "./constants";
+import type { EditorSectionMeta } from "./editor-groups";
 import { normalizePrefermentGroups } from "./formula";
 
 export type DraftPrefermentMode = "hydration" | "composition";
@@ -20,6 +21,7 @@ export interface RecipeDraftIngredient {
   pricePerKg: string;
   isPriceOverride: boolean;
   groupName: string;
+  sectionId?: string | null;
   ingredientType?: IngredientType | null;
   isBaseFlour: boolean;
   isPreferment?: boolean;
@@ -41,6 +43,7 @@ export interface RecipeDraftFormState {
   percentageBaseMode?: PercentageBaseMode;
   showHydrationMode?: DraftShowHydrationMode;
   prefermentGroups?: string[];
+  sections?: EditorSectionMeta[];
   yieldUnits: string;
   yieldUnitWeightGrams: string;
   yieldPanSize: string;
@@ -291,6 +294,15 @@ export function parseStoredRecipeDraft(
         state.showHydrationMode === "show" || state.showHydrationMode === "hide"
           ? state.showHydrationMode
           : "auto",
+      sections: Array.isArray(state.sections)
+        ? state.sections.filter(
+            (s): s is EditorSectionMeta =>
+              Boolean(s) &&
+              typeof s === "object" &&
+              typeof (s as EditorSectionMeta).id === "string" &&
+              typeof (s as EditorSectionMeta).name === "string"
+          )
+        : undefined,
       prefermentGroups: Array.isArray(state.prefermentGroups)
         ? normalizePrefermentGroups(
             state.prefermentGroups.filter(

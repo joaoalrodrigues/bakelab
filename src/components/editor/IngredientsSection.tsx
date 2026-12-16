@@ -3,8 +3,12 @@
 import { Fragment, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
+  BookmarkCheck,
+  ChevronDown,
+  ChevronUp,
   Coins,
   Droplets,
   FlaskConical,
@@ -17,14 +21,17 @@ import {
   Trash2,
   Ungroup,
   Wheat,
+  X,
 } from "lucide-react";
 import {
+  getIngredientTypeLabel,
   getPrefermentTypeLabel,
-  HYDRATION_CONTRIBUTION_PRESETS,
+  INGREDIENT_TYPES,
   PERCENTAGE_BASE_MODES,
   PREFERMENT_TYPES,
   SUGGESTED_INGREDIENT_GROUPS,
   type CurrencyCode,
+  type IngredientType,
   type PercentageBaseMode,
   type PrefermentType,
 } from "@/lib/constants";
@@ -40,11 +47,14 @@ import {
   type ComputedIngredient,
   type FormulaSummary,
 } from "@/lib/formula";
+import { isFlourLikeName } from "@/lib/ingredient-defaults";
 import type {
-  DraftSaltMode,
   DraftShowHydrationMode,
   RecipeDraftIngredient,
 } from "@/lib/recipe-draft";
+
+export type EditorToolPanel = "sections" | "scale" | "pricing" | null;
+type AuditCardKey = "totalHydration" | "finalHydration" | "flour" | "salt";
 
 interface IngredientsSectionProps {
   rows: RecipeDraftIngredient[];
@@ -57,18 +67,23 @@ interface IngredientsSectionProps {
   onChangeShowHydrationMode: (mode: DraftShowHydrationMode) => void;
   showMassPct: boolean;
   onToggleShowMassPct: () => void;
+  preferKg: boolean;
+  onTogglePreferKg: () => void;
   prefermentGroups: string[];
   onTogglePrefermentGroup: (groupKey: string) => void;
   currency: CurrencyCode;
   currencySymbol: string;
   currencyCode: string;
   isPro: boolean;
-  catalogItems: Array<{ name: string; pricePerKg: number | null }>;
+  catalogItems: Array<{
+    name: string;
+    pricePerKg: number | null;
+    ingredientType?: string | null;
+    hydrationContributionPct?: number | null;
+  }>;
   catalogPriceMap: Map<string, number>;
-  showPricing: boolean;
-  onTogglePricing: () => void;
-  isScaleOpen: boolean;
-  onToggleScale: () => void;
+  activeToolPanel: EditorToolPanel;
+  onToggleToolPanel: (panel: Exclude<EditorToolPanel, null>) => void;
   previewScaleFactor: number;
   previewTargetWeight: string;
   isPreviewScaled: boolean;
@@ -77,8 +92,13 @@ interface IngredientsSectionProps {
   onResetPreviewScale: () => void;
   onUpdateRow: (
     localId: string,
-    patch: Partial<Omit<RecipeDraftIngredient, "localId">>
+    patch: Partial<Omit<RecipeDraftIngredient, "localId">>,
+    options?: { markManual?: boolean }
   ) => void;
+  onRestoreRowDefault: (localId: string) => void;
+  onSaveRowToCatalog: (
+    row: RecipeDraftIngredient
+  ) => Promise<{ ok: boolean; error?: string }>;
   onUpdateRowPrice: (
     row: RecipeDraftIngredient,
     catalogPrice: number | null,
@@ -105,6 +125,8 @@ export function IngredientsSection({
   onChangeShowHydrationMode,
   showMassPct,
   onToggleShowMassPct,
+  preferKg,
+  onTogglePreferKg,
   prefermentGroups,
   onTogglePrefermentGroup,
   currency,
@@ -113,10 +135,8 @@ export function IngredientsSection({
   isPro,
   catalogItems,
   catalogPriceMap,
-  showPricing,
-  onTogglePricing,
-  isScaleOpen,
-  onToggleScale,
+  activeToolPanel,
+  onToggleToolPanel,
   previewScaleFactor,
   previewTargetWeight,
   isPreviewScaled,
@@ -124,6 +144,8 @@ export function IngredientsSection({
   onTargetWeightChange,
   onResetPreviewScale,
   onUpdateRow,
+  onRestoreRowDefault,
+  onSaveRowToCatalog,
   onUpdateRowPrice,
   onAddRow,
   onAddGroupRow,
@@ -134,18 +156,23 @@ export function IngredientsSection({
   onUngroupSection,
   onMoveGroup,
 }: IngredientsSectionProps) {
-  const [showNewGroupPrompt, setShowNewGroupPrompt] = useState(false);
   const [newGroupName, setNewGroupName] = useState("");
-  const [showProCostHint, setShowProCostHint] = useState(false);
-  const [expandedRowIds, setExpandedRowIds] = useState<Record<string, boolean>>(
-    {}
+  const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
+  const [activeAuditCard, setActiveAuditCard] = useState<AuditCardKey | null>(
+    null
   );
+  const [catalogSaveFeedback, setCatalogSaveFeedback] = useState<{
+    localId: string;
+    message: string;
+    isError?: boolean;
+  } | null>(null);
 
   const toggleRowDetails = (localId: string) => {
-    setExpandedRowIds((prev) => ({ ...prev, [localId]: !prev[localId] }));
+    setExpandedRowId((prev) => (prev === localId ? null : localId));
   };
 
-  const canShowCosts = isPro && showPricing;
+  const canShowCosts = isPro && activeToolPanel === "pricing";
+  const showScaleColumn = activeToolPanel === "scale" && isPreviewScaled;
   const showBaseColumn = percentageBaseMode !== "total_weight";
   const showDualMassColumn =
     showMassPct && percentageBaseMode !== "total_weight";
@@ -164,8 +191,10 @@ export function IngredientsSection({
           ? "Farinha Total (100%)"
           : "Farinha Base (100%)";
 
+  const formatW = (grams: number) => formatGrams(grams, { preferKg });
+
   const useWideDesktopBreakpoint =
-    canShowCosts || isScaleOpen || showDualMassColumn;
+    canShowCosts || showScaleColumn || showDualMassColumn;
 
   const sections: EditorGroupSection<RecipeDraftIngredient>[] = useMemo(
     () => groupEditorRows(rows),
@@ -207,7 +236,42 @@ export function IngredientsSection({
     if (!clean) return;
     onAddGroupRow(clean);
     setNewGroupName("");
-    setShowNewGroupPrompt(false);
+  };
+
+  const handleSaveCatalogRow = async (row: RecipeDraftIngredient) => {
+    const res = await onSaveRowToCatalog(row);
+    setCatalogSaveFeedback({
+      localId: row.localId,
+      message: res.ok
+        ? `"${row.name.trim()}" salvo em Meus Insumos.`
+        : (res.error ?? "Erro ao salvar no catálogo."),
+      isError: !res.ok,
+    });
+  };
+
+  const getSanityWarnings = (
+    row: RecipeDraftIngredient,
+    computed?: ComputedIngredient
+  ): string[] => {
+    if (!computed?.isPreferment || !computed.prefermentBreakdown) return [];
+    const warnings: string[] = [];
+    if (isFlourLikeName(row.name)) {
+      warnings.push(
+        `"${row.name.trim()}" tem nome de farinha, mas está marcado como pré-fermento.`
+      );
+    }
+    const pffRatio =
+      baseSummary.totalFlourGrams > 0
+        ? (computed.prefermentBreakdown.flourGrams /
+            baseSummary.totalFlourGrams) *
+          100
+        : 0;
+    if (pffRatio > 40) {
+      warnings.push(
+        `Este pré-fermento concentra ${formatPct(pffRatio)} da farinha total. É isso mesmo?`
+      );
+    }
+    return warnings;
   };
 
   const renderGroupHeaderContent = (
@@ -250,8 +314,8 @@ export function IngredientsSection({
             </span>
           )}
           {isPrefermentSection && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-900">
-              <FlaskConical className="h-3 w-3 text-sky-700" />
+            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-900">
+              <FlaskConical className="h-3 w-3 shrink-0 text-sky-700" />
               Pré-fermento
               {groupSummary?.prefermentHydrationPct !== null &&
                 groupSummary?.prefermentHydrationPct !== undefined && (
@@ -264,7 +328,7 @@ export function IngredientsSection({
             </span>
           )}
           <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
-            {formatGrams(subtotalWeight)} · {formatPct(subtotalPct)}
+            {formatW(subtotalWeight)} · {formatPct(subtotalPct)}
             {showDualMassColumn && subtotalMassPct !== null && (
               <> ({formatPct(subtotalMassPct)} massa)</>
             )}
@@ -336,65 +400,105 @@ export function IngredientsSection({
     );
   };
 
-  const hasCustomTechnicalConfig = (row: RecipeDraftIngredient): boolean =>
-    Boolean(row.isPreferment) ||
-    Boolean(row.hydrationContributionPct?.trim()) ||
-    (row.isSaltMode !== undefined && row.isSaltMode !== "auto");
-
-  const renderTechnicalMetaLine = (
+  const renderInlineTypeAndMeta = (
     row: RecipeDraftIngredient,
     computed?: ComputedIngredient
   ) => {
-    if (!computed) return null;
-    if (computed.isPreferment && computed.prefermentBreakdown) {
-      const b = computed.prefermentBreakdown;
-      return (
-        <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-sky-800">
-          <span className="inline-flex items-center gap-1 rounded border border-sky-200 bg-sky-50 px-1.5 py-0 text-[10px] font-semibold">
-            <FlaskConical className="h-2.5 w-2.5" />
-            {getPrefermentTypeLabel(b.prefermentType)}
-            {b.hydrationPct !== null ? ` · ${formatPct(b.hydrationPct)}` : ""}
-          </span>
-          <span className="text-zinc-500">
-            {formatGrams(isPreviewScaled ? b.scaledFlourGrams : b.flourGrams)} farinha +{" "}
-            {formatGrams(isPreviewScaled ? b.scaledWaterGrams : b.waterGrams)} água
-          </span>
-        </div>
-      );
-    }
+    const activeType: IngredientType =
+      row.ingredientType ?? computed?.effectiveIngredientType ?? "other";
+    const showFreeMissingWaterHint =
+      !isPro &&
+      Boolean(computed?.isKnownLiquidWithoutHydration) &&
+      row.hydrationContributionPct?.trim() !== "0";
+    const showProUnknownHint =
+      isPro &&
+      row.name.trim().length > 0 &&
+      !row.ingredientType &&
+      computed?.effectiveIngredientType === "other";
 
-    const badges: string[] = [];
-    if (
-      row.hydrationContributionPct?.trim() &&
-      computed.effectiveHydrationContributionPct > 0
-    ) {
-      badges.push(
-        `Hidratação: ${computed.effectiveHydrationContributionPct}% (${formatGrams(
-          isPreviewScaled
-            ? computed.scaledEffectiveWaterGrams
-            : computed.effectiveWaterGrams
-        )} água)`
-      );
-    } else if (row.hydrationContributionPct?.trim() === "0") {
-      badges.push("Fora da hidratação");
-    }
-    if (row.isSaltMode === "yes") {
-      badges.push("Sal");
-    } else if (row.isSaltMode === "no") {
-      badges.push("Não é sal");
-    }
-
-    if (badges.length === 0) return null;
     return (
-      <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-zinc-500">
-        {badges.map((text) => (
-          <span
-            key={text}
-            className="rounded border border-stone-200 bg-stone-50 px-1.5 py-0.5"
-          >
-            {text}
+      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+        <select
+          aria-label={`Tipo do ingrediente ${row.name || "novo"}`}
+          value={activeType}
+          onChange={(e) =>
+            onUpdateRow(row.localId, {
+              ingredientType: e.target.value as IngredientType,
+            })
+          }
+          className={`rounded-md border px-1.5 py-0.5 text-[11px] font-medium focus:outline-none ${
+            activeType === "preferment"
+              ? "border-sky-300 bg-sky-50 text-sky-900"
+              : activeType === "flour"
+                ? "border-amber-300 bg-amber-50/80 text-amber-950"
+                : activeType === "salt"
+                  ? "border-zinc-300 bg-zinc-100 text-zinc-800"
+                  : "border-stone-200 bg-stone-50 text-zinc-700"
+          }`}
+        >
+          {INGREDIENT_TYPES.map((t) => (
+            <option key={t.value} value={t.value}>
+              {t.label}
+            </option>
+          ))}
+        </select>
+
+        {computed?.isPreferment && computed.prefermentBreakdown ? (
+          <span className="inline-flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-sky-900">
+            <span className="whitespace-nowrap rounded border border-sky-200 bg-sky-50 px-1.5 py-0 text-[10px] font-semibold">
+              {getPrefermentTypeLabel(
+                computed.prefermentBreakdown.prefermentType
+              )}
+              {computed.prefermentBreakdown.hydrationPct !== null
+                ? ` · ${formatPct(computed.prefermentBreakdown.hydrationPct)}`
+                : ""}
+            </span>
+            <span className="whitespace-nowrap text-zinc-600">
+              {formatW(
+                isPreviewScaled
+                  ? computed.prefermentBreakdown.scaledFlourGrams
+                  : computed.prefermentBreakdown.flourGrams
+              )}{" "}
+              farinha +{" "}
+              {formatW(
+                isPreviewScaled
+                  ? computed.prefermentBreakdown.scaledWaterGrams
+                  : computed.prefermentBreakdown.waterGrams
+              )}{" "}
+              água
+            </span>
           </span>
-        ))}
+        ) : computed && computed.effectiveWaterGrams > 0 ? (
+          <span className="whitespace-nowrap font-mono text-[11px] text-sky-800 tabular-nums">
+            ·{" "}
+            {formatW(
+              isPreviewScaled
+                ? computed.scaledEffectiveWaterGrams
+                : computed.effectiveWaterGrams
+            )}{" "}
+            de água ({formatPct(computed.effectiveHydrationContributionPct).replace(",0%", "%")})
+          </span>
+        ) : null}
+
+        {showFreeMissingWaterHint && (
+          <button
+            type="button"
+            onClick={() => setExpandedRowId(row.localId)}
+            className="whitespace-nowrap rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-900 hover:bg-amber-100"
+          >
+            água não definida
+          </button>
+        )}
+
+        {showProUnknownHint && (
+          <button
+            type="button"
+            onClick={() => setExpandedRowId(row.localId)}
+            className="whitespace-nowrap rounded border border-stone-300 bg-stone-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-700 hover:bg-stone-200"
+          >
+            tipo?
+          </button>
+        )}
       </div>
     );
   };
@@ -403,7 +507,9 @@ export function IngredientsSection({
     row: RecipeDraftIngredient,
     computed?: ComputedIngredient
   ) => {
-    const isPreferment = Boolean(row.isPreferment);
+    const activeType: IngredientType =
+      row.ingredientType ?? computed?.effectiveIngredientType ?? "other";
+    const isPreferment = activeType === "preferment" || Boolean(row.isPreferment);
     const prefermentMode = row.prefermentMode ?? "hydration";
     const parsedFlour = parseFloat(
       (row.prefermentFlourGrams ?? "").replace(",", ".")
@@ -421,48 +527,67 @@ export function IngredientsSection({
       Number.isFinite(parsedWeight) &&
       compositionSum > parsedWeight + 0.01;
 
+    const showHydrationControl =
+      !isPreferment &&
+      activeType !== "flour" &&
+      activeType !== "salt" &&
+      activeType !== "yeast";
+
+    const sanityWarnings = getSanityWarnings(row, computed);
+    const rowFeedback =
+      catalogSaveFeedback?.localId === row.localId ? catalogSaveFeedback : null;
+
     return (
-      <div className="space-y-3 rounded-lg border border-stone-200 bg-stone-50/85 p-3 text-xs">
+      <div className="space-y-3 rounded-lg border border-stone-200 bg-stone-50/90 p-3 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-zinc-800">
-            <input
-              type="checkbox"
-              checked={isPreferment}
-              onChange={(e) => {
-                const checked = e.target.checked;
-                onUpdateRow(row.localId, {
-                  isPreferment: checked,
-                  ...(checked
-                    ? {
-                        isBaseFlour: false,
-                        prefermentType: row.prefermentType ?? "levain",
-                        prefermentMode: row.prefermentMode ?? "hydration",
-                        prefermentHydrationPct:
-                          row.prefermentHydrationPct || "100",
-                      }
-                    : {}),
-                });
-              }}
-              className="h-3.5 w-3.5 rounded border-stone-300 text-sky-700 focus:ring-sky-600"
-            />
-            <FlaskConical className="h-3.5 w-3.5 text-sky-700" />
-            <span>
-              Marcar como pré-fermento (levain, poolish, biga, esponja)
-            </span>
-          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 font-medium text-zinc-700">
+              <span>Tipo:</span>
+              <select
+                value={activeType}
+                onChange={(e) =>
+                  onUpdateRow(row.localId, {
+                    ingredientType: e.target.value as IngredientType,
+                  })
+                }
+                className="rounded-md border border-stone-300 bg-white px-2 py-1 text-xs font-medium text-zinc-900 focus:border-amber-600 focus:outline-none"
+              >
+                {INGREDIENT_TYPES.map((t) => (
+                  <option key={t.value} value={t.value}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {activeType === "flour" && (
+              <span className="text-[11px] text-zinc-500">
+                Farinhas contribuem 0% de água e contam na Farinha Total quando
+                marcadas como Base.
+              </span>
+            )}
+            {activeType === "salt" && (
+              <span className="text-[11px] text-zinc-500">
+                Contabilizado automaticamente no cartão de Sal (% da farinha
+                total).
+              </span>
+            )}
+          </div>
+
           <button
             type="button"
-            onClick={() => toggleRowDetails(row.localId)}
+            onClick={() => setExpandedRowId(null)}
             className="text-[11px] font-medium text-zinc-500 hover:text-zinc-900"
           >
             Fechar
           </button>
         </div>
 
-        {isPreferment ? (
+        {isPreferment && (
           <div className="space-y-2.5 border-t border-stone-200/80 pt-2.5">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-medium text-zinc-600">Tipo:</span>
+              <span className="text-[11px] font-medium text-zinc-600">
+                Pré-fermento:
+              </span>
               {PREFERMENT_TYPES.map((typeOption) => {
                 const active =
                   (row.prefermentType ?? "levain") === typeOption.value;
@@ -514,7 +639,9 @@ export function IngredientsSection({
                         computed?.prefermentBreakdown?.hydrationPct !== undefined
                           ? String(
                               Number(
-                                computed.prefermentBreakdown.hydrationPct.toFixed(1)
+                                computed.prefermentBreakdown.hydrationPct.toFixed(
+                                  1
+                                )
                               )
                             )
                           : "100"),
@@ -576,10 +703,9 @@ export function IngredientsSection({
                   </div>
                 </label>
                 {computed?.prefermentBreakdown && (
-                  <span className="font-mono text-[11px] text-sky-900">
-                    → {formatGrams(computed.prefermentBreakdown.flourGrams)}{" "}
-                    farinha +{" "}
-                    {formatGrams(computed.prefermentBreakdown.waterGrams)} água
+                  <span className="whitespace-nowrap font-mono text-[11px] text-sky-900">
+                    → {formatW(computed.prefermentBreakdown.flourGrams)} farinha +{" "}
+                    {formatW(computed.prefermentBreakdown.waterGrams)} água
                   </span>
                 )}
               </div>
@@ -632,7 +758,7 @@ export function IngredientsSection({
 
                   {computed?.prefermentBreakdown?.hydrationPct !== null &&
                     computed?.prefermentBreakdown?.hydrationPct !== undefined && (
-                      <span className="font-mono text-[11px] text-sky-900">
+                      <span className="whitespace-nowrap font-mono text-[11px] text-sky-900">
                         Hidr. equiv.:{" "}
                         {formatPct(computed.prefermentBreakdown.hydrationPct)}
                       </span>
@@ -642,8 +768,8 @@ export function IngredientsSection({
                 {compositionExceedsWeight && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-950">
                     <span>
-                      Farinha + água ({formatGrams(compositionSum)}) ultrapassa o
-                      peso do item ({formatGrams(parsedWeight || 0)}).
+                      Farinha + água ({formatW(compositionSum)}) ultrapassa o
+                      peso do item ({formatW(parsedWeight || 0)}).
                     </span>
                     <button
                       type="button"
@@ -654,98 +780,101 @@ export function IngredientsSection({
                       }
                       className="rounded border border-amber-300 bg-white px-2 py-0.5 font-semibold text-amber-900 hover:bg-amber-100"
                     >
-                      Ajustar peso para {formatGrams(compositionSum)}
+                      Ajustar peso para {formatW(compositionSum)}
                     </button>
                   </div>
                 )}
               </div>
             )}
+
+            {sanityWarnings.length > 0 && (
+              <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50/90 px-2.5 py-2 text-[11px] text-amber-950">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
+                <div className="space-y-0.5">
+                  {sanityWarnings.map((w) => (
+                    <div key={w}>{w}</div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
-        ) : (
-          <div className="flex flex-wrap items-center gap-4 border-t border-stone-200/80 pt-2.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1 font-medium text-zinc-700">
+        )}
+
+        {showHydrationControl && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-stone-200/80 pt-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <label className="flex items-center gap-2 font-medium text-zinc-700">
                 <Droplets className="h-3.5 w-3.5 text-sky-700" />
-                Água na hidratação:
-              </span>
-              <div className="flex flex-wrap items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateRow(row.localId, { hydrationContributionPct: "" })
-                  }
-                  className={`rounded border px-2 py-0.5 text-[11px] ${
-                    !row.hydrationContributionPct?.trim()
-                      ? "border-zinc-900 bg-zinc-900 text-white"
-                      : "border-stone-200 bg-white text-zinc-600 hover:bg-stone-100"
-                  }`}
-                >
-                  Auto ({computed?.effectiveHydrationContributionPct ?? 0}%)
-                </button>
-                {HYDRATION_CONTRIBUTION_PRESETS.map((preset) => {
-                  const active =
-                    row.hydrationContributionPct?.trim() ===
-                    String(preset.value);
-                  return (
-                    <button
-                      key={preset.value}
-                      type="button"
-                      onClick={() =>
-                        onUpdateRow(row.localId, {
-                          hydrationContributionPct: String(preset.value),
-                        })
-                      }
-                      className={`rounded border px-2 py-0.5 text-[11px] ${
-                        active
-                          ? "border-sky-300 bg-sky-100 text-sky-950 font-medium"
-                          : "border-stone-200 bg-white text-zinc-600 hover:bg-stone-100"
-                      }`}
-                    >
-                      {preset.label}
-                    </button>
-                  );
-                })}
-                <div className="flex items-center rounded border border-stone-200 bg-white">
+                <span>Água neste ingrediente:</span>
+                <div className="flex items-center rounded-md border border-stone-300 bg-white focus-within:border-sky-600">
                   <input
                     type="number"
                     min="0"
                     max="100"
-                    step="1"
-                    placeholder="%"
-                    aria-label="Porcentagem personalizada de água"
-                    value={row.hydrationContributionPct ?? ""}
+                    step="any"
+                    aria-label="Água neste ingrediente (%)"
+                    value={
+                      row.hydrationContributionPct?.trim()
+                        ? row.hydrationContributionPct
+                        : String(computed?.effectiveHydrationContributionPct ?? 0)
+                    }
                     onChange={(e) =>
                       onUpdateRow(row.localId, {
                         hydrationContributionPct: e.target.value,
                       })
                     }
-                    className="w-12 bg-transparent px-1.5 py-0.5 text-right font-mono text-[11px] text-zinc-900 focus:outline-none"
+                    className="w-16 bg-transparent px-2 py-1 text-right font-mono text-xs font-semibold text-zinc-900 focus:outline-none"
                   />
-                  <span className="pr-1.5 font-mono text-[10px] text-zinc-400">
+                  <span className="pr-2 font-mono text-[11px] text-zinc-400">
                     %
                   </span>
                 </div>
-              </div>
+              </label>
+
+              <button
+                type="button"
+                onClick={() => onRestoreRowDefault(row.localId)}
+                className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-700 hover:bg-stone-100"
+              >
+                <RotateCcw className="h-3 w-3" />
+                Restaurar padrão
+              </button>
             </div>
 
-            <label className="flex items-center gap-1.5 text-zinc-700">
-              <span className="font-medium">Sal:</span>
-              <select
-                value={row.isSaltMode ?? "auto"}
-                onChange={(e) =>
-                  onUpdateRow(row.localId, {
-                    isSaltMode: e.target.value as DraftSaltMode,
-                  })
-                }
-                className="rounded border border-stone-200 bg-white px-2 py-0.5 text-[11px] text-zinc-800 focus:border-amber-600 focus:outline-none"
+            {isPro ? (
+              <button
+                type="button"
+                onClick={() => handleSaveCatalogRow(row)}
+                disabled={!row.name.trim()}
+                className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-900 hover:bg-emerald-100 disabled:opacity-40"
               >
-                <option value="auto">
-                  Auto ({computed?.effectiveIsSalt ? "sim" : "não"})
-                </option>
-                <option value="yes">Sim (conta como sal)</option>
-                <option value="no">Não</option>
-              </select>
-            </label>
+                <BookmarkCheck className="h-3 w-3" />
+                Salvar em Meus Insumos
+              </button>
+            ) : (
+              <span className="text-[11px] text-zinc-500">
+                Catálogo automático de fração de água faz parte do{" "}
+                <Link
+                  href="/conta"
+                  className="font-medium text-amber-800 underline hover:text-amber-950"
+                >
+                  Plano PRO
+                </Link>
+                .
+              </span>
+            )}
+          </div>
+        )}
+
+        {rowFeedback && (
+          <div
+            className={`rounded-md border px-2.5 py-1 text-[11px] font-medium ${
+              rowFeedback.isError
+                ? "border-rose-200 bg-rose-50 text-rose-700"
+                : "border-emerald-200 bg-emerald-50 text-emerald-800"
+            }`}
+          >
+            {rowFeedback.message}
           </div>
         )}
       </div>
@@ -759,8 +888,7 @@ export function IngredientsSection({
     posInSection: number
   ) => {
     const computed = scaledSummary.ingredients[index];
-    const isExpanded = Boolean(expandedRowIds[row.localId]);
-    const hasCustomTech = hasCustomTechnicalConfig(row);
+    const isExpanded = expandedRowId === row.localId;
     const matchedCatalogPrice = isPro
       ? (catalogPriceMap.get(normalizeIngredientName(row.name)) ?? null)
       : null;
@@ -769,12 +897,13 @@ export function IngredientsSection({
     const displayedPrice = usingCatalog
       ? String(matchedCatalogPrice)
       : row.pricePerKg;
+    const sanityWarnings = getSanityWarnings(row, computed);
 
     return (
       <div
         key={row.localId}
         className={`space-y-2.5 p-3.5 ${
-          row.isPreferment
+          computed?.isPreferment
             ? "bg-sky-50/35"
             : row.isBaseFlour && showBaseColumn
               ? "bg-amber-50/35"
@@ -796,26 +925,20 @@ export function IngredientsSection({
               onUpdateRow(row.localId, { name: e.target.value })
             }
             placeholder="Ex: Farinha T65, Água, Levain..."
-            className="min-w-0 flex-1 rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm sm:text-base text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none"
+            className="min-w-0 flex-1 rounded-lg border border-stone-200 bg-white px-3 py-2 text-base text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none"
           />
           <button
             type="button"
             onClick={() => toggleRowDetails(row.localId)}
             aria-expanded={isExpanded}
-            title="Pré-fermento, hidratação e sal"
-            className={`inline-flex min-h-[42px] min-w-[42px] shrink-0 items-center justify-center rounded-lg border transition-colors ${
-              row.isPreferment
-                ? "border-sky-300 bg-sky-50 text-sky-800"
-                : hasCustomTech || isExpanded
-                  ? "border-amber-300 bg-amber-50 text-amber-800"
-                  : "border-stone-200 bg-white text-zinc-400 hover:bg-stone-50 hover:text-zinc-700"
+            title="Ajustes do ingrediente"
+            className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border transition-colors ${
+              isExpanded
+                ? "border-amber-300 bg-amber-50 text-amber-800"
+                : "border-stone-200 bg-white text-zinc-500 hover:bg-stone-50 hover:text-zinc-800"
             }`}
           >
-            {row.isPreferment ? (
-              <FlaskConical className="h-4 w-4" />
-            ) : (
-              <SlidersHorizontal className="h-4 w-4" />
-            )}
+            <SlidersHorizontal className="h-4 w-4" />
           </button>
           <button
             type="button"
@@ -823,13 +946,20 @@ export function IngredientsSection({
             disabled={rows.length <= 1}
             aria-label={`Remover ingrediente ${index + 1}`}
             title="Remover ingrediente"
-            className="inline-flex min-h-[42px] min-w-[42px] shrink-0 items-center justify-center rounded-lg border border-stone-200 bg-white text-zinc-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-30"
+            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-stone-200 bg-white text-zinc-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-30"
           >
             <Trash2 className="h-4 w-4" />
           </button>
         </div>
 
-        {renderTechnicalMetaLine(row, computed)}
+        {renderInlineTypeAndMeta(row, computed)}
+
+        {sanityWarnings.length > 0 && !isExpanded && (
+          <div className="flex items-start gap-1.5 rounded-md border border-amber-300 bg-amber-50/80 px-2.5 py-1.5 text-[11px] text-amber-950">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
+            <span>{sanityWarnings[0]}</span>
+          </div>
+        )}
 
         {/* Line 2: Weight + % + Base */}
         <div className="flex flex-wrap items-center gap-2">
@@ -866,7 +996,7 @@ export function IngredientsSection({
             )}
           </div>
 
-          {showBaseColumn && !row.isPreferment && (
+          {showBaseColumn && computed?.isBaseEligible && (
             <button
               type="button"
               aria-pressed={row.isBaseFlour}
@@ -875,7 +1005,7 @@ export function IngredientsSection({
                   isBaseFlour: !row.isBaseFlour,
                 })
               }
-              className={`inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+              className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
                 row.isBaseFlour
                   ? "border-amber-300 bg-amber-100/80 text-amber-950"
                   : "border-stone-200 bg-white text-zinc-600 hover:bg-stone-50"
@@ -883,7 +1013,11 @@ export function IngredientsSection({
             >
               <Wheat className="h-3.5 w-3.5" />
               <span className="font-mono text-xs">
-                {row.isBaseFlour ? "100% Base" : "Base"}
+                {row.isBaseFlour
+                  ? computed.isSingleBase100
+                    ? "100%"
+                    : "Base"
+                  : "Base"}
               </span>
             </button>
           )}
@@ -954,9 +1088,9 @@ export function IngredientsSection({
         {/* Line 4 (Escala ativa): Scaled weight & cost */}
         {isPreviewScaled && (
           <div className="flex items-center justify-between rounded-md bg-amber-50/80 px-2.5 py-1 text-xs text-amber-900">
-            <span>Na escala ({previewScaleFactor.toFixed(2)}x):</span>
+            <span>Na escala ({previewScaleFactor.toFixed(2).replace(".", ",")}x):</span>
             <span className="font-mono font-semibold tabular-nums">
-              {formatGrams(computed?.scaledWeightGrams ?? 0)}
+              {formatW(computed?.scaledWeightGrams ?? 0)}
               {canShowCosts && computed?.scaledCost !== null && (
                 <> · {formatCurrency(computed.scaledCost, currency)}</>
               )}
@@ -974,12 +1108,10 @@ export function IngredientsSection({
                   ? onMoveRowInGroup(index, -1)
                   : onMoveRow(index, -1)
               }
-              disabled={
-                section ? posInSection === 0 : index === 0
-              }
+              disabled={section ? posInSection === 0 : index === 0}
               aria-label={`Mover ingrediente ${index + 1} para cima`}
               title="Mover para cima"
-              className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg border border-stone-200 bg-white text-zinc-600 hover:bg-stone-100 hover:text-zinc-900 disabled:opacity-30"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-stone-200 bg-white text-zinc-600 hover:bg-stone-100 hover:text-zinc-900 disabled:opacity-30"
             >
               <ArrowUp className="h-3.5 w-3.5" />
             </button>
@@ -997,7 +1129,7 @@ export function IngredientsSection({
               }
               aria-label={`Mover ingrediente ${index + 1} para baixo`}
               title="Mover para baixo"
-              className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg border border-stone-200 bg-white text-zinc-600 hover:bg-stone-100 hover:text-zinc-900 disabled:opacity-30"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-stone-200 bg-white text-zinc-600 hover:bg-stone-100 hover:text-zinc-900 disabled:opacity-30"
             >
               <ArrowDown className="h-3.5 w-3.5" />
             </button>
@@ -1010,7 +1142,7 @@ export function IngredientsSection({
               onChange={(e) =>
                 onUpdateRow(row.localId, { groupName: e.target.value })
               }
-              className="rounded-lg border border-stone-200 bg-stone-50 px-2 py-1.5 text-xs text-zinc-700 focus:border-amber-600 focus:bg-white focus:outline-none"
+              className="min-h-[44px] rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-xs text-zinc-700 focus:border-amber-600 focus:bg-white focus:outline-none"
             >
               <option value="">Sem seção</option>
               {namedSectionOptions.map((opt) => (
@@ -1029,7 +1161,7 @@ export function IngredientsSection({
     5 +
     (showBaseColumn ? 1 : 0) +
     (showDualMassColumn ? 1 : 0) +
-    (isScaleOpen ? 1 : 0) +
+    (showScaleColumn ? 1 : 0) +
     (canShowCosts ? 2 : 0);
 
   const renderDesktopRow = (
@@ -1039,8 +1171,7 @@ export function IngredientsSection({
     posInSection: number
   ) => {
     const computed = scaledSummary.ingredients[index];
-    const isExpanded = Boolean(expandedRowIds[row.localId]);
-    const hasCustomTech = hasCustomTechnicalConfig(row);
+    const isExpanded = expandedRowId === row.localId;
     const matchedCatalogPrice = isPro
       ? (catalogPriceMap.get(normalizeIngredientName(row.name)) ?? null)
       : null;
@@ -1049,20 +1180,21 @@ export function IngredientsSection({
     const displayedPrice = usingCatalog
       ? String(matchedCatalogPrice)
       : row.pricePerKg;
+    const sanityWarnings = getSanityWarnings(row, computed);
 
     return (
       <Fragment key={row.localId}>
         <tr
           className={
-            row.isPreferment
+            computed?.isPreferment
               ? "bg-sky-50/35"
               : row.isBaseFlour && showBaseColumn
                 ? "bg-amber-50/30"
                 : "bg-white"
           }
         >
-          <td className="px-3 py-2 text-center">
-            <div className="inline-flex items-center gap-0.5">
+          <td className="px-3 py-2 text-center align-top">
+            <div className="inline-flex items-center gap-0.5 pt-1">
               <button
                 type="button"
                 onClick={() =>
@@ -1092,7 +1224,7 @@ export function IngredientsSection({
             </div>
           </td>
 
-          <td className="px-3 py-2">
+          <td className="min-w-[240px] px-3 py-2 align-top">
             <div className="flex items-center gap-1.5">
               <input
                 type="text"
@@ -1102,36 +1234,37 @@ export function IngredientsSection({
                     : undefined
                 }
                 value={row.name}
+                title={row.name}
                 onChange={(e) =>
                   onUpdateRow(row.localId, { name: e.target.value })
                 }
                 placeholder="Ex: Farinha T65, Água, Levain..."
-                className="w-full rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none"
+                className="min-w-[180px] flex-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none"
               />
               <button
                 type="button"
                 onClick={() => toggleRowDetails(row.localId)}
                 aria-expanded={isExpanded}
-                title="Configurar pré-fermento, água ou sal"
+                title="Ajustes do ingrediente"
                 className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors ${
-                  row.isPreferment
-                    ? "border-sky-300 bg-sky-50 text-sky-800 hover:bg-sky-100"
-                    : hasCustomTech || isExpanded
-                      ? "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
-                      : "border-stone-200 bg-white text-zinc-400 hover:bg-stone-50 hover:text-zinc-700"
+                  isExpanded
+                    ? "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                    : "border-stone-200 bg-white text-zinc-500 hover:bg-stone-50 hover:text-zinc-800"
                 }`}
               >
-                {row.isPreferment ? (
-                  <FlaskConical className="h-3.5 w-3.5" />
-                ) : (
-                  <SlidersHorizontal className="h-3.5 w-3.5" />
-                )}
+                <SlidersHorizontal className="h-3.5 w-3.5" />
               </button>
             </div>
-            {renderTechnicalMetaLine(row, computed)}
+            {renderInlineTypeAndMeta(row, computed)}
+            {sanityWarnings.length > 0 && !isExpanded && (
+              <div className="mt-1 flex items-start gap-1.5 rounded border border-amber-300 bg-amber-50/80 px-2 py-1 text-[11px] text-amber-950">
+                <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-amber-700" />
+                <span>{sanityWarnings[0]}</span>
+              </div>
+            )}
           </td>
 
-          <td className="px-3 py-2">
+          <td className="w-32 px-3 py-2 align-top">
             <div className="flex items-center rounded-lg border border-stone-200 bg-white focus-within:border-amber-600">
               <input
                 type="number"
@@ -1152,58 +1285,68 @@ export function IngredientsSection({
             </div>
           </td>
 
-          {isScaleOpen && (
-            <td className="px-3 py-2 text-right font-mono text-sm font-semibold text-amber-900 tabular-nums">
-              {formatGrams(computed?.scaledWeightGrams ?? 0)}
+          {showScaleColumn && (
+            <td className="w-28 px-3 py-2.5 text-right align-top font-mono text-sm font-semibold text-amber-900 tabular-nums">
+              {formatW(computed?.scaledWeightGrams ?? 0)}
             </td>
           )}
 
           {showBaseColumn && (
-            <td className="px-3 py-2 text-center">
-              {row.isPreferment ? (
-                <button
-                  type="button"
-                  onClick={() => toggleRowDetails(row.localId)}
-                  className="inline-flex items-center gap-1 rounded-full border border-sky-300 bg-sky-100/80 px-2.5 py-1 font-mono text-[11px] font-medium text-sky-950 hover:bg-sky-200/70"
-                >
-                  <FlaskConical className="h-3 w-3" />
-                  <span>Pré-f.</span>
-                </button>
-              ) : (
+            <td className="w-24 px-3 py-2 text-center align-top">
+              {computed?.isPreferment ? (
+                <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-sky-200 bg-sky-50 px-2 py-1 font-mono text-[11px] font-medium text-sky-900">
+                  Pré-f.
+                </span>
+              ) : computed?.isBaseEligible ? (
                 <button
                   type="button"
                   aria-pressed={row.isBaseFlour}
+                  title={
+                    percentageBaseMode === "custom_base"
+                      ? "Incluir na Base Selecionada (100%)"
+                      : "Marcar como Farinha Base (100%)"
+                  }
                   onClick={() =>
                     onUpdateRow(row.localId, {
                       isBaseFlour: !row.isBaseFlour,
                     })
                   }
-                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-mono text-[11px] font-medium transition-colors ${
+                  className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 font-mono text-[11px] font-medium transition-colors ${
                     row.isBaseFlour
                       ? "border-amber-300 bg-amber-100/80 text-amber-950"
                       : "border-stone-200 bg-white text-zinc-600 hover:bg-stone-50"
                   }`}
                 >
                   <Wheat className="h-3 w-3" />
-                  <span>{row.isBaseFlour ? "100%" : "Base"}</span>
+                  <span>
+                    {row.isBaseFlour
+                      ? computed.isSingleBase100
+                        ? "100%"
+                        : "Base"
+                      : "Base"}
+                  </span>
                 </button>
+              ) : (
+                <span className="inline-block pt-1.5 font-mono text-xs text-zinc-300">
+                  —
+                </span>
               )}
             </td>
           )}
 
-          <td className="px-3 py-2 text-right font-mono text-sm font-semibold text-zinc-800 tabular-nums">
+          <td className="w-24 px-3 py-2.5 text-right align-top font-mono text-sm font-semibold text-zinc-800 tabular-nums">
             {formatPct(computed?.bakersPct ?? null)}
           </td>
 
           {showDualMassColumn && (
-            <td className="px-3 py-2 text-right font-mono text-xs text-zinc-500 tabular-nums">
+            <td className="w-24 px-3 py-2.5 text-right align-top font-mono text-xs text-zinc-500 tabular-nums">
               {formatPct(computed?.massPct ?? null)}
             </td>
           )}
 
           {canShowCosts && (
             <>
-              <td className="px-3 py-2">
+              <td className="w-32 px-3 py-2 align-top">
                 <div className="flex items-center rounded-lg border border-stone-200 bg-white focus-within:border-amber-600">
                   <input
                     type="number"
@@ -1247,7 +1390,7 @@ export function IngredientsSection({
                 )}
               </td>
 
-              <td className="px-3 py-2 text-right font-mono text-xs tabular-nums">
+              <td className="w-24 px-3 py-2.5 text-right align-top font-mono text-xs tabular-nums">
                 {computed?.cost !== null ? (
                   <div>
                     <span
@@ -1273,13 +1416,13 @@ export function IngredientsSection({
             </>
           )}
 
-          <td className="px-3 py-2 text-center">
+          <td className="w-12 px-3 py-2 text-center align-top">
             <button
               type="button"
               onClick={() => onRemoveRow(row.localId)}
               disabled={rows.length <= 1}
               title="Remover ingrediente"
-              className="rounded-lg p-1.5 text-zinc-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-30"
+              className="mt-0.5 rounded-lg p-1.5 text-zinc-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-30"
             >
               <Trash2 className="h-4 w-4" />
             </button>
@@ -1296,10 +1439,192 @@ export function IngredientsSection({
     );
   };
 
+  const renderAuditDrawer = () => {
+    if (!activeAuditCard) return null;
+
+    return (
+      <div className="mt-2.5 rounded-lg border border-stone-200 bg-white p-3 text-xs shadow-sm">
+        <div className="flex items-center justify-between gap-2 border-b border-stone-100 pb-2">
+          <span className="font-semibold text-zinc-900">
+            {activeAuditCard === "totalHydration"
+              ? `Detalhamento · Hidratação Total (${formatPct(baseSummary.totalHydrationPct)})`
+              : activeAuditCard === "finalHydration"
+                ? `Detalhamento · Hidratação Massa Final (${formatPct(baseSummary.finalDoughHydrationPct)})`
+                : activeAuditCard === "flour"
+                  ? `Detalhamento · Farinha Total (${formatW(
+                      isPreviewScaled
+                        ? scaledSummary.scaledTotalFlourGrams
+                        : baseSummary.totalFlourGrams
+                    )})`
+                  : `Detalhamento · Sal (${formatPct(baseSummary.saltTotalFlourPct)})`}
+          </span>
+          <button
+            type="button"
+            onClick={() => setActiveAuditCard(null)}
+            aria-label="Fechar detalhamento"
+            className="rounded p-1 text-zinc-400 hover:bg-stone-100 hover:text-zinc-700"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        {(activeAuditCard === "totalHydration" ||
+          activeAuditCard === "finalHydration") && (
+          <div className="mt-2 space-y-1 font-mono text-[11px] text-zinc-700">
+            {scaledSummary.hydrationAudit
+              .filter((e) =>
+                activeAuditCard === "finalHydration" ? e.isFinalDough : true
+              )
+              .map((entry, idx) => (
+                <div
+                  key={`${entry.name}-${idx}`}
+                  className="flex flex-wrap items-center justify-between gap-2"
+                >
+                  <span>
+                    {entry.name}{" "}
+                    {formatW(
+                      isPreviewScaled ? entry.scaledWeightGrams : entry.weightGrams
+                    )}
+                    {entry.isPreferment
+                      ? entry.hydrationPct !== null
+                        ? ` (pré-f. ${formatPct(entry.hydrationPct)})`
+                        : " (pré-f.)"
+                      : entry.hydrationPct !== null
+                        ? ` × ${formatPct(entry.hydrationPct).replace(",0%", "%")}`
+                        : ""}
+                  </span>
+                  <span className="font-semibold text-sky-900 tabular-nums">
+                    ={" "}
+                    {formatW(
+                      isPreviewScaled ? entry.scaledWaterGrams : entry.waterGrams
+                    )}{" "}
+                    de água
+                  </span>
+                </div>
+              ))}
+            <div className="border-t border-stone-100 pt-1.5 font-semibold text-zinc-900">
+              {activeAuditCard === "finalHydration" ? (
+                <>
+                  Total massa final:{" "}
+                  {formatW(
+                    isPreviewScaled
+                      ? scaledSummary.scaledFinalDoughWaterGrams
+                      : baseSummary.finalDoughWaterGrams
+                  )}{" "}
+                  ÷{" "}
+                  {formatW(
+                    isPreviewScaled
+                      ? scaledSummary.scaledFinalDoughFlourGrams
+                      : baseSummary.finalDoughFlourGrams
+                  )}{" "}
+                  de farinha = {formatPct(baseSummary.finalDoughHydrationPct)}
+                </>
+              ) : (
+                <>
+                  Total:{" "}
+                  {formatW(
+                    isPreviewScaled
+                      ? scaledSummary.scaledTotalWaterGrams
+                      : baseSummary.totalWaterGrams
+                  )}{" "}
+                  ÷{" "}
+                  {formatW(
+                    isPreviewScaled
+                      ? scaledSummary.scaledTotalFlourGrams
+                      : baseSummary.totalFlourGrams
+                  )}{" "}
+                  de farinha = {formatPct(baseSummary.totalHydrationPct)}
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {activeAuditCard === "flour" && (
+          <div className="mt-2 space-y-1 font-mono text-[11px] text-zinc-700">
+            {scaledSummary.flourAudit.map((entry, idx) => (
+              <div
+                key={`${entry.name}-${idx}`}
+                className="flex flex-wrap items-center justify-between gap-2"
+              >
+                <span>
+                  {entry.name}
+                  {entry.isPreferment ? " (do pré-fermento)" : ""}
+                </span>
+                <span className="font-semibold text-zinc-900 tabular-nums">
+                  {formatW(
+                    isPreviewScaled ? entry.scaledFlourGrams : entry.flourGrams
+                  )}{" "}
+                  ({formatPct(entry.pctOfTotalFlour)})
+                </span>
+              </div>
+            ))}
+            <div className="border-t border-stone-100 pt-1.5 font-semibold text-zinc-900">
+              Soma: {formatW(
+                isPreviewScaled
+                  ? scaledSummary.scaledTotalFlourGrams
+                  : baseSummary.totalFlourGrams
+              )}{" "}
+              (100,0%)
+            </div>
+          </div>
+        )}
+
+        {activeAuditCard === "salt" && (
+          <div className="mt-2 space-y-1 font-mono text-[11px] text-zinc-700">
+            {scaledSummary.saltAudit.length === 0 ? (
+              <div className="text-zinc-500">
+                Nenhum ingrediente do tipo Sal na fórmula.
+              </div>
+            ) : (
+              <>
+                {scaledSummary.saltAudit.map((entry, idx) => (
+                  <div
+                    key={`${entry.name}-${idx}`}
+                    className="flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <span>{entry.name}</span>
+                    <span className="font-semibold text-zinc-900 tabular-nums">
+                      {formatW(
+                        isPreviewScaled
+                          ? entry.scaledWeightGrams
+                          : entry.weightGrams
+                      )}{" "}
+                      ({formatPct(entry.pctOfTotalFlour)})
+                    </span>
+                  </div>
+                ))}
+                <div className="border-t border-stone-100 pt-1.5 font-semibold text-zinc-900">
+                  Total:{" "}
+                  {formatW(
+                    isPreviewScaled
+                      ? scaledSummary.scaledTotalSaltGrams
+                      : baseSummary.totalSaltGrams
+                  )}{" "}
+                  ÷{" "}
+                  {formatW(
+                    isPreviewScaled
+                      ? scaledSummary.scaledTotalFlourGrams
+                      : baseSummary.totalFlourGrams
+                  )}{" "}
+                  de farinha total = {formatPct(baseSummary.saltTotalFlourPct)}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const hasOver1000g =
+    baseSummary.totalWeightGrams >= 1000 ||
+    scaledSummary.scaledTotalWeightGrams >= 1000;
+
   return (
-    <section className="overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm">
-      {/* Section Header + On-Demand Feature Toggles */}
-      <div className="flex flex-col gap-3 border-b border-stone-200 bg-stone-50/80 px-4 py-3.5 sm:px-5">
+    <section className="rounded-xl border border-stone-200 bg-white shadow-sm">
+      {/* Section Header + Unified Segmented Toolbar */}
+      <div className="flex flex-col gap-3 rounded-t-xl border-b border-stone-200 bg-stone-50/80 px-4 py-3.5 sm:px-5">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-center gap-2">
             <Wheat className="h-4 w-4 shrink-0 text-amber-700" />
@@ -1314,77 +1639,73 @@ export function IngredientsSection({
               </div>
               <p className="text-xs text-zinc-500">
                 {percentageBaseMode === "total_weight"
-                  ? "As porcentagens representam a participação de cada ingrediente sobre o peso total da fórmula (soma 100%)."
+                  ? "Participação de cada ingrediente sobre o peso total da fórmula (soma 100%)."
                   : percentageBaseMode === "custom_base"
-                    ? "Marque os ingredientes da Base Selecionada (100%) — ex.: farinha de trigo + farinha de amêndoas."
-                    : "Marque a Farinha Base (100%) e use o ícone de ajustes em pré-fermentos (levain, poolish, biga, esponja) ou líquidos."}
+                    ? "Marque os ingredientes secos/farinhas que formam a Base Selecionada (100%)."
+                    : "Marque a Farinha Base (100%) e defina o tipo de cada ingrediente quando necessário."}
               </p>
             </div>
           </div>
 
-          {/* Compact On-Demand Toggles */}
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Unified Segmented Toolbar (at most 1 panel open) */}
+          <div className="inline-flex w-full shrink-0 items-center rounded-lg border border-stone-200 bg-white p-0.5 sm:w-auto">
             <button
               type="button"
-              onClick={() => setShowNewGroupPrompt((prev) => !prev)}
-              aria-expanded={showNewGroupPrompt}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                showNewGroupPrompt || hasGroups
-                  ? "border-amber-300 bg-amber-50 text-amber-950"
-                  : "border-stone-200 bg-white text-zinc-700 hover:bg-stone-100"
+              onClick={() => onToggleToolPanel("sections")}
+              aria-pressed={activeToolPanel === "sections"}
+              className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors sm:flex-initial ${
+                activeToolPanel === "sections"
+                  ? "bg-zinc-900 text-white shadow-sm"
+                  : "text-zinc-600 hover:bg-stone-100 hover:text-zinc-900"
               }`}
             >
-              <Layers className="h-3.5 w-3.5 text-amber-700" />
-              <span>{hasGroups ? "+ Nova seção" : "Organizar em seções"}</span>
+              <Layers className="h-3.5 w-3.5" />
+              <span>Seções</span>
+              {hasGroups && activeToolPanel !== "sections" && (
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-600" />
+              )}
             </button>
 
             <button
               type="button"
-              onClick={onToggleScale}
-              aria-pressed={isScaleOpen}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                isScaleOpen || isPreviewScaled
-                  ? "border-amber-300 bg-amber-50 text-amber-950"
-                  : "border-stone-200 bg-white text-zinc-700 hover:bg-stone-100"
+              onClick={() => onToggleToolPanel("scale")}
+              aria-pressed={activeToolPanel === "scale"}
+              className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors sm:flex-initial ${
+                activeToolPanel === "scale"
+                  ? "bg-zinc-900 text-white shadow-sm"
+                  : "text-zinc-600 hover:bg-stone-100 hover:text-zinc-900"
               }`}
             >
-              <Scale className="h-3.5 w-3.5 text-amber-700" />
+              <Scale className="h-3.5 w-3.5" />
               <span>
                 {isPreviewScaled
-                  ? `Escala (${previewScaleFactor.toFixed(2)}x)`
-                  : "Simular escala"}
+                  ? `Escala (${previewScaleFactor.toFixed(2).replace(".", ",")}x)`
+                  : "Escala"}
               </span>
             </button>
 
-            {isPro ? (
-              <button
-                type="button"
-                onClick={onTogglePricing}
-                aria-pressed={showPricing}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                  showPricing
-                    ? "border-emerald-300 bg-emerald-50 text-emerald-900"
-                    : "border-stone-200 bg-white text-zinc-700 hover:bg-stone-100"
-                }`}
-              >
+            <button
+              type="button"
+              onClick={() => onToggleToolPanel("pricing")}
+              aria-pressed={activeToolPanel === "pricing"}
+              className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors sm:flex-initial ${
+                activeToolPanel === "pricing"
+                  ? "bg-zinc-900 text-white shadow-sm"
+                  : "text-zinc-600 hover:bg-stone-100 hover:text-zinc-900"
+              }`}
+            >
+              {isPro ? (
                 <Coins className="h-3.5 w-3.5" />
-                <span>Preços ({currencySymbol}/kg)</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setShowProCostHint((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50/70 px-2.5 py-1.5 text-xs font-medium text-amber-900 hover:bg-amber-100/70"
-              >
+              ) : (
                 <Sparkles className="h-3.5 w-3.5 text-amber-700" />
-                <span>Custos · PRO</span>
-              </button>
-            )}
+              )}
+              <span>{isPro ? "Preços" : "Preços · PRO"}</span>
+            </button>
           </div>
         </div>
 
-        {/* Percentage Base Selector & Technical View Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-stone-200/70 pt-2.5">
+        {/* Percentage Base Selector & Display Options */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-200/70 pt-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
               Base da %:
@@ -1427,6 +1748,21 @@ export function IngredientsSection({
               </button>
             )}
 
+            {hasOver1000g && (
+              <button
+                type="button"
+                aria-pressed={preferKg}
+                onClick={onTogglePreferKg}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-mono text-xs font-medium transition-colors ${
+                  preferKg
+                    ? "border-amber-300 bg-amber-50 text-amber-950"
+                    : "border-stone-200 bg-white text-zinc-600 hover:bg-stone-100"
+                }`}
+              >
+                <span>{preferKg ? "Unidade: kg" : "g / kg"}</span>
+              </button>
+            )}
+
             {percentageBaseMode === "total_flour" && (
               <label className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-xs text-zinc-600">
                 <Droplets className="h-3.5 w-3.5 text-sky-700" />
@@ -1450,10 +1786,10 @@ export function IngredientsSection({
           </div>
         </div>
 
-        {/* Collapsible: New Section Prompt */}
-        {showNewGroupPrompt && (
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50/70 p-3">
-            <span className="text-xs font-semibold text-amber-950">
+        {/* Single Accordion Panel: Sections OR Scale OR Pricing */}
+        {activeToolPanel === "sections" && (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-stone-200 bg-white p-3">
+            <span className="text-xs font-semibold text-zinc-800">
               Nova seção:
             </span>
             {SUGGESTED_INGREDIENT_GROUPS.map((preset) => (
@@ -1461,12 +1797,12 @@ export function IngredientsSection({
                 key={preset}
                 type="button"
                 onClick={() => handleCreateGroup(preset)}
-                className="rounded-md border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-medium text-amber-950 hover:bg-amber-100"
+                className="rounded-md border border-stone-200 bg-stone-50 px-2.5 py-1 text-[11px] font-medium text-zinc-800 hover:bg-stone-100"
               >
                 + {preset}
               </button>
             ))}
-            <div className="flex flex-1 items-center gap-1.5 min-w-[200px]">
+            <div className="flex min-w-[200px] flex-1 items-center gap-1.5">
               <input
                 type="text"
                 maxLength={60}
@@ -1493,8 +1829,7 @@ export function IngredientsSection({
           </div>
         )}
 
-        {/* Collapsible: Non-destructive Bench Scaler */}
-        {isScaleOpen && (
+        {activeToolPanel === "scale" && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-stone-200 bg-white px-3.5 py-2.5">
             <div className="flex flex-wrap items-center gap-3">
               <label className="flex items-center gap-1.5 text-xs text-zinc-600">
@@ -1541,65 +1876,46 @@ export function IngredientsSection({
           </div>
         )}
 
-        {/* PRO Links Bar (only when pricing is open) */}
-        {canShowCosts && (
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
-            <span>
-              Preços opcionais por kg em{" "}
-              <strong className="font-mono text-zinc-700">
-                {currencyCode} ({currencySymbol})
-              </strong>
-            </span>
-            <div className="flex flex-wrap items-center gap-3">
-              <Link
-                href="/insumos"
-                className="font-medium text-amber-800 underline decoration-amber-400 underline-offset-2 hover:text-amber-900"
-              >
-                Meus Insumos ({catalogItems.length})
-              </Link>
+        {activeToolPanel === "pricing" &&
+          (isPro ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-stone-200 bg-white px-3.5 py-2 text-xs text-zinc-600">
+              <span>
+                Preços por kg em{" "}
+                <strong className="font-mono text-zinc-800">
+                  {currencyCode} ({currencySymbol})
+                </strong>
+              </span>
+              <div className="flex flex-wrap items-center gap-3">
+                <Link
+                  href="/insumos"
+                  className="font-medium text-amber-800 underline decoration-amber-400 underline-offset-2 hover:text-amber-900"
+                >
+                  Meus Insumos ({catalogItems.length})
+                </Link>
+                <Link
+                  href="/conta"
+                  className="font-medium text-zinc-600 underline decoration-stone-300 underline-offset-2 hover:text-zinc-900"
+                >
+                  Alterar moeda
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-xs text-amber-950">
+              <span>
+                O cálculo de{" "}
+                <strong>custo por ingrediente, fornada e unidade</strong> com
+                catálogo global faz parte do <strong>Plano PRO</strong>.
+              </span>
               <Link
                 href="/conta"
-                className="font-medium text-zinc-600 underline decoration-stone-300 underline-offset-2 hover:text-zinc-900"
+                className="font-semibold text-amber-900 underline hover:text-amber-700"
               >
-                Alterar moeda
+                Ver planos na Conta →
               </Link>
             </div>
-          </div>
-        )}
-
-        {/* FREE Plan Cost Hint */}
-        {!isPro && showProCostHint && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-xs text-amber-950">
-            <span>
-              O cálculo de <strong>custo por ingrediente, fornada e unidade</strong>{" "}
-              com catálogo global faz parte do <strong>Plano PRO</strong>.
-            </span>
-            <Link
-              href="/conta"
-              className="font-semibold text-amber-900 underline hover:text-amber-700"
-            >
-              Ver planos na Conta →
-            </Link>
-          </div>
-        )}
+          ))}
       </div>
-
-      {isPreviewScaled && (
-        <div className="border-b border-amber-200 bg-amber-50/75 px-4 py-2 text-xs text-amber-900 sm:px-5">
-          Visualizando escala proporcional temporária de{" "}
-          <strong className="font-mono">{previewScaleFactor.toFixed(2)}x</strong>{" "}
-          ({formatGrams(scaledSummary.scaledTotalWeightGrams)}
-          {canShowCosts && scaledSummary.hasPricing && (
-            <>
-              {" · "}
-              <strong className="font-mono">
-                {formatCurrency(scaledSummary.scaledTotalCost, currency)}
-              </strong>
-            </>
-          )}
-          ). <strong>Os pesos salvos da versão não serão alterados.</strong>
-        </div>
-      )}
 
       {showBaseColumn && !baseSummary.hasValidBase && (
         <div className="border-b border-rose-200 bg-rose-50/80 px-4 py-2.5 text-xs font-medium text-rose-800 sm:px-5">
@@ -1619,118 +1935,126 @@ export function IngredientsSection({
         </div>
       )}
 
-      {/* Real-time Baking Metrics Strip (contextual: shown only when hydration applies) */}
+      {/* Sticky Compact Summary Strip (clickable cards for audit) */}
       {baseSummary.shouldShowHydration && (
-        <div className="border-b border-sky-200/80 bg-sky-50/55 px-4 py-3 sm:px-5">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {baseSummary.hasPreferment ? (
-              <>
-                <div className="rounded-lg border border-sky-200 bg-white px-3 py-2">
-                  <div className="text-[11px] font-medium text-sky-900/80">
-                    Hidratação Total (real)
-                  </div>
-                  <div className="font-mono text-base font-bold text-sky-950 tabular-nums">
-                    {formatPct(baseSummary.totalHydrationPct)}
-                  </div>
-                  <div className="font-mono text-[10px] text-zinc-500 tabular-nums">
-                    {formatGrams(
-                      isPreviewScaled
-                        ? scaledSummary.scaledTotalWaterGrams
-                        : baseSummary.totalWaterGrams
-                    )}{" "}
-                    água /{" "}
-                    {formatGrams(
-                      isPreviewScaled
-                        ? scaledSummary.scaledTotalFlourGrams
-                        : baseSummary.totalFlourGrams
-                    )}
-                  </div>
-                </div>
-                <div className="rounded-lg border border-stone-200 bg-white px-3 py-2">
-                  <div className="text-[11px] font-medium text-zinc-500">
-                    Hidratação Massa Final
-                  </div>
-                  <div className="font-mono text-base font-semibold text-zinc-800 tabular-nums">
-                    {formatPct(baseSummary.finalDoughHydrationPct)}
-                  </div>
-                  <div className="font-mono text-[10px] text-zinc-500 tabular-nums">
-                    {formatGrams(
-                      isPreviewScaled
-                        ? scaledSummary.scaledFinalDoughWaterGrams
-                        : baseSummary.finalDoughWaterGrams
-                    )}{" "}
-                    /{" "}
-                    {formatGrams(
-                      isPreviewScaled
-                        ? scaledSummary.scaledFinalDoughFlourGrams
-                        : baseSummary.finalDoughFlourGrams
-                    )}
-                  </div>
-                </div>
-              </>
-            ) : (
-              <div className="rounded-lg border border-sky-200 bg-white px-3 py-2">
-                <div className="text-[11px] font-medium text-sky-900/80">
-                  Hidratação
-                </div>
-                <div className="font-mono text-base font-bold text-sky-950 tabular-nums">
-                  {formatPct(baseSummary.totalHydrationPct)}
-                </div>
-                <div className="font-mono text-[10px] text-zinc-500 tabular-nums">
-                  {formatGrams(
-                    isPreviewScaled
-                      ? scaledSummary.scaledTotalWaterGrams
-                      : baseSummary.totalWaterGrams
-                  )}{" "}
-                  água
-                </div>
+        <div className="sticky top-0 z-20 border-b border-sky-200/80 bg-sky-50/95 px-4 py-2.5 backdrop-blur-sm sm:px-5">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <button
+              type="button"
+              onClick={() =>
+                setActiveAuditCard((prev) =>
+                  prev === "totalHydration" ? null : "totalHydration"
+                )
+              }
+              aria-expanded={activeAuditCard === "totalHydration"}
+              className={`rounded-lg border px-3 py-1.5 text-left transition-colors ${
+                activeAuditCard === "totalHydration"
+                  ? "border-sky-400 bg-white ring-1 ring-sky-300"
+                  : "border-sky-200 bg-white/90 hover:border-sky-300"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-sky-900">
+                <span>
+                  {baseSummary.hasPreferment
+                    ? "Hidratação Total"
+                    : "Hidratação"}
+                </span>
+                {activeAuditCard === "totalHydration" ? (
+                  <ChevronUp className="h-3 w-3 shrink-0" />
+                ) : (
+                  <ChevronDown className="h-3 w-3 shrink-0" />
+                )}
               </div>
+              <div className="font-mono text-sm font-bold text-sky-950 tabular-nums sm:text-base">
+                {formatPct(baseSummary.totalHydrationPct)}
+              </div>
+            </button>
+
+            {baseSummary.hasPreferment && (
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveAuditCard((prev) =>
+                    prev === "finalHydration" ? null : "finalHydration"
+                  )
+                }
+                aria-expanded={activeAuditCard === "finalHydration"}
+                className={`rounded-lg border px-3 py-1.5 text-left transition-colors ${
+                  activeAuditCard === "finalHydration"
+                    ? "border-sky-400 bg-white ring-1 ring-sky-300"
+                    : "border-stone-200 bg-white/90 hover:border-stone-300"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-zinc-600">
+                  <span>Massa Final</span>
+                  {activeAuditCard === "finalHydration" ? (
+                    <ChevronUp className="h-3 w-3 shrink-0" />
+                  ) : (
+                    <ChevronDown className="h-3 w-3 shrink-0" />
+                  )}
+                </div>
+                <div className="font-mono text-sm font-semibold text-zinc-900 tabular-nums sm:text-base">
+                  {formatPct(baseSummary.finalDoughHydrationPct)}
+                </div>
+              </button>
             )}
 
-            <div className="rounded-lg border border-stone-200 bg-white px-3 py-2">
-              <div className="text-[11px] font-medium text-zinc-500">
-                Farinha Total
+            <button
+              type="button"
+              onClick={() =>
+                setActiveAuditCard((prev) => (prev === "flour" ? null : "flour"))
+              }
+              aria-expanded={activeAuditCard === "flour"}
+              className={`rounded-lg border px-3 py-1.5 text-left transition-colors ${
+                activeAuditCard === "flour"
+                  ? "border-amber-400 bg-white ring-1 ring-amber-300"
+                  : "border-stone-200 bg-white/90 hover:border-stone-300"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-zinc-600">
+                <span>Farinha Total</span>
+                {activeAuditCard === "flour" ? (
+                  <ChevronUp className="h-3 w-3 shrink-0" />
+                ) : (
+                  <ChevronDown className="h-3 w-3 shrink-0" />
+                )}
               </div>
-              <div className="font-mono text-base font-semibold text-zinc-900 tabular-nums">
-                {formatGrams(
+              <div className="font-mono text-sm font-semibold text-zinc-900 tabular-nums sm:text-base">
+                {formatW(
                   isPreviewScaled
                     ? scaledSummary.scaledTotalFlourGrams
                     : baseSummary.totalFlourGrams
                 )}
               </div>
-              {baseSummary.hasPreferment && (
-                <div className="font-mono text-[10px] text-zinc-500 tabular-nums">
-                  {formatGrams(
-                    isPreviewScaled
-                      ? scaledSummary.scaledFinalDoughFlourGrams
-                      : baseSummary.finalDoughFlourGrams
-                  )}{" "}
-                  +{" "}
-                  {formatGrams(
-                    isPreviewScaled
-                      ? scaledSummary.scaledPrefermentFlourGrams
-                      : baseSummary.prefermentFlourGrams
-                  )}{" "}
-                  pré-f. ({formatPct(baseSummary.prefermentFlourPct)})
-                </div>
-              )}
-            </div>
+            </button>
 
-            <div className="rounded-lg border border-stone-200 bg-white px-3 py-2">
-              <div className="text-[11px] font-medium text-zinc-500">
-                Sal (% Farinha Total)
+            <button
+              type="button"
+              onClick={() =>
+                setActiveAuditCard((prev) => (prev === "salt" ? null : "salt"))
+              }
+              aria-expanded={activeAuditCard === "salt"}
+              className={`rounded-lg border px-3 py-1.5 text-left transition-colors ${
+                activeAuditCard === "salt"
+                  ? "border-amber-400 bg-white ring-1 ring-amber-300"
+                  : "border-stone-200 bg-white/90 hover:border-stone-300"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-zinc-600">
+                <span>Sal (% Farinha)</span>
+                {activeAuditCard === "salt" ? (
+                  <ChevronUp className="h-3 w-3 shrink-0" />
+                ) : (
+                  <ChevronDown className="h-3 w-3 shrink-0" />
+                )}
               </div>
-              <div className="font-mono text-base font-semibold text-zinc-900 tabular-nums">
+              <div className="font-mono text-sm font-semibold text-zinc-900 tabular-nums sm:text-base">
                 {formatPct(baseSummary.saltTotalFlourPct)}
               </div>
-              {baseSummary.hasPreferment &&
-                baseSummary.saltFinalDoughPct !== null && (
-                  <div className="font-mono text-[10px] text-zinc-500 tabular-nums">
-                    Massa final: {formatPct(baseSummary.saltFinalDoughPct)}
-                  </div>
-                )}
-            </div>
+            </button>
           </div>
+
+          {renderAuditDrawer()}
         </div>
       )}
 
@@ -1748,7 +2072,7 @@ export function IngredientsSection({
         ))}
       </datalist>
 
-      {/* Stacked Card View (Mobile & Tablet, or < xl when costs/scale are visible) */}
+      {/* Stacked Card View (Mobile & Tablet) */}
       <div className={useWideDesktopBreakpoint ? "xl:hidden" : "md:hidden"}>
         {hasGroups ? (
           <div className="divide-y divide-stone-200">
@@ -1772,7 +2096,7 @@ export function IngredientsSection({
         )}
 
         {/* Card Footer: Add Button + Summary */}
-        <div className="space-y-3 border-t border-stone-200 bg-stone-50/90 p-3.5 text-xs">
+        <div className="space-y-3 rounded-b-xl border-t border-stone-200 bg-stone-50/90 p-3.5 text-xs">
           <button
             type="button"
             onClick={() => onAddRow()}
@@ -1786,13 +2110,13 @@ export function IngredientsSection({
             <div>
               <div className="text-[11px] text-zinc-500">Peso Total</div>
               <div className="font-mono text-sm font-bold text-zinc-900 tabular-nums">
-                {formatGrams(baseSummary.totalWeightGrams)}
+                {formatW(baseSummary.totalWeightGrams)}
               </div>
             </div>
             <div className="text-right">
               <div className="text-[11px] text-zinc-500">{baseLabel}</div>
               <div className="font-mono text-sm font-semibold text-zinc-800 tabular-nums">
-                {formatGrams(baseSummary.baseWeightGrams)}
+                {formatW(baseSummary.baseWeightGrams)}
               </div>
             </div>
             <div>
@@ -1836,9 +2160,12 @@ export function IngredientsSection({
             )}
             {isPreviewScaled && (
               <div className="col-span-2 flex items-center justify-between border-t border-stone-100 pt-2 text-amber-900">
-                <span>Total na escala ({previewScaleFactor.toFixed(2)}x)</span>
+                <span>
+                  Total na escala (
+                  {previewScaleFactor.toFixed(2).replace(".", ",")}x)
+                </span>
                 <span className="font-mono font-bold tabular-nums">
-                  {formatGrams(scaledSummary.scaledTotalWeightGrams)}
+                  {formatW(scaledSummary.scaledTotalWeightGrams)}
                   {canShowCosts && scaledSummary.hasPricing && (
                     <> · {formatCurrency(scaledSummary.scaledTotalCost, currency)}</>
                   )}
@@ -1849,9 +2176,9 @@ export function IngredientsSection({
         </div>
       </div>
 
-      {/* Desktop Table View (no horizontal overflow!) */}
+      {/* Desktop Table View */}
       <div
-        className={`hidden overflow-x-auto ${
+        className={`hidden overflow-x-auto rounded-b-xl ${
           useWideDesktopBreakpoint ? "xl:block" : "md:block"
         }`}
       >
@@ -1859,11 +2186,11 @@ export function IngredientsSection({
           <thead>
             <tr className="border-b border-stone-200 bg-stone-50/50 text-[11px] font-semibold tracking-wider text-zinc-500 uppercase">
               <th className="w-14 px-3 py-2.5 text-center">Ordem</th>
-              <th className="px-3 py-2.5">Ingrediente</th>
-              <th className="w-32 px-3 py-2.5 text-right">Peso (g)</th>
-              {isScaleOpen && (
+              <th className="min-w-[240px] px-3 py-2.5">Ingrediente</th>
+              <th className="w-32 px-3 py-2.5 text-right">Peso</th>
+              {showScaleColumn && (
                 <th className="w-28 px-3 py-2.5 text-right text-amber-800">
-                  Escala ({previewScaleFactor.toFixed(2)}x)
+                  Escala ({previewScaleFactor.toFixed(2).replace(".", ",")}x)
                 </th>
               )}
               {showBaseColumn && (
@@ -1917,14 +2244,14 @@ export function IngredientsSection({
                 </button>
               </td>
               <td className="px-3 py-3 text-right font-mono font-bold text-zinc-900 tabular-nums">
-                <div>Total: {formatGrams(baseSummary.totalWeightGrams)}</div>
+                <div>Total: {formatW(baseSummary.totalWeightGrams)}</div>
                 <div className="text-[11px] font-normal text-zinc-500">
-                  {baseLabel}: {formatGrams(baseSummary.baseWeightGrams)}
+                  {baseLabel}: {formatW(baseSummary.baseWeightGrams)}
                 </div>
               </td>
-              {isScaleOpen && (
+              {showScaleColumn && (
                 <td className="px-3 py-3 text-right font-mono font-bold text-amber-900 tabular-nums">
-                  {formatGrams(scaledSummary.scaledTotalWeightGrams)}
+                  {formatW(scaledSummary.scaledTotalWeightGrams)}
                 </td>
               )}
               {showBaseColumn && (
@@ -1943,7 +2270,7 @@ export function IngredientsSection({
               </td>
               {showDualMassColumn && (
                 <td className="px-3 py-3 text-right font-mono text-zinc-500 tabular-nums">
-                  {baseSummary.totalWeightGrams > 0 ? "100.0%" : "—"}
+                  {baseSummary.totalWeightGrams > 0 ? "100,0%" : "—"}
                 </td>
               )}
               {canShowCosts && (

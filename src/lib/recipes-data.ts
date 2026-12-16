@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import {
   normalizeCurrency,
+  normalizeIngredientType,
   normalizePercentageBaseMode,
   normalizePrefermentType,
   normalizeUserPlan,
@@ -486,6 +487,7 @@ export async function getRecipeById(
             pricePerKg: ing.pricePerKg ?? null,
             isPriceOverride: ing.isPriceOverride,
             groupName: ing.groupName ?? null,
+            ingredientType: normalizeIngredientType(ing.ingredientType),
             isBaseFlour: ing.isBaseFlour,
             isPreferment: ing.isPreferment,
             prefermentType: normalizePrefermentType(ing.prefermentType),

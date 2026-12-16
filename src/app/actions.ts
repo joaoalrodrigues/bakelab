@@ -6,6 +6,7 @@ import { getCurrentUser } from "@/lib/auth";
 import {
   canUseCostFeatures,
   isDemoPlanSwitcherEnabled,
+  normalizeIngredientType,
   normalizePercentageBaseMode,
   normalizePrefermentType,
   SUPPORTED_CURRENCIES,
@@ -215,7 +216,10 @@ function normalizeIngredients(ingredients: FormulaIngredientInput[]) {
     .filter((ing) => ing.name.trim().length > 0)
     .map((ing, index) => {
       const trimmedGroup = ing.groupName?.trim().replace(/\s+/g, " ") ?? "";
-      const isPreferment = Boolean(ing.isPreferment);
+      const normalizedType = normalizeIngredientType(ing.ingredientType);
+      const isPreferment =
+        normalizedType === "preferment" || Boolean(ing.isPreferment);
+      const effectiveType = isPreferment ? "preferment" : normalizedType;
       const prefermentFlourGrams = isPreferment
         ? sanitizeNonNegativeNumber(ing.prefermentFlourGrams)
         : null;
@@ -241,6 +245,7 @@ function normalizeIngredients(ingredients: FormulaIngredientInput[]) {
             : null,
         isPriceOverride: Boolean(ing.isPriceOverride),
         groupName: trimmedGroup.length > 0 ? trimmedGroup : null,
+        ingredientType: effectiveType,
         isBaseFlour: isPreferment ? false : Boolean(ing.isBaseFlour),
         isPreferment,
         prefermentType: isPreferment
@@ -254,9 +259,11 @@ function normalizeIngredients(ingredients: FormulaIngredientInput[]) {
           : sanitizeHydrationContributionPct(ing.hydrationContributionPct),
         isSalt: isPreferment
           ? null
-          : typeof ing.isSalt === "boolean"
-            ? ing.isSalt
-            : null,
+          : effectiveType !== null
+            ? effectiveType === "salt"
+            : typeof ing.isSalt === "boolean"
+              ? ing.isSalt
+              : null,
         sortOrder: index,
       };
     });
@@ -1420,7 +1427,9 @@ export async function updateRecipePricesAction(
 export interface UpsertCatalogIngredientPayload {
   id?: string;
   name: string;
-  pricePerKg: number;
+  pricePerKg?: number | null;
+  ingredientType?: string | null;
+  hydrationContributionPct?: number | null;
 }
 
 export async function upsertCatalogIngredientAction(
@@ -1431,6 +1440,8 @@ export async function upsertCatalogIngredientAction(
     name: string;
     normalizedName: string;
     pricePerKg: number | null;
+    ingredientType: string | null;
+    hydrationContributionPct: number | null;
     updatedAt: string;
   }>
 > {
@@ -1458,15 +1469,33 @@ export async function upsertCatalogIngredientAction(
     };
   }
 
-  if (!Number.isFinite(payload.pricePerKg) || payload.pricePerKg < 0) {
+  const cleanPrice =
+    payload.pricePerKg !== undefined && payload.pricePerKg !== null
+      ? Number(payload.pricePerKg)
+      : null;
+  if (cleanPrice !== null && (!Number.isFinite(cleanPrice) || cleanPrice < 0)) {
     return {
       ok: false,
       error: "Informe um preço por kg válido (maior ou igual a 0).",
     };
   }
 
+  const cleanType = normalizeIngredientType(payload.ingredientType);
+  const cleanHydration = sanitizeHydrationContributionPct(
+    payload.hydrationContributionPct
+  );
+  if (
+    payload.hydrationContributionPct !== undefined &&
+    payload.hydrationContributionPct !== null &&
+    cleanHydration === null
+  ) {
+    return {
+      ok: false,
+      error: "A fração de água deve estar entre 0% e 100%.",
+    };
+  }
+
   const normalizedName = normalizeIngredientName(cleanName);
-  const cleanPrice = Number(payload.pricePerKg);
 
   try {
     let saved;
@@ -1504,9 +1533,27 @@ export async function upsertCatalogIngredientAction(
           name: cleanName,
           normalizedName,
           pricePerKg: cleanPrice,
+          ...(payload.ingredientType !== undefined
+            ? { ingredientType: cleanType }
+            : {}),
+          ...(payload.hydrationContributionPct !== undefined
+            ? { hydrationContributionPct: cleanHydration }
+            : {}),
         },
       });
     } else {
+      const existingByName = await prisma.userIngredientPrice.findUnique({
+        where: {
+          userId_normalizedName: {
+            userId: user.id,
+            normalizedName,
+          },
+        },
+        select: {
+          pricePerKg: true,
+        },
+      });
+
       saved = await prisma.userIngredientPrice.upsert({
         where: {
           userId_normalizedName: {
@@ -1516,13 +1563,23 @@ export async function upsertCatalogIngredientAction(
         },
         update: {
           name: cleanName,
-          pricePerKg: cleanPrice,
+          ...(payload.pricePerKg !== undefined
+            ? { pricePerKg: cleanPrice }
+            : {}),
+          ...(payload.ingredientType !== undefined
+            ? { ingredientType: cleanType }
+            : {}),
+          ...(payload.hydrationContributionPct !== undefined
+            ? { hydrationContributionPct: cleanHydration }
+            : {}),
         },
         create: {
           userId: user.id,
           name: cleanName,
           normalizedName,
-          pricePerKg: cleanPrice,
+          pricePerKg: cleanPrice ?? existingByName?.pricePerKg ?? null,
+          ingredientType: cleanType,
+          hydrationContributionPct: cleanHydration,
         },
       });
     }
@@ -1536,7 +1593,9 @@ export async function upsertCatalogIngredientAction(
         id: saved.id,
         name: saved.name,
         normalizedName: saved.normalizedName,
-        pricePerKg: saved.pricePerKg,
+        pricePerKg: saved.pricePerKg ?? null,
+        ingredientType: saved.ingredientType ?? null,
+        hydrationContributionPct: saved.hydrationContributionPct ?? null,
         updatedAt: saved.updatedAt.toISOString(),
       },
     };

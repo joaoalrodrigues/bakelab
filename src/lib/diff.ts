@@ -1,6 +1,7 @@
 import {
   DEFAULT_PERCENTAGE_BASE_MODE,
   normalizePercentageBaseMode,
+  type IngredientType,
   type PercentageBaseMode,
   type PrefermentType,
 } from "./constants";
@@ -56,6 +57,8 @@ export interface IngredientDiffSide {
   groupName: string | null;
   bakersPct: number | null;
   massPct: number | null;
+  ingredientType: IngredientType;
+  effectiveHydrationContributionPct: number;
   isBaseFlour: boolean;
   isPreferment: boolean;
   prefermentType: PrefermentType | null;
@@ -82,6 +85,8 @@ export interface IngredientDiffRow {
   deltaCost: number | null;
   baseFlourChanged: boolean;
   prefermentChanged: boolean;
+  typeChanged: boolean;
+  hydrationChanged: boolean;
   priceChanged: boolean;
   groupChanged: boolean;
 }
@@ -234,12 +239,15 @@ export function diffIngredients(
           rightItem.prefermentBreakdown?.waterGrams ?? null,
           0.05
         );
+      const typeChanged =
+        leftItem.effectiveIngredientType !== rightItem.effectiveIngredientType;
+      const hydrationChanged = !approxEqual(
+        leftItem.effectiveHydrationContributionPct,
+        rightItem.effectiveHydrationContributionPct,
+        0.05
+      );
       const hydrationRoleChanged =
-        !approxEqual(
-          leftItem.hydrationContributionPct,
-          rightItem.hydrationContributionPct,
-          0.05
-        ) || leftItem.isSalt !== rightItem.isSalt;
+        typeChanged || hydrationChanged || leftItem.isSalt !== rightItem.isSalt;
       const priceChanged = !approxEqual(leftItem.pricePerKg, rightItem.pricePerKg, 0.005);
       const groupChanged = leftItem.groupName !== rightItem.groupName;
 
@@ -282,6 +290,9 @@ export function diffIngredients(
             groupName: leftItem.groupName,
             bakersPct: leftItem.bakersPct,
             massPct: leftItem.massPct,
+            ingredientType: leftItem.effectiveIngredientType,
+            effectiveHydrationContributionPct:
+              leftItem.effectiveHydrationContributionPct,
             isBaseFlour: leftItem.isBaseFlour,
             isPreferment: leftItem.isPreferment,
             prefermentType: leftItem.prefermentType,
@@ -298,6 +309,9 @@ export function diffIngredients(
             groupName: rightItem.groupName,
             bakersPct: rightItem.bakersPct,
             massPct: rightItem.massPct,
+            ingredientType: rightItem.effectiveIngredientType,
+            effectiveHydrationContributionPct:
+              rightItem.effectiveHydrationContributionPct,
             isBaseFlour: rightItem.isBaseFlour,
             isPreferment: rightItem.isPreferment,
             prefermentType: rightItem.prefermentType,
@@ -312,6 +326,8 @@ export function diffIngredients(
           deltaCost,
           baseFlourChanged,
           prefermentChanged,
+          typeChanged,
+          hydrationChanged,
           priceChanged,
           groupChanged,
         },
@@ -332,6 +348,9 @@ export function diffIngredients(
             groupName: rightItem.groupName,
             bakersPct: rightItem.bakersPct,
             massPct: rightItem.massPct,
+            ingredientType: rightItem.effectiveIngredientType,
+            effectiveHydrationContributionPct:
+              rightItem.effectiveHydrationContributionPct,
             isBaseFlour: rightItem.isBaseFlour,
             isPreferment: rightItem.isPreferment,
             prefermentType: rightItem.prefermentType,
@@ -346,6 +365,8 @@ export function diffIngredients(
           deltaCost: rightItem.cost,
           baseFlourChanged: false,
           prefermentChanged: rightItem.isPreferment,
+          typeChanged: false,
+          hydrationChanged: false,
           priceChanged: rightItem.pricePerKg !== null,
           groupChanged: rightItem.groupName !== null,
         },
@@ -370,6 +391,9 @@ export function diffIngredients(
           groupName: leftItem.groupName,
           bakersPct: leftItem.bakersPct,
           massPct: leftItem.massPct,
+          ingredientType: leftItem.effectiveIngredientType,
+          effectiveHydrationContributionPct:
+            leftItem.effectiveHydrationContributionPct,
           isBaseFlour: leftItem.isBaseFlour,
           isPreferment: leftItem.isPreferment,
           prefermentType: leftItem.prefermentType,
@@ -386,6 +410,8 @@ export function diffIngredients(
         deltaCost: leftItem.cost !== null ? -leftItem.cost : null,
         baseFlourChanged: false,
         prefermentChanged: leftItem.isPreferment,
+        typeChanged: false,
+        hydrationChanged: false,
         priceChanged: leftItem.pricePerKg !== null,
         groupChanged: leftItem.groupName !== null,
       },

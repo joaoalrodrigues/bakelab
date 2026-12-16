@@ -43,6 +43,8 @@ export default async function NewRecipePage({
       ? (await getUserIngredientCatalog(user.id)).items.map((item) => ({
           name: item.name,
           pricePerKg: item.pricePerKg,
+          ingredientType: item.ingredientType ?? null,
+          hydrationContributionPct: item.hydrationContributionPct ?? null,
         }))
       : [];
 
@@ -118,6 +120,7 @@ export default async function NewRecipePage({
         pricePerKg: ing.pricePerKg ?? null,
         isPriceOverride: false,
         groupName: ing.groupName ?? null,
+        ingredientType: ing.ingredientType ?? null,
         isBaseFlour: ing.isBaseFlour,
         isPreferment: Boolean(ing.isPreferment),
         prefermentType: ing.prefermentType ?? null,

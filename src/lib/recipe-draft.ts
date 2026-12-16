@@ -1,7 +1,9 @@
 import {
   DEFAULT_PERCENTAGE_BASE_MODE,
+  normalizeIngredientType,
   normalizePercentageBaseMode,
   normalizePrefermentType,
+  type IngredientType,
   type PercentageBaseMode,
   type PrefermentType,
 } from "./constants";
@@ -18,6 +20,7 @@ export interface RecipeDraftIngredient {
   pricePerKg: string;
   isPriceOverride: boolean;
   groupName: string;
+  ingredientType?: IngredientType | null;
   isBaseFlour: boolean;
   isPreferment?: boolean;
   prefermentType?: PrefermentType;
@@ -128,6 +131,7 @@ export function areDraftStatesEqual(
       rowA.pricePerKg !== rowB.pricePerKg ||
       rowA.isPriceOverride !== rowB.isPriceOverride ||
       rowA.groupName !== rowB.groupName ||
+      (rowA.ingredientType ?? null) !== (rowB.ingredientType ?? null) ||
       rowA.isBaseFlour !== rowB.isBaseFlour ||
       Boolean(rowA.isPreferment) !== Boolean(rowB.isPreferment) ||
       (rowA.prefermentType ?? "levain") !== (rowB.prefermentType ?? "levain") ||
@@ -177,6 +181,10 @@ function sanitizeRow(raw: unknown, index: number): RecipeDraftIngredient | null 
     isPriceOverride: Boolean(candidate.isPriceOverride),
     groupName:
       typeof candidate.groupName === "string" ? candidate.groupName : "",
+    ingredientType:
+      typeof candidate.ingredientType === "string"
+        ? normalizeIngredientType(candidate.ingredientType)
+        : null,
     isBaseFlour: Boolean(candidate.isBaseFlour),
     isPreferment: Boolean(candidate.isPreferment),
     prefermentType:

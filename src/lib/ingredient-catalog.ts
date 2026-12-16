@@ -1,6 +1,11 @@
-import type { UserPlan } from "./constants";
+import {
+  normalizeIngredientType,
+  type IngredientType,
+  type UserPlan,
+} from "./constants";
 import {
   normalizeIngredientName,
+  sanitizeHydrationContributionPct,
   sanitizePricePerKg,
   type FormulaIngredientInput,
   type IngredientPriceSource,
@@ -31,6 +36,36 @@ export function buildCatalogPriceMap(
     const cleanPrice = sanitizePricePerKg(item.pricePerKg);
     if (key && cleanPrice !== null) {
       map.set(key, cleanPrice);
+    }
+  }
+  return map;
+}
+
+export interface CatalogIngredientDefaults {
+  ingredientType: IngredientType | null;
+  hydrationContributionPct: number | null;
+}
+
+export function buildCatalogDefaultsMap(
+  items: Array<{
+    name?: string;
+    normalizedName?: string;
+    ingredientType?: string | null;
+    hydrationContributionPct?: number | null;
+  }>
+): Map<string, CatalogIngredientDefaults> {
+  const map = new Map<string, CatalogIngredientDefaults>();
+  for (const item of items) {
+    const key =
+      item.normalizedName?.trim() ||
+      (item.name ? normalizeIngredientName(item.name) : "");
+    if (!key) continue;
+    const ingredientType = normalizeIngredientType(item.ingredientType);
+    const hydrationContributionPct = sanitizeHydrationContributionPct(
+      item.hydrationContributionPct
+    );
+    if (ingredientType !== null || hydrationContributionPct !== null) {
+      map.set(key, { ingredientType, hydrationContributionPct });
     }
   }
   return map;

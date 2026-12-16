@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import {
   DEFAULT_CURRENCY,
+  getIngredientTypeLabel,
   PERCENTAGE_BASE_MODES,
   type CurrencyCode,
 } from "@/lib/constants";
@@ -777,6 +778,18 @@ export function VersionHistoryDiff({
                                 {row.groupChanged && row.status === "modified" && (
                                   <span className="rounded border border-amber-300 bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] text-amber-900">
                                     Grupo alterado
+                                  </span>
+                                )}
+                                {row.typeChanged && row.status === "modified" && row.left && row.right && (
+                                  <span className="rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 font-mono text-[10px] text-sky-900">
+                                    tipo: {getIngredientTypeLabel(row.left.ingredientType)} →{" "}
+                                    {getIngredientTypeLabel(row.right.ingredientType)}
+                                  </span>
+                                )}
+                                {row.hydrationChanged && row.status === "modified" && row.left && row.right && (
+                                  <span className="rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 font-mono text-[10px] text-sky-900">
+                                    água: {formatPct(row.left.effectiveHydrationContributionPct)} →{" "}
+                                    {formatPct(row.right.effectiveHydrationContributionPct)}
                                   </span>
                                 )}
                               </div>

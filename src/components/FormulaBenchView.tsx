@@ -3,15 +3,19 @@
 import { Fragment, useMemo, useState } from "react";
 import {
   Coins,
+  ChevronDown,
+  ChevronUp,
   Droplets,
   FlaskConical,
   Layers,
   RotateCcw,
   Scale,
   Wheat,
+  X,
 } from "lucide-react";
 import {
   DEFAULT_CURRENCY,
+  getIngredientTypeLabel,
   getPrefermentTypeLabel,
   PERCENTAGE_BASE_MODES,
   type CurrencyCode,
@@ -68,6 +72,10 @@ export function FormulaBenchView({
   const [showMassPct, setShowMassPct] = useState<boolean>(
     () => baseSummary.percentageBaseMode === "custom_base"
   );
+  const [preferKg, setPreferKg] = useState<boolean>(false);
+  const [activeAuditCard, setActiveAuditCard] = useState<
+    "totalHydration" | "finalHydration" | "flour" | "salt" | null
+  >(null);
 
   const baseYieldUnits =
     typeof version.yieldUnits === "number" &&
@@ -103,6 +111,11 @@ export function FormulaBenchView({
         ? "Farinha Total (100%)"
         : "Farinha Base (100%)";
 
+  const formatW = (grams: number) => formatGrams(grams, { preferKg });
+  const hasOver1000g =
+    baseSummary.totalWeightGrams >= 1000 ||
+    scaledSummary.scaledTotalWeightGrams >= 1000;
+
   const hasVisiblePricing = showCosts && scaledSummary.hasPricing;
   const tableColSpan =
     3 + (showDualMassColumn ? 1 : 0) + (hasVisiblePricing ? 1 : 0);
@@ -112,35 +125,39 @@ export function FormulaBenchView({
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="font-medium text-zinc-900">{ing.name}</span>
         {ing.isBaseFlour && percentageBaseMode !== "total_weight" && (
-          <span className="rounded border border-amber-300/80 bg-amber-100/70 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-900">
-            BASE
+          <span className="whitespace-nowrap rounded border border-amber-300/80 bg-amber-100/70 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-900">
+            {ing.isSingleBase100 ? "100%" : "BASE"}
           </span>
         )}
         {ing.isPreferment && ing.prefermentBreakdown && (
-          <span className="inline-flex items-center gap-1 rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-sky-900">
-            <FlaskConical className="h-2.5 w-2.5" />
+          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-sky-900">
+            <FlaskConical className="h-2.5 w-2.5 shrink-0" />
             {getPrefermentTypeLabel(ing.prefermentBreakdown.prefermentType)}
             {ing.prefermentBreakdown.hydrationPct !== null
-              ? ` ${formatPct(ing.prefermentBreakdown.hydrationPct)}`
+              ? ` · ${formatPct(ing.prefermentBreakdown.hydrationPct)}`
               : ""}
           </span>
         )}
+        {!ing.isPreferment &&
+          !ing.isBaseFlour &&
+          ing.effectiveIngredientType !== "other" && (
+            <span className="whitespace-nowrap rounded border border-stone-200 bg-stone-50 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600">
+              {getIngredientTypeLabel(ing.effectiveIngredientType)}
+            </span>
+          )}
       </div>
       {ing.isPreferment && ing.prefermentBreakdown && (
-        <div className="mt-0.5 font-mono text-[11px] text-sky-800/90 tabular-nums">
-          {formatGrams(ing.prefermentBreakdown.scaledFlourGrams)} farinha +{" "}
-          {formatGrams(ing.prefermentBreakdown.scaledWaterGrams)} água
+        <div className="mt-0.5 whitespace-nowrap font-mono text-[11px] text-sky-800/90 tabular-nums">
+          {formatW(ing.prefermentBreakdown.scaledFlourGrams)} farinha +{" "}
+          {formatW(ing.prefermentBreakdown.scaledWaterGrams)} água
         </div>
       )}
-      {!ing.isPreferment &&
-        ing.hydrationContributionPct !== null &&
-        ing.hydrationContributionPct > 0 &&
-        ing.hydrationContributionPct < 100 && (
-          <div className="mt-0.5 font-mono text-[11px] text-sky-700 tabular-nums">
-            {ing.hydrationContributionPct}% água (
-            {formatGrams(ing.scaledEffectiveWaterGrams)})
-          </div>
-        )}
+      {!ing.isPreferment && ing.effectiveWaterGrams > 0 && (
+        <div className="mt-0.5 whitespace-nowrap font-mono text-[11px] text-sky-700 tabular-nums">
+          {formatW(ing.scaledEffectiveWaterGrams)} de água (
+          {formatPct(ing.effectiveHydrationContributionPct)})
+        </div>
+      )}
     </>
   );
 
@@ -310,9 +327,7 @@ export function FormulaBenchView({
                 </h3>
                 {scaledSummary.hasPreferment && (
                   <p className="text-[11px] text-zinc-600">
-                    Inclui farinha e água decompostas dos pré-fermentos (
-                    {formatPct(scaledSummary.prefermentFlourPct)} de farinha
-                    pré-fermentada).
+                    Clique em qualquer cartão para auditar a conta ({formatPct(scaledSummary.prefermentFlourPct)} de farinha pré-fermentada).
                   </p>
                 )}
               </div>
@@ -326,75 +341,156 @@ export function FormulaBenchView({
           >
             {scaledSummary.hasPreferment ? (
               <>
-                <div className="rounded-lg border border-sky-200 bg-white px-3.5 py-2.5">
-                  <div className="text-[11px] font-medium text-sky-900">
-                    Hidratação Total (real)
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveAuditCard((prev) =>
+                      prev === "totalHydration" ? null : "totalHydration"
+                    )
+                  }
+                  className={`rounded-lg border px-3.5 py-2.5 text-left transition-colors ${
+                    activeAuditCard === "totalHydration"
+                      ? "border-sky-400 bg-white ring-1 ring-sky-300"
+                      : "border-sky-200 bg-white hover:border-sky-300"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-sky-900">
+                    <span>Hidratação Total (real)</span>
+                    {activeAuditCard === "totalHydration" ? (
+                      <ChevronUp className="h-3.5 w-3.5 shrink-0" />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                    )}
                   </div>
                   <div className="mt-0.5 font-mono text-lg font-bold text-sky-950 tabular-nums">
                     {formatPct(scaledSummary.totalHydrationPct)}
                   </div>
                   <div className="font-mono text-[11px] text-zinc-500 tabular-nums">
-                    {formatGrams(scaledSummary.scaledTotalWaterGrams)} água /{" "}
-                    {formatGrams(scaledSummary.scaledTotalFlourGrams)} farinha
+                    {formatW(scaledSummary.scaledTotalWaterGrams)} água /{" "}
+                    {formatW(scaledSummary.scaledTotalFlourGrams)} farinha
                   </div>
-                </div>
+                </button>
 
-                <div className="rounded-lg border border-stone-200 bg-white px-3.5 py-2.5">
-                  <div className="text-[11px] font-medium text-zinc-500">
-                    Hidratação Massa Final
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveAuditCard((prev) =>
+                      prev === "finalHydration" ? null : "finalHydration"
+                    )
+                  }
+                  className={`rounded-lg border px-3.5 py-2.5 text-left transition-colors ${
+                    activeAuditCard === "finalHydration"
+                      ? "border-sky-400 bg-white ring-1 ring-sky-300"
+                      : "border-stone-200 bg-white hover:border-stone-300"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-zinc-500">
+                    <span>Hidratação Massa Final</span>
+                    {activeAuditCard === "finalHydration" ? (
+                      <ChevronUp className="h-3.5 w-3.5 shrink-0" />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                    )}
                   </div>
                   <div className="mt-0.5 font-mono text-lg font-semibold text-zinc-800 tabular-nums">
                     {formatPct(scaledSummary.finalDoughHydrationPct)}
                   </div>
                   <div className="font-mono text-[11px] text-zinc-500 tabular-nums">
-                    {formatGrams(scaledSummary.scaledFinalDoughWaterGrams)} /{" "}
-                    {formatGrams(scaledSummary.scaledFinalDoughFlourGrams)}
+                    {formatW(scaledSummary.scaledFinalDoughWaterGrams)} /{" "}
+                    {formatW(scaledSummary.scaledFinalDoughFlourGrams)}
                   </div>
-                </div>
+                </button>
               </>
             ) : (
-              <div className="rounded-lg border border-sky-200 bg-white px-3.5 py-2.5">
-                <div className="text-[11px] font-medium text-sky-900">
-                  Hidratação
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveAuditCard((prev) =>
+                    prev === "totalHydration" ? null : "totalHydration"
+                  )
+                }
+                className={`rounded-lg border px-3.5 py-2.5 text-left transition-colors ${
+                  activeAuditCard === "totalHydration"
+                    ? "border-sky-400 bg-white ring-1 ring-sky-300"
+                    : "border-sky-200 bg-white hover:border-sky-300"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-sky-900">
+                  <span>Hidratação</span>
+                  {activeAuditCard === "totalHydration" ? (
+                    <ChevronUp className="h-3.5 w-3.5 shrink-0" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                  )}
                 </div>
                 <div className="mt-0.5 font-mono text-lg font-bold text-sky-950 tabular-nums">
                   {formatPct(scaledSummary.totalHydrationPct)}
                 </div>
                 <div className="font-mono text-[11px] text-zinc-500 tabular-nums">
-                  {formatGrams(scaledSummary.scaledTotalWaterGrams)} água
+                  {formatW(scaledSummary.scaledTotalWaterGrams)} água
                 </div>
-              </div>
+              </button>
             )}
 
-            <div className="rounded-lg border border-stone-200 bg-white px-3.5 py-2.5">
-              <div className="text-[11px] font-medium text-zinc-500">
-                Farinha Total
+            <button
+              type="button"
+              onClick={() =>
+                setActiveAuditCard((prev) => (prev === "flour" ? null : "flour"))
+              }
+              className={`rounded-lg border px-3.5 py-2.5 text-left transition-colors ${
+                activeAuditCard === "flour"
+                  ? "border-amber-400 bg-white ring-1 ring-amber-300"
+                  : "border-stone-200 bg-white hover:border-stone-300"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-zinc-500">
+                <span>Farinha Total</span>
+                {activeAuditCard === "flour" ? (
+                  <ChevronUp className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                )}
               </div>
               <div className="mt-0.5 font-mono text-lg font-semibold text-zinc-900 tabular-nums">
-                {formatGrams(scaledSummary.scaledTotalFlourGrams)}
+                {formatW(scaledSummary.scaledTotalFlourGrams)}
               </div>
               {scaledSummary.hasPreferment ? (
                 <div className="font-mono text-[11px] text-zinc-500 tabular-nums">
-                  {formatGrams(scaledSummary.scaledFinalDoughFlourGrams)} massa +{" "}
-                  {formatGrams(scaledSummary.scaledPrefermentFlourGrams)} pré-f.
+                  {formatW(scaledSummary.scaledFinalDoughFlourGrams)} massa +{" "}
+                  {formatW(scaledSummary.scaledPrefermentFlourGrams)} pré-f.
                 </div>
               ) : (
                 <div className="font-mono text-[11px] text-zinc-500">
                   Base 100% da fórmula
                 </div>
               )}
-            </div>
+            </button>
 
-            <div className="rounded-lg border border-stone-200 bg-white px-3.5 py-2.5">
-              <div className="text-[11px] font-medium text-zinc-500">
-                Sal (% Farinha Total)
+            <button
+              type="button"
+              onClick={() =>
+                setActiveAuditCard((prev) => (prev === "salt" ? null : "salt"))
+              }
+              className={`rounded-lg border px-3.5 py-2.5 text-left transition-colors ${
+                activeAuditCard === "salt"
+                  ? "border-amber-400 bg-white ring-1 ring-amber-300"
+                  : "border-stone-200 bg-white hover:border-stone-300"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-zinc-500">
+                <span>Sal (% Farinha Total)</span>
+                {activeAuditCard === "salt" ? (
+                  <ChevronUp className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                )}
               </div>
               <div className="mt-0.5 font-mono text-lg font-semibold text-zinc-900 tabular-nums">
                 {formatPct(scaledSummary.saltTotalFlourPct)}
               </div>
               {scaledSummary.totalSaltGrams > 0 ? (
                 <div className="font-mono text-[11px] text-zinc-500 tabular-nums">
-                  {formatGrams(scaledSummary.scaledTotalSaltGrams)}
+                  {formatW(scaledSummary.scaledTotalSaltGrams)}
                   {scaledSummary.hasPreferment &&
                     scaledSummary.saltFinalDoughPct !== null && (
                       <> · {formatPct(scaledSummary.saltFinalDoughPct)} massa</>
@@ -405,8 +501,116 @@ export function FormulaBenchView({
                   Sem sal detectado
                 </div>
               )}
-            </div>
+            </button>
           </div>
+
+          {activeAuditCard && (
+            <div className="mt-3 rounded-lg border border-stone-200 bg-white p-3 text-xs">
+              <div className="flex items-center justify-between gap-2 border-b border-stone-100 pb-2">
+                <span className="font-semibold text-zinc-900">
+                  {activeAuditCard === "totalHydration"
+                    ? `Detalhamento · Hidratação Total (${formatPct(scaledSummary.totalHydrationPct)})`
+                    : activeAuditCard === "finalHydration"
+                      ? `Detalhamento · Hidratação Massa Final (${formatPct(scaledSummary.finalDoughHydrationPct)})`
+                      : activeAuditCard === "flour"
+                        ? `Detalhamento · Farinha Total (${formatW(scaledSummary.scaledTotalFlourGrams)})`
+                        : `Detalhamento · Sal (${formatPct(scaledSummary.saltTotalFlourPct)})`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveAuditCard(null)}
+                  className="rounded p-1 text-zinc-400 hover:bg-stone-100 hover:text-zinc-700"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              {(activeAuditCard === "totalHydration" ||
+                activeAuditCard === "finalHydration") && (
+                <div className="mt-2 space-y-1 font-mono text-[11px] text-zinc-700">
+                  {scaledSummary.hydrationAudit
+                    .filter((e) =>
+                      activeAuditCard === "finalHydration" ? e.isFinalDough : true
+                    )
+                    .map((entry, idx) => (
+                      <div
+                        key={`${entry.name}-${idx}`}
+                        className="flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <span>
+                          {entry.name} {formatW(entry.scaledWeightGrams)}
+                          {entry.isPreferment
+                            ? entry.hydrationPct !== null
+                              ? ` (pré-f. ${formatPct(entry.hydrationPct)})`
+                              : " (pré-f.)"
+                            : entry.hydrationPct !== null
+                              ? ` × ${formatPct(entry.hydrationPct)}`
+                              : ""}
+                        </span>
+                        <span className="font-semibold text-sky-900 tabular-nums">
+                          = {formatW(entry.scaledWaterGrams)} de água
+                        </span>
+                      </div>
+                    ))}
+                  <div className="border-t border-stone-100 pt-1.5 font-semibold text-zinc-900">
+                    {activeAuditCard === "finalHydration"
+                      ? `Total massa final: ${formatW(scaledSummary.scaledFinalDoughWaterGrams)} ÷ ${formatW(scaledSummary.scaledFinalDoughFlourGrams)} de farinha = ${formatPct(scaledSummary.finalDoughHydrationPct)}`
+                      : `Total: ${formatW(scaledSummary.scaledTotalWaterGrams)} ÷ ${formatW(scaledSummary.scaledTotalFlourGrams)} de farinha = ${formatPct(scaledSummary.totalHydrationPct)}`}
+                  </div>
+                </div>
+              )}
+              {activeAuditCard === "flour" && (
+                <div className="mt-2 space-y-1 font-mono text-[11px] text-zinc-700">
+                  {scaledSummary.flourAudit.map((entry, idx) => (
+                    <div
+                      key={`${entry.name}-${idx}`}
+                      className="flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <span>
+                        {entry.name}
+                        {entry.isPreferment ? " (do pré-fermento)" : ""}
+                      </span>
+                      <span className="font-semibold text-zinc-900 tabular-nums">
+                        {formatW(entry.scaledFlourGrams)} (
+                        {formatPct(entry.pctOfTotalFlour)})
+                      </span>
+                    </div>
+                  ))}
+                  <div className="border-t border-stone-100 pt-1.5 font-semibold text-zinc-900">
+                    Soma: {formatW(scaledSummary.scaledTotalFlourGrams)} (100,0%)
+                  </div>
+                </div>
+              )}
+              {activeAuditCard === "salt" && (
+                <div className="mt-2 space-y-1 font-mono text-[11px] text-zinc-700">
+                  {scaledSummary.saltAudit.length === 0 ? (
+                    <div className="text-zinc-500">
+                      Nenhum ingrediente do tipo Sal na fórmula.
+                    </div>
+                  ) : (
+                    <>
+                      {scaledSummary.saltAudit.map((entry, idx) => (
+                        <div
+                          key={`${entry.name}-${idx}`}
+                          className="flex flex-wrap items-center justify-between gap-2"
+                        >
+                          <span>{entry.name}</span>
+                          <span className="font-semibold text-zinc-900 tabular-nums">
+                            {formatW(entry.scaledWeightGrams)} (
+                            {formatPct(entry.pctOfTotalFlour)})
+                          </span>
+                        </div>
+                      ))}
+                      <div className="border-t border-stone-100 pt-1.5 font-semibold text-zinc-900">
+                        Total: {formatW(scaledSummary.scaledTotalSaltGrams)} ÷{" "}
+                        {formatW(scaledSummary.scaledTotalFlourGrams)} de farinha
+                        total = {formatPct(scaledSummary.saltTotalFlourPct)}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -576,20 +780,36 @@ export function FormulaBenchView({
                   </p>
                 </div>
               </div>
-              {percentageBaseMode !== "total_weight" && (
-                <button
-                  type="button"
-                  aria-pressed={showMassPct}
-                  onClick={() => setShowMassPct((prev) => !prev)}
-                  className={`rounded-md border px-2 py-1 font-mono text-[11px] font-medium transition-colors ${
-                    showMassPct
-                      ? "border-amber-300 bg-amber-50 text-amber-950"
-                      : "border-stone-200 bg-white text-zinc-600 hover:bg-stone-100"
-                  }`}
-                >
-                  {showMassPct ? "Ocultar % massa" : "+ % massa"}
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {hasOver1000g && (
+                  <button
+                    type="button"
+                    aria-pressed={preferKg}
+                    onClick={() => setPreferKg((prev) => !prev)}
+                    className={`rounded-md border px-2 py-1 font-mono text-[11px] font-medium transition-colors ${
+                      preferKg
+                        ? "border-amber-300 bg-amber-50 text-amber-950"
+                        : "border-stone-200 bg-white text-zinc-600 hover:bg-stone-100"
+                    }`}
+                  >
+                    {preferKg ? "kg" : "g / kg"}
+                  </button>
+                )}
+                {percentageBaseMode !== "total_weight" && (
+                  <button
+                    type="button"
+                    aria-pressed={showMassPct}
+                    onClick={() => setShowMassPct((prev) => !prev)}
+                    className={`rounded-md border px-2 py-1 font-mono text-[11px] font-medium transition-colors ${
+                      showMassPct
+                        ? "border-amber-300 bg-amber-50 text-amber-950"
+                        : "border-stone-200 bg-white text-zinc-600 hover:bg-stone-100"
+                    }`}
+                  >
+                    {showMassPct ? "Ocultar % massa" : "+ % massa"}
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="overflow-x-auto">

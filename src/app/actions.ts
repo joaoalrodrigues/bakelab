@@ -236,14 +236,15 @@ function normalizeIngredients(ingredients: FormulaIngredientInput[]) {
       return {
         name: ing.name.trim(),
         weightGrams: Number(ing.weightGrams),
-        pricePerKg:
-          ing.pricePerKg !== undefined &&
-          ing.pricePerKg !== null &&
-          Number.isFinite(ing.pricePerKg) &&
-          ing.pricePerKg >= 0
+        pricePerKg: isPreferment
+          ? null
+          : ing.pricePerKg !== undefined &&
+              ing.pricePerKg !== null &&
+              Number.isFinite(ing.pricePerKg) &&
+              ing.pricePerKg >= 0
             ? Number(ing.pricePerKg)
             : null,
-        isPriceOverride: Boolean(ing.isPriceOverride),
+        isPriceOverride: isPreferment ? false : Boolean(ing.isPriceOverride),
         groupName: trimmedGroup.length > 0 ? trimmedGroup : null,
         ingredientType: effectiveType,
         isBaseFlour: isPreferment ? false : Boolean(ing.isBaseFlour),
@@ -321,6 +322,13 @@ async function resolveIngredientsSnapshotForCommit(
     }
 
     return ingredients.map((ing) => {
+      if (ing.isPreferment) {
+        return {
+          ...ing,
+          pricePerKg: null,
+          isPriceOverride: false,
+        };
+      }
       const exactKey = `${getIngredientGroupKey(ing.groupName)}::${normalizeIngredientName(ing.name)}`;
       const matched =
         exactPool.get(exactKey)?.shift() ??
@@ -341,6 +349,13 @@ async function resolveIngredientsSnapshotForCommit(
   const catalogMap = buildCatalogPriceMap(catalogRows);
 
   return ingredients.map((ing) => {
+    if (ing.isPreferment) {
+      return {
+        ...ing,
+        pricePerKg: null,
+        isPriceOverride: false,
+      };
+    }
     if (ing.isPriceOverride) {
       return ing;
     }

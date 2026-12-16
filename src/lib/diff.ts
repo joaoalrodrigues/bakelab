@@ -13,6 +13,7 @@ import {
   normalizePrefermentGroups,
   type FormulaComputationOptions,
   type FormulaIngredientInput,
+  type IngredientPriceSource,
 } from "./formula";
 
 export interface VersionSnapshot {
@@ -53,6 +54,8 @@ export interface IngredientDiffSide {
   name: string;
   weightGrams: number;
   pricePerKg: number | null;
+  priceSource: IngredientPriceSource | null;
+  legacyManualPricePerKg: number | null;
   cost: number | null;
   groupName: string | null;
   bakersPct: number | null;
@@ -85,6 +88,7 @@ export interface IngredientDiffRow {
   deltaCost: number | null;
   baseFlourChanged: boolean;
   prefermentChanged: boolean;
+  prefermentCostModeChanged: boolean;
   typeChanged: boolean;
   hydrationChanged: boolean;
   priceChanged: boolean;
@@ -249,6 +253,11 @@ export function diffIngredients(
       const hydrationRoleChanged =
         typeChanged || hydrationChanged || leftItem.isSalt !== rightItem.isSalt;
       const priceChanged = !approxEqual(leftItem.pricePerKg, rightItem.pricePerKg, 0.005);
+      const prefermentCostModeChanged =
+        (leftItem.prefermentCostDetails?.legacyManualPricePerKg ?? null) !==
+          null &&
+        (rightItem.prefermentCostDetails?.legacyManualPricePerKg ?? null) ===
+          null;
       const groupChanged = leftItem.groupName !== rightItem.groupName;
 
       const status: IngredientDiffStatus =
@@ -256,6 +265,7 @@ export function diffIngredients(
         pctSame &&
         !baseFlourChanged &&
         !prefermentChanged &&
+        !prefermentCostModeChanged &&
         !hydrationRoleChanged &&
         !priceChanged &&
         !groupChanged
@@ -286,6 +296,9 @@ export function diffIngredients(
             name: leftItem.name,
             weightGrams: leftItem.weightGrams,
             pricePerKg: leftItem.pricePerKg,
+            priceSource: leftItem.priceSource ?? null,
+            legacyManualPricePerKg:
+              leftItem.prefermentCostDetails?.legacyManualPricePerKg ?? null,
             cost: leftItem.cost,
             groupName: leftItem.groupName,
             bakersPct: leftItem.bakersPct,
@@ -305,6 +318,9 @@ export function diffIngredients(
             name: rightItem.name,
             weightGrams: rightItem.weightGrams,
             pricePerKg: rightItem.pricePerKg,
+            priceSource: rightItem.priceSource ?? null,
+            legacyManualPricePerKg:
+              rightItem.prefermentCostDetails?.legacyManualPricePerKg ?? null,
             cost: rightItem.cost,
             groupName: rightItem.groupName,
             bakersPct: rightItem.bakersPct,
@@ -326,6 +342,7 @@ export function diffIngredients(
           deltaCost,
           baseFlourChanged,
           prefermentChanged,
+          prefermentCostModeChanged,
           typeChanged,
           hydrationChanged,
           priceChanged,
@@ -344,6 +361,9 @@ export function diffIngredients(
             name: rightItem.name,
             weightGrams: rightItem.weightGrams,
             pricePerKg: rightItem.pricePerKg,
+            priceSource: rightItem.priceSource ?? null,
+            legacyManualPricePerKg:
+              rightItem.prefermentCostDetails?.legacyManualPricePerKg ?? null,
             cost: rightItem.cost,
             groupName: rightItem.groupName,
             bakersPct: rightItem.bakersPct,
@@ -365,6 +385,7 @@ export function diffIngredients(
           deltaCost: rightItem.cost,
           baseFlourChanged: false,
           prefermentChanged: rightItem.isPreferment,
+          prefermentCostModeChanged: false,
           typeChanged: false,
           hydrationChanged: false,
           priceChanged: rightItem.pricePerKg !== null,
@@ -387,6 +408,9 @@ export function diffIngredients(
           name: leftItem.name,
           weightGrams: leftItem.weightGrams,
           pricePerKg: leftItem.pricePerKg,
+          priceSource: leftItem.priceSource ?? null,
+          legacyManualPricePerKg:
+            leftItem.prefermentCostDetails?.legacyManualPricePerKg ?? null,
           cost: leftItem.cost,
           groupName: leftItem.groupName,
           bakersPct: leftItem.bakersPct,
@@ -410,6 +434,7 @@ export function diffIngredients(
         deltaCost: leftItem.cost !== null ? -leftItem.cost : null,
         baseFlourChanged: false,
         prefermentChanged: leftItem.isPreferment,
+        prefermentCostModeChanged: false,
         typeChanged: false,
         hydrationChanged: false,
         priceChanged: leftItem.pricePerKg !== null,

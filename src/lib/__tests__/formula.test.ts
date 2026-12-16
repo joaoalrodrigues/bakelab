@@ -25,9 +25,13 @@ import {
 } from "../constants";
 import {
   appendRowToEditorGroup,
+  appendRowToSectionId,
+  buildInitialEditorSections,
   groupEditorRows,
+  groupRowsBySectionMeta,
   moveEditorGroup,
   moveRowWithinGroup,
+  moveRowWithinSectionId,
   renameEditorGroup,
   ungroupEditorSection,
 } from "../editor-groups";
@@ -781,15 +785,32 @@ import {
   isKnownLiquidHintName,
 } from "../ingredient-defaults";
 
-// Free defaults: water = 100%, everything else = 0%, liquid hint works without applying fraction
+// Free defaults now share the Basic System Catalog (staples), while extended items stay manual
 const freeWater = inferFreeDefaultIngredient("Água Filtrada");
 assert.equal(freeWater.ingredientType, "liquid");
 assert.equal(freeWater.hydrationContributionPct, 100);
+assert.equal(freeWater.source, "basic_catalog");
 
 const freeMilk = inferFreeDefaultIngredient("Leite Integral");
-assert.equal(freeMilk.ingredientType, "other");
-assert.equal(freeMilk.hydrationContributionPct, 0);
-assert.equal(isKnownLiquidHintName("Leite Integral"), true);
+assert.equal(freeMilk.ingredientType, "dairy");
+assert.equal(freeMilk.hydrationContributionPct, 87);
+assert.equal(freeMilk.source, "basic_catalog");
+
+const freeCocoa = inferFreeDefaultIngredient("Cacau em pó");
+assert.equal(freeCocoa.ingredientType, "other");
+assert.equal(freeCocoa.hydrationContributionPct, 0);
+assert.equal(freeCocoa.source, "basic_catalog");
+
+const freeCoconutMilk = inferFreeDefaultIngredient("Leite de coco");
+assert.equal(freeCoconutMilk.ingredientType, "other");
+assert.equal(freeCoconutMilk.hydrationContributionPct, 0);
+assert.equal(freeCoconutMilk.source, "free_default");
+assert.equal(isKnownLiquidHintName("Leite de coco"), true);
+
+const proCoconutMilk = inferProDefaultIngredient("Leite de coco");
+assert.equal(proCoconutMilk.ingredientType, "dairy");
+assert.equal(proCoconutMilk.hydrationContributionPct, 70);
+assert.equal(proCoconutMilk.source, "pro_default");
 
 // PRO catalog: PT & EN synonyms + user catalog override precedence
 const proMilkPt = inferProDefaultIngredient("Leite Integral");
@@ -841,5 +862,135 @@ assert.equal(formatPct(auditSummary.saltTotalFlourPct), "1,8%");
 assert.equal(auditSummary.hydrationAudit.length, 3);
 assert.equal(auditSummary.flourAudit.length, 2);
 assert.equal(auditSummary.saltAudit.length, 1);
+
+// 22. Derived preferment cost (from composition: flour + water) + scaling + legacy migration
+const derivedCostSummary = computeFormulaSummary(
+  [
+    {
+      name: "Farinha T65",
+      weightGrams: 500,
+      pricePerKg: 12,
+      ingredientType: "flour",
+      isBaseFlour: true,
+    },
+    {
+      name: "Água",
+      weightGrams: 350,
+      pricePerKg: null,
+      ingredientType: "liquid",
+      isBaseFlour: false,
+    },
+    {
+      name: "Levain",
+      weightGrams: 100,
+      pricePerKg: 99, // legacy manual price must be overridden by derived cost on read
+      ingredientType: "preferment",
+      isBaseFlour: false,
+      isPreferment: true,
+      prefermentType: "levain",
+      prefermentHydrationPct: 100,
+    },
+  ],
+  2
+);
+
+const levainRow = derivedCostSummary.ingredients[2];
+assert.equal(levainRow.priceSource, "derived");
+assert.ok(Math.abs((levainRow.cost ?? 0) - 0.6) < 0.0001);
+assert.ok(Math.abs((levainRow.scaledCost ?? 0) - 1.2) < 0.0001);
+assert.equal(levainRow.prefermentCostDetails?.waterWithoutPrice, true);
+assert.equal(levainRow.prefermentCostDetails?.legacyManualPricePerKg, 99);
+// Total cost: 500g * 12/1000 = 6.00 + 0.60 = 6.60 (scaled 2x = 13.20)
+assert.ok(Math.abs((derivedCostSummary.totalCost ?? 0) - 6.6) < 0.0001);
+assert.ok(Math.abs((derivedCostSummary.scaledTotalCost ?? 0) - 13.2) < 0.0001);
+
+// Diff records transition from legacy manual price on preferment to derived cost
+const vLegacyPrefCost: VersionSnapshot = {
+  ...v1,
+  versionNumber: 11,
+  ingredients: [
+    { name: "Farinha T65", weightGrams: 500, pricePerKg: 12, isBaseFlour: true },
+    {
+      name: "Levain",
+      weightGrams: 100,
+      pricePerKg: 50,
+      isBaseFlour: false,
+      isPreferment: true,
+      prefermentType: "levain",
+      prefermentHydrationPct: 100,
+    },
+  ],
+};
+const vDerivedPrefCost: VersionSnapshot = {
+  ...vLegacyPrefCost,
+  versionNumber: 12,
+  ingredients: [
+    { name: "Farinha T65", weightGrams: 500, pricePerKg: 12, isBaseFlour: true },
+    {
+      name: "Levain",
+      weightGrams: 100,
+      pricePerKg: null,
+      isBaseFlour: false,
+      isPreferment: true,
+      prefermentType: "levain",
+      prefermentHydrationPct: 100,
+    },
+  ],
+};
+const prefCostDiff = diffVersions(vLegacyPrefCost, vDerivedPrefCost);
+assert.equal(prefCostDiff.ingredientRows[1].prefermentCostModeChanged, true);
+assert.equal(prefCostDiff.ingredientRows[1].status, "modified");
+
+// 23. Stable section entities preserve section & rows even when name is cleared
+const hydratedInput: Array<{
+  id: string;
+  name: string;
+  groupName: string;
+  sectionId?: string | null;
+}> = [
+  { id: "1", name: "Farinha", groupName: "Massa" },
+  { id: "2", name: "Leite", groupName: "Massa" },
+  { id: "3", name: "Açúcar", groupName: "Recheio" },
+];
+const hydrated = buildInitialEditorSections(hydratedInput, ["massa"]);
+assert.equal(hydrated.sections.length, 2);
+assert.equal(hydrated.sections[0].isPreferment, true);
+const massaId = hydrated.sections[0].id;
+const recheioId = hydrated.sections[1].id;
+
+// Simulate clearing all letters from "Massa" name -> section & items remain attached to massaId!
+const clearedSections = hydrated.sections.map((s) =>
+  s.id === massaId ? { ...s, name: "" } : s
+);
+const clearedRows = hydrated.rows.map((r) =>
+  r.sectionId === massaId ? { ...r, groupName: "" } : r
+);
+const groupedWhileEmpty = groupRowsBySectionMeta(clearedRows, clearedSections);
+assert.equal(groupedWhileEmpty[0].id, massaId);
+assert.equal(groupedWhileEmpty[0].items.length, 2);
+
+// Moving last item out of Recheio keeps Recheio as an empty section
+const rowsAfterMove = clearedRows.map((r) =>
+  r.sectionId === recheioId ? { ...r, sectionId: massaId, groupName: "" } : r
+);
+const groupedWithEmptySection = groupRowsBySectionMeta(
+  rowsAfterMove,
+  clearedSections
+);
+assert.equal(groupedWithEmptySection.length, 2);
+assert.equal(groupedWithEmptySection[1].id, recheioId);
+assert.equal(groupedWithEmptySection[1].items.length, 0);
+
+const appendedBySec = appendRowToSectionId(hydrated.rows, massaId, {
+  id: "4",
+  name: "Sal",
+  groupName: "Massa",
+  sectionId: massaId,
+});
+assert.equal(appendedBySec[2].id, "4");
+
+const movedInSec = moveRowWithinSectionId(hydrated.rows, 0, 1);
+assert.equal(movedInSec[0].id, "2");
+assert.equal(movedInSec[1].id, "1");
 
 console.log("All formula & diff tests passed!");

@@ -2,11 +2,17 @@ import {
   DEFAULT_LOCALE,
   DEFAULT_PERCENTAGE_BASE_MODE,
   getCurrencyMeta,
+  normalizeIngredientType,
   normalizePercentageBaseMode,
   normalizePrefermentType,
+  type IngredientType,
   type PercentageBaseMode,
   type PrefermentType,
 } from "./constants";
+import {
+  isKnownLiquidHintName,
+  isObviousWaterName,
+} from "./ingredient-defaults";
 
 export interface FormulaYield {
   yieldUnits?: number | null;
@@ -31,6 +37,7 @@ export interface FormulaIngredientInput {
   priceSource?: IngredientPriceSource | null;
   catalogPricePerKg?: number | null;
   groupName?: string | null;
+  ingredientType?: IngredientType | string | null;
   isBaseFlour: boolean;
   isPreferment?: boolean;
   prefermentType?: PrefermentType | string | null;
@@ -202,6 +209,11 @@ export function decomposePrefermentIngredient(
 export interface ComputedIngredient extends FormulaIngredientInput {
   pricePerKg: number | null;
   groupName: string | null;
+  ingredientType: IngredientType | null;
+  effectiveIngredientType: IngredientType;
+  isBaseEligible: boolean;
+  isKnownLiquidWithoutHydration: boolean;
+  isSingleBase100: boolean;
   isPreferment: boolean;
   prefermentType: PrefermentType | null;
   prefermentHydrationPct: number | null;
@@ -240,6 +252,34 @@ export interface FormulaIngredientGroupSummary {
   scaledPrefermentWaterGrams: number;
   prefermentHydrationPct: number | null;
   prefermentPffPct: number | null;
+}
+
+export interface HydrationAuditEntry {
+  name: string;
+  weightGrams: number;
+  scaledWeightGrams: number;
+  hydrationPct: number | null;
+  waterGrams: number;
+  scaledWaterGrams: number;
+  isPreferment: boolean;
+  isFinalDough: boolean;
+}
+
+export interface FlourAuditEntry {
+  name: string;
+  weightGrams: number;
+  scaledWeightGrams: number;
+  flourGrams: number;
+  scaledFlourGrams: number;
+  isPreferment: boolean;
+  pctOfTotalFlour: number | null;
+}
+
+export interface SaltAuditEntry {
+  name: string;
+  weightGrams: number;
+  scaledWeightGrams: number;
+  pctOfTotalFlour: number | null;
 }
 
 export interface FormulaSummary {
@@ -284,6 +324,9 @@ export interface FormulaSummary {
   hasGroups: boolean;
   groups: FormulaIngredientGroupSummary[];
   ingredients: ComputedIngredient[];
+  hydrationAudit: HydrationAuditEntry[];
+  flourAudit: FlourAuditEntry[];
+  saltAudit: SaltAuditEntry[];
 }
 
 export function sanitizePricePerKg(value?: number | null): number | null {
@@ -344,7 +387,10 @@ export function computeFormulaSummary(
     const weightGrams = sanitizeWeight(item.weightGrams);
     const groupName = normalizeGroupName(item.groupName);
     const groupKey = getIngredientGroupKey(groupName);
-    const isPreferment = Boolean(item.isPreferment);
+    const explicitType = normalizeIngredientType(item.ingredientType);
+    const isPreferment =
+      explicitType === "preferment" ||
+      (explicitType === null && Boolean(item.isPreferment));
     const isInPrefermentGroup =
       groupKey !== "__ungrouped__" && prefermentGroupSet.has(groupKey);
     // An ingredient marked as preferment contributes flour via decomposition only (anti-double-count)
@@ -355,9 +401,11 @@ export function computeFormulaSummary(
     );
     const effectiveHydrationContributionPct = isPreferment
       ? 0
-      : explicitHydrationPct !== null
-        ? explicitHydrationPct
-        : detectDefaultHydrationPct(item.name);
+      : explicitType === "flour" || explicitType === "salt" || explicitType === "yeast"
+        ? (explicitHydrationPct ?? 0)
+        : explicitHydrationPct !== null
+          ? explicitHydrationPct
+          : detectDefaultHydrationPct(item.name);
 
     const effectiveWaterGrams = isPreferment
       ? 0
@@ -367,9 +415,40 @@ export function computeFormulaSummary(
       typeof item.isSalt === "boolean" ? item.isSalt : null;
     const effectiveIsSalt = isPreferment
       ? false
-      : explicitIsSalt !== null
-        ? explicitIsSalt
-        : detectDefaultIsSalt(item.name);
+      : explicitType !== null
+        ? explicitType === "salt"
+        : explicitIsSalt !== null
+          ? explicitIsSalt
+          : detectDefaultIsSalt(item.name);
+
+    const effectiveIngredientType: IngredientType = isPreferment
+      ? "preferment"
+      : explicitType !== null
+        ? explicitType
+        : effectiveIsSalt
+          ? "salt"
+          : isBaseFlour
+            ? "flour"
+            : isObviousWaterName(item.name) ||
+                effectiveHydrationContributionPct > 0
+              ? "liquid"
+              : "other";
+
+    const isBaseEligible =
+      !isPreferment &&
+      (percentageBaseMode === "custom_base"
+        ? effectiveIngredientType !== "liquid" &&
+          effectiveIngredientType !== "salt" &&
+          effectiveIngredientType !== "yeast"
+        : effectiveIngredientType === "flour" || isBaseFlour);
+
+    const isKnownLiquidWithoutHydration =
+      !isPreferment &&
+      effectiveHydrationContributionPct === 0 &&
+      (effectiveIngredientType === "liquid" ||
+        effectiveIngredientType === "dairy" ||
+        effectiveIngredientType === "egg" ||
+        isKnownLiquidHintName(item.name));
 
     const prefermentBreakdown = decomposePrefermentIngredient(
       weightGrams,
@@ -388,6 +467,10 @@ export function computeFormulaSummary(
       weightGrams,
       pricePerKg: sanitizePricePerKg(item.pricePerKg),
       groupName,
+      ingredientType: explicitType,
+      effectiveIngredientType,
+      isBaseEligible,
+      isKnownLiquidWithoutHydration,
       isBaseFlour,
       isPreferment,
       prefermentType: normalizePrefermentType(item.prefermentType),
@@ -519,6 +602,11 @@ export function computeFormulaSummary(
       scaledTotalCostSum += scaledCost;
     }
 
+    const isSingleBase100 =
+      item.isBaseFlour &&
+      bakersPct !== null &&
+      Math.abs(bakersPct - 100) < 0.05;
+
     return {
       ...item,
       isPriceOverride: Boolean(item.isPriceOverride),
@@ -527,6 +615,7 @@ export function computeFormulaSummary(
       scaledWeightGrams,
       bakersPct,
       massPct,
+      isSingleBase100,
       cost,
       scaledCost,
     };
@@ -637,6 +726,78 @@ export function computeFormulaSummary(
 
   const hasGroups = computed.some((item) => item.groupName !== null);
 
+  const hydrationAudit: HydrationAuditEntry[] = [];
+  const flourAudit: FlourAuditEntry[] = [];
+  const saltAudit: SaltAuditEntry[] = [];
+
+  for (const item of computed) {
+    if (item.isPreferment && item.prefermentBreakdown) {
+      if (item.prefermentBreakdown.waterGrams > 0) {
+        hydrationAudit.push({
+          name: item.name,
+          weightGrams: item.weightGrams,
+          scaledWeightGrams: item.scaledWeightGrams,
+          hydrationPct: item.prefermentBreakdown.hydrationPct,
+          waterGrams: item.prefermentBreakdown.waterGrams,
+          scaledWaterGrams: item.prefermentBreakdown.scaledWaterGrams,
+          isPreferment: true,
+          isFinalDough: false,
+        });
+      }
+      if (item.prefermentBreakdown.flourGrams > 0) {
+        flourAudit.push({
+          name: item.name,
+          weightGrams: item.weightGrams,
+          scaledWeightGrams: item.scaledWeightGrams,
+          flourGrams: item.prefermentBreakdown.flourGrams,
+          scaledFlourGrams: item.prefermentBreakdown.scaledFlourGrams,
+          isPreferment: true,
+          pctOfTotalFlour:
+            totalFlourGrams > 0
+              ? (item.prefermentBreakdown.flourGrams / totalFlourGrams) * 100
+              : null,
+        });
+      }
+      continue;
+    }
+
+    if (item.effectiveWaterGrams > 0) {
+      hydrationAudit.push({
+        name: item.name,
+        weightGrams: item.weightGrams,
+        scaledWeightGrams: item.scaledWeightGrams,
+        hydrationPct: item.effectiveHydrationContributionPct,
+        waterGrams: item.effectiveWaterGrams,
+        scaledWaterGrams: item.scaledEffectiveWaterGrams,
+        isPreferment: item.isInPrefermentGroup,
+        isFinalDough: !item.isInPrefermentGroup,
+      });
+    }
+
+    if (item.isBaseFlour && item.weightGrams > 0) {
+      flourAudit.push({
+        name: item.name,
+        weightGrams: item.weightGrams,
+        scaledWeightGrams: item.scaledWeightGrams,
+        flourGrams: item.weightGrams,
+        scaledFlourGrams: item.scaledWeightGrams,
+        isPreferment: item.isInPrefermentGroup,
+        pctOfTotalFlour:
+          totalFlourGrams > 0 ? (item.weightGrams / totalFlourGrams) * 100 : null,
+      });
+    }
+
+    if (item.effectiveIsSalt && item.weightGrams > 0) {
+      saltAudit.push({
+        name: item.name,
+        weightGrams: item.weightGrams,
+        scaledWeightGrams: item.scaledWeightGrams,
+        pctOfTotalFlour:
+          totalFlourGrams > 0 ? (item.weightGrams / totalFlourGrams) * 100 : null,
+      });
+    }
+  }
+
   return {
     percentageBaseMode,
     showHydrationSetting,
@@ -679,6 +840,9 @@ export function computeFormulaSummary(
     hasGroups,
     groups,
     ingredients: computed,
+    hydrationAudit,
+    flourAudit,
+    saltAudit,
   };
 }
 

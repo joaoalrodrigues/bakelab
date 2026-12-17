@@ -6,14 +6,22 @@ import { getCurrentUser } from "@/lib/auth";
 import {
   canUseCostFeatures,
   isDemoPlanSwitcherEnabled,
+  normalizeIngredientType,
+  normalizePercentageBaseMode,
+  normalizePrefermentType,
   SUPPORTED_CURRENCIES,
   USER_PLANS,
   type CurrencyCode,
+  type PercentageBaseMode,
   type UserPlan,
 } from "@/lib/constants";
 import {
+  decomposePrefermentIngredient,
   getIngredientGroupKey,
   normalizeIngredientName,
+  normalizePrefermentGroups,
+  sanitizeHydrationContributionPct,
+  sanitizeNonNegativeNumber,
   type FormulaIngredientInput,
 } from "@/lib/formula";
 import { buildCatalogPriceMap } from "@/lib/ingredient-catalog";
@@ -39,6 +47,9 @@ export interface CommitRecipePayload {
   commitMessage: string;
   instructions: string;
   ingredients: FormulaIngredientInput[];
+  percentageBaseMode?: PercentageBaseMode;
+  showHydration?: boolean | null;
+  prefermentGroups?: string[];
   yieldUnits?: number | null;
   yieldUnitWeightGrams?: number | null;
   yieldPanSize?: string | null;
@@ -95,9 +106,66 @@ function validateRecipePayload(payload: CommitRecipePayload): string | null {
     return "O nome da seção/grupo de um ingrediente deve ter no máximo 60 caracteres.";
   }
 
-  const hasBaseFlour = validIngredients.some((ing) => ing.isBaseFlour);
-  if (!hasBaseFlour) {
-    return "Marque pelo menos um ingrediente como Farinha Base (100%) para calcular a Porcentagem do Padeiro.";
+  const hasInvalidHydrationContribution = validIngredients.some(
+    (ing) =>
+      ing.hydrationContributionPct !== undefined &&
+      ing.hydrationContributionPct !== null &&
+      (!Number.isFinite(ing.hydrationContributionPct) ||
+        ing.hydrationContributionPct < 0 ||
+        ing.hydrationContributionPct > 100)
+  );
+  if (hasInvalidHydrationContribution) {
+    return "A contribuição de água de um ingrediente deve estar entre 0% e 100%.";
+  }
+
+  for (const ing of validIngredients) {
+    if (!ing.isPreferment) continue;
+    const hasFlour =
+      ing.prefermentFlourGrams !== undefined &&
+      ing.prefermentFlourGrams !== null;
+    const hasWater =
+      ing.prefermentWaterGrams !== undefined &&
+      ing.prefermentWaterGrams !== null;
+
+    if (hasFlour || hasWater) {
+      const flour = ing.prefermentFlourGrams ?? 0;
+      const water = ing.prefermentWaterGrams ?? 0;
+      if (
+        !Number.isFinite(flour) ||
+        !Number.isFinite(water) ||
+        flour < 0 ||
+        water < 0
+      ) {
+        return `Informe valores válidos de farinha e água para o pré-fermento "${ing.name.trim()}".`;
+      }
+      if (flour + water > ing.weightGrams + 0.01) {
+        return `A soma de farinha e água do pré-fermento "${ing.name.trim()}" não pode exceder seu peso total (${ing.weightGrams} g).`;
+      }
+    } else if (
+      ing.prefermentHydrationPct !== undefined &&
+      ing.prefermentHydrationPct !== null &&
+      (!Number.isFinite(ing.prefermentHydrationPct) ||
+        ing.prefermentHydrationPct < 0 ||
+        ing.prefermentHydrationPct > 1000)
+    ) {
+      return `A hidratação do pré-fermento "${ing.name.trim()}" deve ser maior ou igual a 0%.`;
+    }
+  }
+
+  const baseMode = normalizePercentageBaseMode(payload.percentageBaseMode);
+  if (baseMode !== "total_weight") {
+    const hasBaseIngredient = validIngredients.some((ing) => {
+      if (ing.isPreferment) {
+        const decomp = decomposePrefermentIngredient(ing.weightGrams, ing);
+        return Boolean(decomp && decomp.flourGrams > 0);
+      }
+      return Boolean(ing.isBaseFlour);
+    });
+    if (!hasBaseIngredient) {
+      return baseMode === "custom_base"
+        ? "Marque pelo menos um ingrediente na Base Selecionada (100%) ou mude o modo para Massa Total."
+        : "Marque pelo menos um ingrediente como Farinha Base (100%) para calcular a Porcentagem do Padeiro.";
+    }
   }
 
   if (payload.yieldUnits !== undefined && payload.yieldUnits !== null) {
@@ -159,22 +227,79 @@ function normalizeIngredients(ingredients: FormulaIngredientInput[]) {
     .filter((ing) => ing.name.trim().length > 0)
     .map((ing, index) => {
       const trimmedGroup = ing.groupName?.trim().replace(/\s+/g, " ") ?? "";
+      const normalizedType = normalizeIngredientType(ing.ingredientType);
+      const isPreferment =
+        normalizedType === "preferment" || Boolean(ing.isPreferment);
+      const effectiveType = isPreferment ? "preferment" : normalizedType;
+      const prefermentFlourGrams = isPreferment
+        ? sanitizeNonNegativeNumber(ing.prefermentFlourGrams)
+        : null;
+      const prefermentWaterGrams = isPreferment
+        ? sanitizeNonNegativeNumber(ing.prefermentWaterGrams)
+        : null;
+      const hasComposition =
+        prefermentFlourGrams !== null || prefermentWaterGrams !== null;
+      const prefermentHydrationPct =
+        isPreferment && !hasComposition
+          ? (sanitizeNonNegativeNumber(ing.prefermentHydrationPct) ?? 100)
+          : null;
+
       return {
         name: ing.name.trim(),
         weightGrams: Number(ing.weightGrams),
-        pricePerKg:
-          ing.pricePerKg !== undefined &&
-          ing.pricePerKg !== null &&
-          Number.isFinite(ing.pricePerKg) &&
-          ing.pricePerKg >= 0
+        pricePerKg: isPreferment
+          ? null
+          : ing.pricePerKg !== undefined &&
+              ing.pricePerKg !== null &&
+              Number.isFinite(ing.pricePerKg) &&
+              ing.pricePerKg >= 0
             ? Number(ing.pricePerKg)
             : null,
-        isPriceOverride: Boolean(ing.isPriceOverride),
+        isPriceOverride: isPreferment ? false : Boolean(ing.isPriceOverride),
         groupName: trimmedGroup.length > 0 ? trimmedGroup : null,
-        isBaseFlour: Boolean(ing.isBaseFlour),
+        ingredientType: effectiveType,
+        isBaseFlour: isPreferment ? false : Boolean(ing.isBaseFlour),
+        isPreferment,
+        prefermentType: isPreferment
+          ? (normalizePrefermentType(ing.prefermentType) ?? "levain")
+          : null,
+        prefermentHydrationPct,
+        prefermentFlourGrams: hasComposition ? (prefermentFlourGrams ?? 0) : null,
+        prefermentWaterGrams: hasComposition ? (prefermentWaterGrams ?? 0) : null,
+        hydrationContributionPct: isPreferment
+          ? null
+          : sanitizeHydrationContributionPct(ing.hydrationContributionPct),
+        isSalt: isPreferment
+          ? null
+          : effectiveType !== null
+            ? effectiveType === "salt"
+            : typeof ing.isSalt === "boolean"
+              ? ing.isSalt
+              : null,
         sortOrder: index,
       };
     });
+}
+
+function normalizeFormulaVersionSettings(
+  payload: CommitRecipePayload,
+  cleanIngredients: ReturnType<typeof normalizeIngredients>
+) {
+  const existingGroupKeys = new Set(
+    cleanIngredients
+      .map((ing) => getIngredientGroupKey(ing.groupName))
+      .filter((key) => key !== "__ungrouped__")
+  );
+  const prefermentGroups = normalizePrefermentGroups(
+    payload.prefermentGroups
+  ).filter((key) => existingGroupKeys.has(key));
+
+  return {
+    percentageBaseMode: normalizePercentageBaseMode(payload.percentageBaseMode),
+    showHydration:
+      typeof payload.showHydration === "boolean" ? payload.showHydration : null,
+    prefermentGroups,
+  };
 }
 
 type PreviousIngredientPrice = {
@@ -208,6 +333,13 @@ async function resolveIngredientsSnapshotForCommit(
     }
 
     return ingredients.map((ing) => {
+      if (ing.isPreferment) {
+        return {
+          ...ing,
+          pricePerKg: null,
+          isPriceOverride: false,
+        };
+      }
       const exactKey = `${getIngredientGroupKey(ing.groupName)}::${normalizeIngredientName(ing.name)}`;
       const matched =
         exactPool.get(exactKey)?.shift() ??
@@ -228,6 +360,13 @@ async function resolveIngredientsSnapshotForCommit(
   const catalogMap = buildCatalogPriceMap(catalogRows);
 
   return ingredients.map((ing) => {
+    if (ing.isPreferment) {
+      return {
+        ...ing,
+        pricePerKg: null,
+        isPriceOverride: false,
+      };
+    }
     if (ing.isPriceOverride) {
       return ing;
     }
@@ -265,6 +404,10 @@ export async function createRecipeAction(
   const cleanInstructions = payload.instructions.trim();
   const cleanIngredients = normalizeIngredients(payload.ingredients);
   const cleanYield = normalizeYield(payload);
+  const cleanSettings = normalizeFormulaVersionSettings(
+    payload,
+    cleanIngredients
+  );
   const cleanForkedFromId = payload.forkedFromId?.trim() || null;
 
   try {
@@ -309,6 +452,9 @@ export async function createRecipeAction(
           yieldUnits: cleanYield.yieldUnits,
           yieldUnitWeightGrams: cleanYield.yieldUnitWeightGrams,
           yieldPanSize: cleanYield.yieldPanSize,
+          percentageBaseMode: cleanSettings.percentageBaseMode,
+          showHydration: cleanSettings.showHydration,
+          prefermentGroups: cleanSettings.prefermentGroups,
           ingredients: {
             create: snapshotIngredients,
           },
@@ -367,6 +513,10 @@ export async function commitNewVersionAction(
   const cleanInstructions = payload.instructions.trim();
   const cleanIngredients = normalizeIngredients(payload.ingredients);
   const cleanYield = normalizeYield(payload);
+  const cleanSettings = normalizeFormulaVersionSettings(
+    payload,
+    cleanIngredients
+  );
 
   try {
     const result = await prisma.$transaction(async (tx) => {
@@ -424,6 +574,9 @@ export async function commitNewVersionAction(
           yieldUnits: cleanYield.yieldUnits,
           yieldUnitWeightGrams: cleanYield.yieldUnitWeightGrams,
           yieldPanSize: cleanYield.yieldPanSize,
+          percentageBaseMode: cleanSettings.percentageBaseMode,
+          showHydration: cleanSettings.showHydration,
+          prefermentGroups: cleanSettings.prefermentGroups,
           ingredients: {
             create: snapshotIngredients,
           },
@@ -1456,7 +1609,9 @@ export async function updateRecipePricesAction(
 export interface UpsertCatalogIngredientPayload {
   id?: string;
   name: string;
-  pricePerKg: number;
+  pricePerKg?: number | null;
+  ingredientType?: string | null;
+  hydrationContributionPct?: number | null;
 }
 
 export async function upsertCatalogIngredientAction(
@@ -1466,7 +1621,9 @@ export async function upsertCatalogIngredientAction(
     id: string;
     name: string;
     normalizedName: string;
-    pricePerKg: number;
+    pricePerKg: number | null;
+    ingredientType: string | null;
+    hydrationContributionPct: number | null;
     updatedAt: string;
   }>
 > {
@@ -1494,15 +1651,33 @@ export async function upsertCatalogIngredientAction(
     };
   }
 
-  if (!Number.isFinite(payload.pricePerKg) || payload.pricePerKg < 0) {
+  const cleanPrice =
+    payload.pricePerKg !== undefined && payload.pricePerKg !== null
+      ? Number(payload.pricePerKg)
+      : null;
+  if (cleanPrice !== null && (!Number.isFinite(cleanPrice) || cleanPrice < 0)) {
     return {
       ok: false,
       error: "Informe um preço por kg válido (maior ou igual a 0).",
     };
   }
 
+  const cleanType = normalizeIngredientType(payload.ingredientType);
+  const cleanHydration = sanitizeHydrationContributionPct(
+    payload.hydrationContributionPct
+  );
+  if (
+    payload.hydrationContributionPct !== undefined &&
+    payload.hydrationContributionPct !== null &&
+    cleanHydration === null
+  ) {
+    return {
+      ok: false,
+      error: "A fração de água deve estar entre 0% e 100%.",
+    };
+  }
+
   const normalizedName = normalizeIngredientName(cleanName);
-  const cleanPrice = Number(payload.pricePerKg);
 
   try {
     let saved;
@@ -1540,9 +1715,27 @@ export async function upsertCatalogIngredientAction(
           name: cleanName,
           normalizedName,
           pricePerKg: cleanPrice,
+          ...(payload.ingredientType !== undefined
+            ? { ingredientType: cleanType }
+            : {}),
+          ...(payload.hydrationContributionPct !== undefined
+            ? { hydrationContributionPct: cleanHydration }
+            : {}),
         },
       });
     } else {
+      const existingByName = await prisma.userIngredientPrice.findUnique({
+        where: {
+          userId_normalizedName: {
+            userId: user.id,
+            normalizedName,
+          },
+        },
+        select: {
+          pricePerKg: true,
+        },
+      });
+
       saved = await prisma.userIngredientPrice.upsert({
         where: {
           userId_normalizedName: {
@@ -1552,13 +1745,23 @@ export async function upsertCatalogIngredientAction(
         },
         update: {
           name: cleanName,
-          pricePerKg: cleanPrice,
+          ...(payload.pricePerKg !== undefined
+            ? { pricePerKg: cleanPrice }
+            : {}),
+          ...(payload.ingredientType !== undefined
+            ? { ingredientType: cleanType }
+            : {}),
+          ...(payload.hydrationContributionPct !== undefined
+            ? { hydrationContributionPct: cleanHydration }
+            : {}),
         },
         create: {
           userId: user.id,
           name: cleanName,
           normalizedName,
-          pricePerKg: cleanPrice,
+          pricePerKg: cleanPrice ?? existingByName?.pricePerKg ?? null,
+          ingredientType: cleanType,
+          hydrationContributionPct: cleanHydration,
         },
       });
     }
@@ -1572,7 +1775,9 @@ export async function upsertCatalogIngredientAction(
         id: saved.id,
         name: saved.name,
         normalizedName: saved.normalizedName,
-        pricePerKg: saved.pricePerKg,
+        pricePerKg: saved.pricePerKg ?? null,
+        ingredientType: saved.ingredientType ?? null,
+        hydrationContributionPct: saved.hydrationContributionPct ?? null,
         updatedAt: saved.updatedAt.toISOString(),
       },
     };

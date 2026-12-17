@@ -155,6 +155,28 @@ assert.equal(parsedLegacyDraft.state.yieldPanSize, "");
 assert.equal(parsedLegacyDraft.state.rows[0].pricePerKg, "");
 assert.equal(parsedLegacyDraft.state.rows[0].isPriceOverride, false);
 assert.equal(parsedLegacyDraft.state.rows[0].groupName, "");
+assert.equal(parsedLegacyDraft.state.percentageBaseMode, "total_flour");
+assert.equal(parsedLegacyDraft.state.showHydrationMode, "auto");
+assert.deepEqual(parsedLegacyDraft.state.prefermentGroups, []);
+assert.equal(parsedLegacyDraft.state.rows[0].isPreferment, false);
+
+// Preferment, base mode & hydration changes are detected in draft equality
+const prefermentModifiedState: RecipeDraftFormState = {
+  ...baseState,
+  percentageBaseMode: "custom_base",
+  prefermentGroups: ["Poolish"],
+  rows: baseState.rows.map((r, idx) =>
+    idx === 1
+      ? {
+          ...r,
+          isPreferment: true,
+          prefermentType: "levain",
+          prefermentHydrationPct: "100",
+        }
+      : r
+  ),
+};
+assert.equal(areDraftStatesEqual(baseState, prefermentModifiedState), false);
 
 // 4. Write, read, and user isolation
 const storage = createMemoryStorage();

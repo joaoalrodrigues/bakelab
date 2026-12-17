@@ -79,6 +79,9 @@ model RecipeVersion {
   yieldUnits           Int?
   yieldUnitWeightGrams Float?
   yieldPanSize         String?
+  percentageBaseMode   String       @default("total_flour")
+  showHydration        Boolean?
+  prefermentGroups     String[]     @default([])
   ingredients          Ingredient[]
   bakeLogs      BakeLog[]
   createdAt     DateTime     @default(now())
@@ -95,9 +98,17 @@ model Ingredient {
   weightGrams     Float
   pricePerKg      Float?
   isPriceOverride Boolean       @default(false)
-  groupName       String?
-  isBaseFlour     Boolean       @default(false)
-  sortOrder   Int           @default(0)
+  groupName                String?
+  ingredientType           String?
+  isBaseFlour              Boolean       @default(false)
+  isPreferment             Boolean       @default(false)
+  prefermentType           String?
+  prefermentHydrationPct   Float?
+  prefermentFlourGrams     Float?
+  prefermentWaterGrams     Float?
+  hydrationContributionPct Float?
+  isSalt                   Boolean?
+  sortOrder                Int           @default(0)
 
   @@index([versionId, sortOrder])
 }
@@ -162,14 +173,16 @@ model RecipeLike {
 }
 
 model UserIngredientPrice {
-  id             String   @id @default(cuid())
-  userId         String
-  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  name           String
-  normalizedName String
-  pricePerKg     Float
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id                       String   @id @default(cuid())
+  userId                   String
+  user                     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name                     String
+  normalizedName           String
+  pricePerKg               Float?
+  ingredientType           String?
+  hydrationContributionPct Float?
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
 
   @@unique([userId, normalizedName])
   @@index([userId])

@@ -43,6 +43,8 @@ export default async function NewRecipePage({
       ? (await getUserIngredientCatalog(user.id)).items.map((item) => ({
           name: item.name,
           pricePerKg: item.pricePerKg,
+          ingredientType: item.ingredientType ?? null,
+          hydrationContributionPct: item.hydrationContributionPct ?? null,
         }))
       : [];
 
@@ -106,6 +108,9 @@ export default async function NewRecipePage({
       initialIsPublic={false}
       initialCommitMessage={`Fork de ${authorHandle} em ${formattedDate}`}
       initialInstructions={sourceVersion.instructions}
+      initialPercentageBaseMode={sourceVersion.percentageBaseMode}
+      initialShowHydration={sourceVersion.showHydration}
+      initialPrefermentGroups={sourceVersion.prefermentGroups}
       initialYieldUnits={sourceVersion.yieldUnits}
       initialYieldUnitWeightGrams={sourceVersion.yieldUnitWeightGrams}
       initialYieldPanSize={sourceVersion.yieldPanSize}
@@ -115,7 +120,15 @@ export default async function NewRecipePage({
         pricePerKg: ing.pricePerKg ?? null,
         isPriceOverride: false,
         groupName: ing.groupName ?? null,
+        ingredientType: ing.ingredientType ?? null,
         isBaseFlour: ing.isBaseFlour,
+        isPreferment: Boolean(ing.isPreferment),
+        prefermentType: ing.prefermentType ?? null,
+        prefermentHydrationPct: ing.prefermentHydrationPct ?? null,
+        prefermentFlourGrams: ing.prefermentFlourGrams ?? null,
+        prefermentWaterGrams: ing.prefermentWaterGrams ?? null,
+        hydrationContributionPct: ing.hydrationContributionPct ?? null,
+        isSalt: ing.isSalt ?? null,
       }))}
       forkSource={{
         id: recipe.id,

@@ -326,7 +326,7 @@ export function LoginForm({ nextPath }: AuthFormProps) {
             autoComplete="username"
             value={identifier}
             onChange={(e) => setIdentifier(e.target.value)}
-            placeholder="clara@fornolab.app ou @clara_levain"
+            placeholder="voce@exemplo.com ou @seu_usuario"
             className="min-w-0 flex-1 bg-transparent py-2.5 pr-3 pl-2 text-base text-zinc-900 placeholder:text-zinc-400 focus:outline-none sm:py-2 sm:text-sm"
           />
         </div>

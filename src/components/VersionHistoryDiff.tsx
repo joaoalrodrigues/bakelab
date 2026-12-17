@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import ReactMarkdown, { type Components } from "react-markdown";
+import remarkGfm from "remark-gfm";
 import {
   ArrowLeftRight,
   Eye,
@@ -48,6 +50,60 @@ function formatDatePt(iso: Date | string): string {
   }).format(new Date(iso));
 }
 
+const DIFF_MARKDOWN_COMPONENTS: Components = {
+  h1: ({ children }) => (
+    <div className="text-sm font-bold text-zinc-950">{children}</div>
+  ),
+  h2: ({ children }) => (
+    <div className="text-sm font-semibold text-zinc-950">{children}</div>
+  ),
+  h3: ({ children }) => (
+    <div className="text-[13px] font-semibold text-zinc-900">{children}</div>
+  ),
+  h4: ({ children }) => (
+    <div className="text-xs font-semibold text-zinc-900">{children}</div>
+  ),
+  p: ({ children }) => <p className="m-0 leading-relaxed">{children}</p>,
+  ul: ({ children }) => (
+    <ul className="m-0 list-disc pl-4 leading-relaxed">{children}</ul>
+  ),
+  ol: ({ children, start }) => (
+    <ol start={start} className="m-0 list-decimal pl-5 leading-relaxed">
+      {children}
+    </ol>
+  ),
+  li: ({ children }) => <li className="m-0">{children}</li>,
+  strong: ({ children }) => (
+    <strong className="font-semibold text-zinc-950">{children}</strong>
+  ),
+  em: ({ children }) => <em className="italic">{children}</em>,
+  code: ({ children }) => (
+    <code className="rounded border border-stone-200 bg-stone-100/80 px-1 py-0.5 font-mono text-[11px]">
+      {children}
+    </code>
+  ),
+  blockquote: ({ children }) => (
+    <blockquote className="m-0 border-l-2 border-amber-500 pl-2.5 italic">
+      {children}
+    </blockquote>
+  ),
+};
+
+function DiffMarkdownLine({ text }: { text: string }) {
+  if (!text || text.trim().length === 0) {
+    return <span>&nbsp;</span>;
+  }
+
+  return (
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm]}
+      components={DIFF_MARKDOWN_COMPONENTS}
+    >
+      {text}
+    </ReactMarkdown>
+  );
+}
+
 export function VersionHistoryDiff({
   recipeId,
   versions,
@@ -68,6 +124,9 @@ export function VersionHistoryDiff({
     latestVersion?.versionNumber ?? 1
   );
   const [hideUnchanged, setHideUnchanged] = useState<boolean>(false);
+  const [instructionViewMode, setInstructionViewMode] = useState<
+    "formatted" | "raw"
+  >("formatted");
 
   const leftVersion = useMemo(
     () =>
@@ -322,15 +381,37 @@ export function VersionHistoryDiff({
             {/* Diff Summary Pills */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-stone-200 bg-stone-50/70 px-4 py-3 text-xs">
               <div className="flex flex-wrap items-center gap-2.5 font-mono">
-                <span className="rounded bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-800">
-                  +{diff.ingredientStats.added} adicionados
-                </span>
-                <span className="rounded bg-rose-100 px-2 py-0.5 font-semibold text-rose-800">
-                  -{diff.ingredientStats.removed} removidos
-                </span>
-                <span className="rounded bg-amber-100 px-2 py-0.5 font-semibold text-amber-900">
-                  ~{diff.ingredientStats.modified} alterados
-                </span>
+                {diff.ingredientStats.added > 0 && (
+                  <span className="rounded bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-800">
+                    +{diff.ingredientStats.added}{" "}
+                    {diff.ingredientStats.added === 1
+                      ? "adicionado"
+                      : "adicionados"}
+                  </span>
+                )}
+                {diff.ingredientStats.removed > 0 && (
+                  <span className="rounded bg-rose-100 px-2 py-0.5 font-semibold text-rose-800">
+                    -{diff.ingredientStats.removed}{" "}
+                    {diff.ingredientStats.removed === 1
+                      ? "removido"
+                      : "removidos"}
+                  </span>
+                )}
+                {diff.ingredientStats.modified > 0 && (
+                  <span className="rounded bg-amber-100 px-2 py-0.5 font-semibold text-amber-900">
+                    ~{diff.ingredientStats.modified}{" "}
+                    {diff.ingredientStats.modified === 1
+                      ? "alterado"
+                      : "alterados"}
+                  </span>
+                )}
+                {diff.ingredientStats.added === 0 &&
+                  diff.ingredientStats.removed === 0 &&
+                  diff.ingredientStats.modified === 0 && (
+                    <span className="rounded bg-stone-200/80 px-2 py-0.5 font-sans font-medium text-zinc-700">
+                      Sem alterações nos ingredientes
+                    </span>
+                  )}
                 {diff.yieldDiff.changed && (
                   <span className="rounded bg-amber-100 px-2 py-0.5 font-semibold text-amber-900">
                     ~ rendimento alterado
@@ -974,13 +1055,63 @@ export function VersionHistoryDiff({
                 <span className="font-semibold text-zinc-700">
                   Modo de Preparo &amp; Notas de Fermentação (Lado a Lado)
                 </span>
-                <div className="flex items-center gap-2 font-mono">
-                  <span className="text-rose-700">
-                    -{diff.instructionStats.removedLines} linhas
-                  </span>
-                  <span className="text-emerald-700">
-                    +{diff.instructionStats.addedLines} linhas
-                  </span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex items-center gap-2 font-mono">
+                    {diff.instructionStats.removedLines === 0 &&
+                    diff.instructionStats.addedLines === 0 ? (
+                      <span className="font-sans text-zinc-500">
+                        Sem alterações no preparo
+                      </span>
+                    ) : (
+                      <>
+                        {diff.instructionStats.removedLines > 0 && (
+                          <span className="text-rose-700">
+                            -{diff.instructionStats.removedLines}{" "}
+                            {diff.instructionStats.removedLines === 1
+                              ? "linha removida"
+                              : "linhas removidas"}
+                          </span>
+                        )}
+                        {diff.instructionStats.addedLines > 0 && (
+                          <span className="text-emerald-700">
+                            +{diff.instructionStats.addedLines}{" "}
+                            {diff.instructionStats.addedLines === 1
+                              ? "linha adicionada"
+                              : "linhas adicionadas"}
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </div>
+
+                  <div
+                    role="group"
+                    aria-label="Modo de visualização do preparo"
+                    className="inline-flex rounded-md border border-stone-200 bg-white p-0.5 text-[11px]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setInstructionViewMode("formatted")}
+                      className={`rounded px-2 py-0.5 font-medium transition-colors ${
+                        instructionViewMode === "formatted"
+                          ? "bg-zinc-900 text-white"
+                          : "text-zinc-600 hover:text-zinc-900"
+                      }`}
+                    >
+                      Formatado
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInstructionViewMode("raw")}
+                      className={`rounded px-2 py-0.5 font-medium transition-colors ${
+                        instructionViewMode === "raw"
+                          ? "bg-zinc-900 text-white"
+                          : "text-zinc-600 hover:text-zinc-900"
+                      }`}
+                    >
+                      Markdown
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -995,7 +1126,13 @@ export function VersionHistoryDiff({
                 </div>
               </div>
 
-              <div className="divide-y divide-stone-100 font-mono text-xs">
+              <div
+                className={`divide-y divide-stone-100 ${
+                  instructionViewMode === "raw"
+                    ? "font-mono text-xs"
+                    : "text-xs sm:text-[13px]"
+                }`}
+              >
                 {diff.instructionRows.map((row, idx) => (
                   <div
                     key={idx}
@@ -1011,15 +1148,24 @@ export function VersionHistoryDiff({
                             : "bg-white text-zinc-700"
                       }`}
                     >
-                      <span className="w-9 shrink-0 select-none border-r border-stone-200/70 px-2 py-1 text-right text-[11px] text-zinc-400">
+                      <span className="w-9 shrink-0 select-none border-r border-stone-200/70 px-2 py-1 text-right font-mono text-[11px] text-zinc-400">
                         {row.leftLineNumber ?? ""}
                       </span>
-                      <span className="w-5 shrink-0 select-none py-1 text-center font-bold">
+                      <span className="w-5 shrink-0 select-none py-1 text-center font-mono font-bold">
                         {row.leftType === "removed" ? "-" : ""}
                       </span>
-                      <span className="flex-1 whitespace-pre-wrap break-words py-1 pr-3">
-                        {row.leftText || (row.leftType === "unchanged" ? " " : "")}
-                      </span>
+                      <div className="min-w-0 flex-1 break-words py-1 pr-3">
+                        {row.leftType === "empty" ? (
+                          <span>&nbsp;</span>
+                        ) : instructionViewMode === "formatted" ? (
+                          <DiffMarkdownLine text={row.leftText} />
+                        ) : (
+                          <span className="whitespace-pre-wrap">
+                            {row.leftText ||
+                              (row.leftType === "unchanged" ? " " : "")}
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     {/* Right Side */}
@@ -1032,15 +1178,24 @@ export function VersionHistoryDiff({
                             : "bg-white text-zinc-700"
                       }`}
                     >
-                      <span className="w-9 shrink-0 select-none border-r border-stone-200/70 px-2 py-1 text-right text-[11px] text-zinc-400">
+                      <span className="w-9 shrink-0 select-none border-r border-stone-200/70 px-2 py-1 text-right font-mono text-[11px] text-zinc-400">
                         {row.rightLineNumber ?? ""}
                       </span>
-                      <span className="w-5 shrink-0 select-none py-1 text-center font-bold">
+                      <span className="w-5 shrink-0 select-none py-1 text-center font-mono font-bold">
                         {row.rightType === "added" ? "+" : ""}
                       </span>
-                      <span className="flex-1 whitespace-pre-wrap break-words py-1 pr-3">
-                        {row.rightText || (row.rightType === "unchanged" ? " " : "")}
-                      </span>
+                      <div className="min-w-0 flex-1 break-words py-1 pr-3">
+                        {row.rightType === "empty" ? (
+                          <span>&nbsp;</span>
+                        ) : instructionViewMode === "formatted" ? (
+                          <DiffMarkdownLine text={row.rightText} />
+                        ) : (
+                          <span className="whitespace-pre-wrap">
+                            {row.rightText ||
+                              (row.rightType === "unchanged" ? " " : "")}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
                 ))}

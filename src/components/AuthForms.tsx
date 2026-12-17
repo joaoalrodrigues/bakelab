@@ -5,7 +5,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, AtSign, Eye, EyeOff, Lock, Mail, User } from "lucide-react";
 import { loginAction, signupAction } from "@/app/auth-actions";
-import { PASSWORD_MIN_LENGTH, validatePasswordStrength } from "@/lib/password";
+import {
+  PASSWORD_MIN_LENGTH,
+  validatePasswordStrength,
+} from "@/lib/password-policy";
 
 interface AuthFormProps {
   nextPath?: string;

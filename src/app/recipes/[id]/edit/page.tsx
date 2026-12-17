@@ -91,6 +91,8 @@ export default async function EditRecipePage({
       ? (await getUserIngredientCatalog(user.id)).items.map((item) => ({
           name: item.name,
           pricePerKg: item.pricePerKg,
+          ingredientType: item.ingredientType ?? null,
+          hydrationContributionPct: item.hydrationContributionPct ?? null,
         }))
       : [];
 
@@ -107,6 +109,9 @@ export default async function EditRecipePage({
       initialCategory={recipe.category}
       initialIsPublic={recipe.isPublic}
       initialInstructions={sourceVersion.instructions}
+      initialPercentageBaseMode={sourceVersion.percentageBaseMode}
+      initialShowHydration={sourceVersion.showHydration}
+      initialPrefermentGroups={sourceVersion.prefermentGroups}
       initialYieldUnits={sourceVersion.yieldUnits}
       initialYieldUnitWeightGrams={sourceVersion.yieldUnitWeightGrams}
       initialYieldPanSize={sourceVersion.yieldPanSize}
@@ -116,7 +121,15 @@ export default async function EditRecipePage({
         pricePerKg: ing.pricePerKg ?? null,
         isPriceOverride: Boolean(ing.isPriceOverride),
         groupName: ing.groupName ?? null,
+        ingredientType: ing.ingredientType ?? null,
         isBaseFlour: ing.isBaseFlour,
+        isPreferment: Boolean(ing.isPreferment),
+        prefermentType: ing.prefermentType ?? null,
+        prefermentHydrationPct: ing.prefermentHydrationPct ?? null,
+        prefermentFlourGrams: ing.prefermentFlourGrams ?? null,
+        prefermentWaterGrams: ing.prefermentWaterGrams ?? null,
+        hydrationContributionPct: ing.hydrationContributionPct ?? null,
+        isSalt: ing.isSalt ?? null,
       }))}
       forkedFromVersion={isForked ? sourceVersion.versionNumber : null}
     />

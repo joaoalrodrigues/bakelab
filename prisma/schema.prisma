@@ -23,6 +23,7 @@ model User {
   followers        Follow[]              @relation("UserFollowers")
   following        Follow[]              @relation("UserFollowing")
   likes            RecipeLike[]
+  recipeComments   RecipeComment[]
   ingredientPrices UserIngredientPrice[]
   createdAt        DateTime              @default(now())
   updatedAt    DateTime     @updatedAt
@@ -53,6 +54,7 @@ model Recipe {
   forks                Recipe[]        @relation("RecipeForks")
   versions             RecipeVersion[]
   bakeLogs             BakeLog[]
+  comments             RecipeComment[]
   likes                RecipeLike[]
   createdAt            DateTime        @default(now())
   updatedAt            DateTime        @updatedAt
@@ -77,6 +79,9 @@ model RecipeVersion {
   yieldUnits           Int?
   yieldUnitWeightGrams Float?
   yieldPanSize         String?
+  percentageBaseMode   String       @default("total_flour")
+  showHydration        Boolean?
+  prefermentGroups     String[]     @default([])
   ingredients          Ingredient[]
   bakeLogs      BakeLog[]
   createdAt     DateTime     @default(now())
@@ -93,27 +98,55 @@ model Ingredient {
   weightGrams     Float
   pricePerKg      Float?
   isPriceOverride Boolean       @default(false)
-  groupName       String?
-  isBaseFlour     Boolean       @default(false)
-  sortOrder   Int           @default(0)
+  groupName                String?
+  ingredientType           String?
+  isBaseFlour              Boolean       @default(false)
+  isPreferment             Boolean       @default(false)
+  prefermentType           String?
+  prefermentHydrationPct   Float?
+  prefermentFlourGrams     Float?
+  prefermentWaterGrams     Float?
+  hydrationContributionPct Float?
+  isSalt                   Boolean?
+  sortOrder                Int           @default(0)
 
   @@index([versionId, sortOrder])
 }
 
 model BakeLog {
-  id            String         @id @default(cuid())
-  recipeId      String
-  recipe        Recipe         @relation(fields: [recipeId], references: [id], onDelete: Cascade)
-  authorId      String?
-  author        User?          @relation(fields: [authorId], references: [id], onDelete: SetNull)
-  versionId     String?
-  version       RecipeVersion? @relation(fields: [versionId], references: [id], onDelete: SetNull)
-  versionNumber Int
-  outcome       String         @default("sucesso")
-  notes         String         @db.Text
-  bakedAt       DateTime       @default(now())
+  id               String         @id @default(cuid())
+  recipeId         String
+  recipe           Recipe         @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  authorId         String?
+  author           User?          @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  versionId        String?
+  version          RecipeVersion? @relation(fields: [versionId], references: [id], onDelete: SetNull)
+  versionNumber    Int
+  outcome          String         @default("sucesso")
+  ovenTempC        Float?
+  bakeTimeMinutes  Int?
+  fermentationTime String?
+  ambientTempC     Float?
+  doughTempC       Float?
+  scaleUsed        String?
+  photoUrl         String?        @db.Text
+  notes            String         @default("") @db.Text
+  bakedAt          DateTime       @default(now())
 
   @@index([recipeId, bakedAt])
+  @@index([authorId])
+}
+
+model RecipeComment {
+  id        String   @id @default(cuid())
+  recipeId  String
+  recipe    Recipe   @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  body      String   @db.Text
+  createdAt DateTime @default(now())
+
+  @@index([recipeId, createdAt])
   @@index([authorId])
 }
 
@@ -140,14 +173,16 @@ model RecipeLike {
 }
 
 model UserIngredientPrice {
-  id             String   @id @default(cuid())
-  userId         String
-  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  name           String
-  normalizedName String
-  pricePerKg     Float
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id                       String   @id @default(cuid())
+  userId                   String
+  user                     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name                     String
+  normalizedName           String
+  pricePerKg               Float?
+  ingredientType           String?
+  hydrationContributionPct Float?
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
 
   @@unique([userId, normalizedName])
   @@index([userId])

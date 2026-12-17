@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import type { ProfileUserData } from "@/lib/profile-data";
 import { toggleFollowAction, updateProfileAction } from "@/app/actions";
+import { resizeImageFileToDataUrl } from "@/lib/client-image";
 
 interface ProfileSidebarProps {
   profile: ProfileUserData;
@@ -56,38 +57,6 @@ function formatMemberSincePt(iso: string): string {
     year: "numeric",
     timeZone: "UTC",
   }).format(new Date(iso));
-}
-
-async function resizeImageFileToDataUrl(file: File): Promise<string> {
-  const dataUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ""));
-    reader.onerror = () => reject(new Error("Falha ao ler arquivo de imagem."));
-    reader.readAsDataURL(file);
-  });
-
-  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const image = new window.Image();
-    image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error("Arquivo não é uma imagem válida."));
-    image.src = dataUrl;
-  });
-
-  const maxSize = 256;
-  const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
-  const width = Math.max(1, Math.round(img.width * scale));
-  const height = Math.max(1, Math.round(img.height * scale));
-
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) {
-    return dataUrl;
-  }
-
-  ctx.drawImage(img, 0, 0, width, height);
-  return canvas.toDataURL("image/jpeg", 0.85);
 }
 
 export function ProfileSidebar({
@@ -169,7 +138,11 @@ export function ProfileSidebar({
 
     try {
       setEditError(null);
-      const resizedDataUrl = await resizeImageFileToDataUrl(file);
+      const resizedDataUrl = await resizeImageFileToDataUrl(file, {
+        maxDimension: 256,
+        quality: 0.85,
+        maxDataUrlLength: 340_000,
+      });
       setAvatarDraft(resizedDataUrl);
       setPreviewError(false);
     } catch (err) {

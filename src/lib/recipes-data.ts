@@ -2,11 +2,20 @@ import { prisma } from "@/lib/prisma";
 import {
   canUseCostFeatures,
   normalizeCurrency,
+  normalizeIngredientType,
+  normalizePercentageBaseMode,
+  normalizePrefermentType,
   normalizeUserPlan,
   type CurrencyCode,
+  type PercentageBaseMode,
   type UserPlan,
 } from "@/lib/constants";
-import { computeFormulaSummary, type FormulaIngredientInput } from "@/lib/formula";
+import {
+  computeFormulaSummary,
+  normalizePrefermentGroups,
+  type FormulaIngredientInput,
+} from "@/lib/formula";
+import type { BakeLogEntry, RecipeCommentEntry } from "@/lib/bake-log";
 import {
   applyCatalogPricesToIngredients,
   buildCatalogPriceMap,
@@ -67,20 +76,14 @@ export interface RecipeDetailData {
     yieldUnits: number | null;
     yieldUnitWeightGrams: number | null;
     yieldPanSize: string | null;
+    percentageBaseMode: PercentageBaseMode;
+    showHydration: boolean | null;
+    prefermentGroups: string[];
     createdAt: string;
     ingredients: Array<FormulaIngredientInput & { id: string }>;
   }>;
-  bakeLogs: Array<{
-    id: string;
-    authorId: string | null;
-    authorName: string | null;
-    authorUsername: string | null;
-    versionId: string | null;
-    versionNumber: number;
-    outcome: string;
-    notes: string;
-    bakedAt: string;
-  }>;
+  bakeLogs: BakeLogEntry[];
+  comments: RecipeCommentEntry[];
 }
 
 export type DatabaseStatus =
@@ -305,7 +308,17 @@ export async function getDashboardRecipes(
 
     const mapped: DashboardRecipeItem[] = rows.map((recipe) => {
       const latestVersion = recipe.versions[0];
-      const summary = computeFormulaSummary(latestVersion?.ingredients ?? []);
+      const summary = computeFormulaSummary(
+        latestVersion?.ingredients ?? [],
+        1,
+        latestVersion
+          ? {
+              percentageBaseMode: latestVersion.percentageBaseMode,
+              showHydration: latestVersion.showHydration,
+              prefermentGroups: latestVersion.prefermentGroups,
+            }
+          : undefined
+      );
 
       return {
         id: recipe.id,
@@ -424,6 +437,19 @@ export async function getRecipeById(
             },
           },
         },
+        comments: {
+          orderBy: { createdAt: "desc" },
+          include: {
+            author: {
+              select: {
+                id: true,
+                name: true,
+                username: true,
+                avatarUrl: true,
+              },
+            },
+          },
+        },
       },
     });
 
@@ -494,7 +520,15 @@ export async function getRecipeById(
             priceSource: null,
             catalogPricePerKg: null,
             groupName: ing.groupName ?? null,
+            ingredientType: normalizeIngredientType(ing.ingredientType),
             isBaseFlour: ing.isBaseFlour,
+            isPreferment: ing.isPreferment,
+            prefermentType: normalizePrefermentType(ing.prefermentType),
+            prefermentHydrationPct: ing.prefermentHydrationPct ?? null,
+            prefermentFlourGrams: ing.prefermentFlourGrams ?? null,
+            prefermentWaterGrams: ing.prefermentWaterGrams ?? null,
+            hydrationContributionPct: ing.hydrationContributionPct ?? null,
+            isSalt: ing.isSalt ?? null,
             sortOrder: ing.sortOrder,
           }));
 
@@ -519,6 +553,9 @@ export async function getRecipeById(
           yieldUnits: v.yieldUnits ?? null,
           yieldUnitWeightGrams: v.yieldUnitWeightGrams ?? null,
           yieldPanSize: v.yieldPanSize ?? null,
+          percentageBaseMode: normalizePercentageBaseMode(v.percentageBaseMode),
+          showHydration: v.showHydration ?? null,
+          prefermentGroups: normalizePrefermentGroups(v.prefermentGroups),
           createdAt: v.createdAt.toISOString(),
           ingredients: resolvedIngredients,
         };
@@ -531,8 +568,24 @@ export async function getRecipeById(
         versionId: log.versionId,
         versionNumber: log.versionNumber,
         outcome: log.outcome,
+        ovenTempC: log.ovenTempC ?? null,
+        bakeTimeMinutes: log.bakeTimeMinutes ?? null,
+        fermentationTime: log.fermentationTime ?? null,
+        ambientTempC: log.ambientTempC ?? null,
+        doughTempC: log.doughTempC ?? null,
+        scaleUsed: log.scaleUsed ?? null,
+        photoUrl: log.photoUrl ?? null,
         notes: log.notes,
         bakedAt: log.bakedAt.toISOString(),
+      })),
+      comments: row.comments.map((comment) => ({
+        id: comment.id,
+        authorId: comment.author.id,
+        authorName: comment.author.name,
+        authorUsername: comment.author.username,
+        authorAvatarUrl: comment.author.avatarUrl ?? null,
+        body: comment.body,
+        createdAt: comment.createdAt.toISOString(),
       })),
     };
 

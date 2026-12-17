@@ -6,14 +6,22 @@ import { getCurrentUser } from "@/lib/auth";
 import {
   canUseCostFeatures,
   isDemoPlanSwitcherEnabled,
+  normalizeIngredientType,
+  normalizePercentageBaseMode,
+  normalizePrefermentType,
   SUPPORTED_CURRENCIES,
   USER_PLANS,
   type CurrencyCode,
+  type PercentageBaseMode,
   type UserPlan,
 } from "@/lib/constants";
 import {
+  decomposePrefermentIngredient,
   getIngredientGroupKey,
   normalizeIngredientName,
+  normalizePrefermentGroups,
+  sanitizeHydrationContributionPct,
+  sanitizeNonNegativeNumber,
   type FormulaIngredientInput,
 } from "@/lib/formula";
 import { buildCatalogPriceMap } from "@/lib/ingredient-catalog";
@@ -21,6 +29,17 @@ import {
   searchUsersByHandle,
   type UserSearchSummary,
 } from "@/lib/profile-data";
+import { validateImageInput } from "@/lib/media";
+import {
+  canDeleteBakeLog,
+  canDeleteRecipeComment,
+  canWriteBakeLog,
+  canWriteRecipeComment,
+  validateBakeLogPayload,
+  validateRecipeCommentBody,
+  type AddBakeLogPayload,
+  type RecipeCommentEntry,
+} from "@/lib/bake-log";
 
 export interface CommitRecipePayload {
   title: string;
@@ -28,6 +47,9 @@ export interface CommitRecipePayload {
   commitMessage: string;
   instructions: string;
   ingredients: FormulaIngredientInput[];
+  percentageBaseMode?: PercentageBaseMode;
+  showHydration?: boolean | null;
+  prefermentGroups?: string[];
   yieldUnits?: number | null;
   yieldUnitWeightGrams?: number | null;
   yieldPanSize?: string | null;
@@ -84,9 +106,66 @@ function validateRecipePayload(payload: CommitRecipePayload): string | null {
     return "O nome da seção/grupo de um ingrediente deve ter no máximo 60 caracteres.";
   }
 
-  const hasBaseFlour = validIngredients.some((ing) => ing.isBaseFlour);
-  if (!hasBaseFlour) {
-    return "Marque pelo menos um ingrediente como Farinha Base (100%) para calcular a Porcentagem do Padeiro.";
+  const hasInvalidHydrationContribution = validIngredients.some(
+    (ing) =>
+      ing.hydrationContributionPct !== undefined &&
+      ing.hydrationContributionPct !== null &&
+      (!Number.isFinite(ing.hydrationContributionPct) ||
+        ing.hydrationContributionPct < 0 ||
+        ing.hydrationContributionPct > 100)
+  );
+  if (hasInvalidHydrationContribution) {
+    return "A contribuição de água de um ingrediente deve estar entre 0% e 100%.";
+  }
+
+  for (const ing of validIngredients) {
+    if (!ing.isPreferment) continue;
+    const hasFlour =
+      ing.prefermentFlourGrams !== undefined &&
+      ing.prefermentFlourGrams !== null;
+    const hasWater =
+      ing.prefermentWaterGrams !== undefined &&
+      ing.prefermentWaterGrams !== null;
+
+    if (hasFlour || hasWater) {
+      const flour = ing.prefermentFlourGrams ?? 0;
+      const water = ing.prefermentWaterGrams ?? 0;
+      if (
+        !Number.isFinite(flour) ||
+        !Number.isFinite(water) ||
+        flour < 0 ||
+        water < 0
+      ) {
+        return `Informe valores válidos de farinha e água para o pré-fermento "${ing.name.trim()}".`;
+      }
+      if (flour + water > ing.weightGrams + 0.01) {
+        return `A soma de farinha e água do pré-fermento "${ing.name.trim()}" não pode exceder seu peso total (${ing.weightGrams} g).`;
+      }
+    } else if (
+      ing.prefermentHydrationPct !== undefined &&
+      ing.prefermentHydrationPct !== null &&
+      (!Number.isFinite(ing.prefermentHydrationPct) ||
+        ing.prefermentHydrationPct < 0 ||
+        ing.prefermentHydrationPct > 1000)
+    ) {
+      return `A hidratação do pré-fermento "${ing.name.trim()}" deve ser maior ou igual a 0%.`;
+    }
+  }
+
+  const baseMode = normalizePercentageBaseMode(payload.percentageBaseMode);
+  if (baseMode !== "total_weight") {
+    const hasBaseIngredient = validIngredients.some((ing) => {
+      if (ing.isPreferment) {
+        const decomp = decomposePrefermentIngredient(ing.weightGrams, ing);
+        return Boolean(decomp && decomp.flourGrams > 0);
+      }
+      return Boolean(ing.isBaseFlour);
+    });
+    if (!hasBaseIngredient) {
+      return baseMode === "custom_base"
+        ? "Marque pelo menos um ingrediente na Base Selecionada (100%) ou mude o modo para Massa Total."
+        : "Marque pelo menos um ingrediente como Farinha Base (100%) para calcular a Porcentagem do Padeiro.";
+    }
   }
 
   if (payload.yieldUnits !== undefined && payload.yieldUnits !== null) {
@@ -148,22 +227,79 @@ function normalizeIngredients(ingredients: FormulaIngredientInput[]) {
     .filter((ing) => ing.name.trim().length > 0)
     .map((ing, index) => {
       const trimmedGroup = ing.groupName?.trim().replace(/\s+/g, " ") ?? "";
+      const normalizedType = normalizeIngredientType(ing.ingredientType);
+      const isPreferment =
+        normalizedType === "preferment" || Boolean(ing.isPreferment);
+      const effectiveType = isPreferment ? "preferment" : normalizedType;
+      const prefermentFlourGrams = isPreferment
+        ? sanitizeNonNegativeNumber(ing.prefermentFlourGrams)
+        : null;
+      const prefermentWaterGrams = isPreferment
+        ? sanitizeNonNegativeNumber(ing.prefermentWaterGrams)
+        : null;
+      const hasComposition =
+        prefermentFlourGrams !== null || prefermentWaterGrams !== null;
+      const prefermentHydrationPct =
+        isPreferment && !hasComposition
+          ? (sanitizeNonNegativeNumber(ing.prefermentHydrationPct) ?? 100)
+          : null;
+
       return {
         name: ing.name.trim(),
         weightGrams: Number(ing.weightGrams),
-        pricePerKg:
-          ing.pricePerKg !== undefined &&
-          ing.pricePerKg !== null &&
-          Number.isFinite(ing.pricePerKg) &&
-          ing.pricePerKg >= 0
+        pricePerKg: isPreferment
+          ? null
+          : ing.pricePerKg !== undefined &&
+              ing.pricePerKg !== null &&
+              Number.isFinite(ing.pricePerKg) &&
+              ing.pricePerKg >= 0
             ? Number(ing.pricePerKg)
             : null,
-        isPriceOverride: Boolean(ing.isPriceOverride),
+        isPriceOverride: isPreferment ? false : Boolean(ing.isPriceOverride),
         groupName: trimmedGroup.length > 0 ? trimmedGroup : null,
-        isBaseFlour: Boolean(ing.isBaseFlour),
+        ingredientType: effectiveType,
+        isBaseFlour: isPreferment ? false : Boolean(ing.isBaseFlour),
+        isPreferment,
+        prefermentType: isPreferment
+          ? (normalizePrefermentType(ing.prefermentType) ?? "levain")
+          : null,
+        prefermentHydrationPct,
+        prefermentFlourGrams: hasComposition ? (prefermentFlourGrams ?? 0) : null,
+        prefermentWaterGrams: hasComposition ? (prefermentWaterGrams ?? 0) : null,
+        hydrationContributionPct: isPreferment
+          ? null
+          : sanitizeHydrationContributionPct(ing.hydrationContributionPct),
+        isSalt: isPreferment
+          ? null
+          : effectiveType !== null
+            ? effectiveType === "salt"
+            : typeof ing.isSalt === "boolean"
+              ? ing.isSalt
+              : null,
         sortOrder: index,
       };
     });
+}
+
+function normalizeFormulaVersionSettings(
+  payload: CommitRecipePayload,
+  cleanIngredients: ReturnType<typeof normalizeIngredients>
+) {
+  const existingGroupKeys = new Set(
+    cleanIngredients
+      .map((ing) => getIngredientGroupKey(ing.groupName))
+      .filter((key) => key !== "__ungrouped__")
+  );
+  const prefermentGroups = normalizePrefermentGroups(
+    payload.prefermentGroups
+  ).filter((key) => existingGroupKeys.has(key));
+
+  return {
+    percentageBaseMode: normalizePercentageBaseMode(payload.percentageBaseMode),
+    showHydration:
+      typeof payload.showHydration === "boolean" ? payload.showHydration : null,
+    prefermentGroups,
+  };
 }
 
 type PreviousIngredientPrice = {
@@ -197,6 +333,13 @@ async function resolveIngredientsSnapshotForCommit(
     }
 
     return ingredients.map((ing) => {
+      if (ing.isPreferment) {
+        return {
+          ...ing,
+          pricePerKg: null,
+          isPriceOverride: false,
+        };
+      }
       const exactKey = `${getIngredientGroupKey(ing.groupName)}::${normalizeIngredientName(ing.name)}`;
       const matched =
         exactPool.get(exactKey)?.shift() ??
@@ -217,6 +360,13 @@ async function resolveIngredientsSnapshotForCommit(
   const catalogMap = buildCatalogPriceMap(catalogRows);
 
   return ingredients.map((ing) => {
+    if (ing.isPreferment) {
+      return {
+        ...ing,
+        pricePerKg: null,
+        isPriceOverride: false,
+      };
+    }
     if (ing.isPriceOverride) {
       return ing;
     }
@@ -254,6 +404,10 @@ export async function createRecipeAction(
   const cleanInstructions = payload.instructions.trim();
   const cleanIngredients = normalizeIngredients(payload.ingredients);
   const cleanYield = normalizeYield(payload);
+  const cleanSettings = normalizeFormulaVersionSettings(
+    payload,
+    cleanIngredients
+  );
   const cleanForkedFromId = payload.forkedFromId?.trim() || null;
 
   try {
@@ -298,6 +452,9 @@ export async function createRecipeAction(
           yieldUnits: cleanYield.yieldUnits,
           yieldUnitWeightGrams: cleanYield.yieldUnitWeightGrams,
           yieldPanSize: cleanYield.yieldPanSize,
+          percentageBaseMode: cleanSettings.percentageBaseMode,
+          showHydration: cleanSettings.showHydration,
+          prefermentGroups: cleanSettings.prefermentGroups,
           ingredients: {
             create: snapshotIngredients,
           },
@@ -356,6 +513,10 @@ export async function commitNewVersionAction(
   const cleanInstructions = payload.instructions.trim();
   const cleanIngredients = normalizeIngredients(payload.ingredients);
   const cleanYield = normalizeYield(payload);
+  const cleanSettings = normalizeFormulaVersionSettings(
+    payload,
+    cleanIngredients
+  );
 
   try {
     const result = await prisma.$transaction(async (tx) => {
@@ -413,6 +574,9 @@ export async function commitNewVersionAction(
           yieldUnits: cleanYield.yieldUnits,
           yieldUnitWeightGrams: cleanYield.yieldUnitWeightGrams,
           yieldPanSize: cleanYield.yieldPanSize,
+          percentageBaseMode: cleanSettings.percentageBaseMode,
+          showHydration: cleanSettings.showHydration,
+          prefermentGroups: cleanSettings.prefermentGroups,
           ingredients: {
             create: snapshotIngredients,
           },
@@ -457,12 +621,7 @@ export async function commitNewVersionAction(
   }
 }
 
-export interface AddBakeLogPayload {
-  versionId?: string | null;
-  versionNumber: number;
-  outcome: string;
-  notes: string;
-}
+export type { AddBakeLogPayload };
 
 export async function addBakeLogAction(
   recipeId: string,
@@ -476,13 +635,12 @@ export async function addBakeLogAction(
     };
   }
 
-  const cleanNotes = payload.notes.trim();
-  if (cleanNotes.length < 2) {
-    return {
-      ok: false,
-      error: "Escreva uma nota sobre o resultado da fornada.",
-    };
+  const validation = validateBakeLogPayload(payload);
+  if (!validation.ok) {
+    return { ok: false, error: validation.error };
   }
+
+  const data = validation.data;
 
   try {
     const recipe = await prisma.recipe.findUnique({
@@ -494,14 +652,80 @@ export async function addBakeLogAction(
       return { ok: false, error: "Receita não encontrada." };
     }
 
+    if (!canWriteBakeLog(recipe, user.id)) {
+      return {
+        ok: false,
+        error:
+          "Apenas o dono da fórmula pode registrar fornadas neste diário. Faça um fork para manter o seu próprio diário ou deixe um comentário.",
+      };
+    }
+
+    let resolvedVersionId: string | null = null;
+    if (data.versionId) {
+      const matchedVersion = await prisma.recipeVersion.findFirst({
+        where: {
+          id: data.versionId,
+          recipeId,
+        },
+        select: { id: true },
+      });
+      resolvedVersionId = matchedVersion?.id ?? null;
+    }
+
+    if (!resolvedVersionId) {
+      const fallbackVersion = await prisma.recipeVersion.findFirst({
+        where: {
+          recipeId,
+          versionNumber: data.versionNumber,
+        },
+        select: { id: true },
+      });
+      resolvedVersionId = fallbackVersion?.id ?? null;
+    }
+
+    // Proteção contra duplo envio acidental em janela curta
+    const recentWindowStart = new Date(Date.now() - 8000);
+    const duplicate = await prisma.bakeLog.findFirst({
+      where: {
+        recipeId,
+        authorId: user.id,
+        versionNumber: data.versionNumber,
+        outcome: data.outcome,
+        ovenTempC: data.ovenTempC,
+        bakeTimeMinutes: data.bakeTimeMinutes,
+        fermentationTime: data.fermentationTime,
+        ambientTempC: data.ambientTempC,
+        doughTempC: data.doughTempC,
+        scaleUsed: data.scaleUsed,
+        notes: data.notes,
+        bakedAt: { gte: recentWindowStart },
+      },
+      select: { id: true },
+    });
+
+    if (duplicate) {
+      return {
+        ok: false,
+        error:
+          "Esta fornada acabou de ser registrada. Limpe ou altere os campos antes de enviar outro registro.",
+      };
+    }
+
     const log = await prisma.bakeLog.create({
       data: {
         recipeId,
         authorId: user.id,
-        versionId: payload.versionId ?? null,
-        versionNumber: payload.versionNumber,
-        outcome: payload.outcome || "sucesso",
-        notes: cleanNotes,
+        versionId: resolvedVersionId,
+        versionNumber: data.versionNumber,
+        outcome: data.outcome,
+        ovenTempC: data.ovenTempC,
+        bakeTimeMinutes: data.bakeTimeMinutes,
+        fermentationTime: data.fermentationTime,
+        ambientTempC: data.ambientTempC,
+        doughTempC: data.doughTempC,
+        scaleUsed: data.scaleUsed,
+        photoUrl: data.photoUrl,
+        notes: data.notes,
       },
     });
 
@@ -514,7 +738,7 @@ export async function addBakeLogAction(
     console.error("Erro ao adicionar diário de fornada:", err);
     return {
       ok: false,
-      error: "Erro ao salvar nota no Diário de Fornada.",
+      error: "Erro ao salvar registro no Diário de Fornada.",
     };
   }
 }
@@ -527,7 +751,7 @@ export async function deleteBakeLogAction(
   if (!user) {
     return {
       ok: false,
-      error: "Faça login para remover anotações.",
+      error: "Faça login para remover registros do diário.",
     };
   }
 
@@ -542,15 +766,18 @@ export async function deleteBakeLogAction(
     });
 
     if (!log) {
-      return { ok: false, error: "Anotação não encontrada." };
+      return { ok: false, error: "Registro de fornada não encontrado." };
     }
 
-    const isAllowed =
-      log.authorId === user.id || log.recipe.authorId === user.id;
-    if (!isAllowed) {
+    if (
+      !canDeleteBakeLog(
+        { authorId: log.authorId, recipeAuthorId: log.recipe.authorId },
+        user.id
+      )
+    ) {
       return {
         ok: false,
-        error: "Você só pode remover suas próprias anotações ou anotações nas suas receitas.",
+        error: "Você só pode remover registros do seu próprio diário.",
       };
     }
 
@@ -565,7 +792,148 @@ export async function deleteBakeLogAction(
     console.error("Erro ao remover nota de fornada:", err);
     return {
       ok: false,
-      error: "Não foi possível remover a anotação.",
+      error: "Não foi possível remover o registro do diário.",
+    };
+  }
+}
+
+export async function addRecipeCommentAction(
+  recipeId: string,
+  payload: { body: string }
+): Promise<ActionResult<{ comment: RecipeCommentEntry }>> {
+  const user = await getCurrentUser();
+  if (!user) {
+    return {
+      ok: false,
+      error: "Entre ou crie uma conta para comentar nesta fórmula.",
+    };
+  }
+
+  const bodyCheck = validateRecipeCommentBody(payload?.body);
+  if (!bodyCheck.ok) {
+    return { ok: false, error: bodyCheck.error };
+  }
+
+  try {
+    const recipe = await prisma.recipe.findUnique({
+      where: { id: recipeId },
+      select: { id: true, isPublic: true, authorId: true },
+    });
+
+    if (!recipe || !canWriteRecipeComment(recipe, user.id)) {
+      return { ok: false, error: "Receita não encontrada." };
+    }
+
+    const recentWindowStart = new Date(Date.now() - 8000);
+    const duplicate = await prisma.recipeComment.findFirst({
+      where: {
+        recipeId,
+        authorId: user.id,
+        body: bodyCheck.body,
+        createdAt: { gte: recentWindowStart },
+      },
+      select: { id: true },
+    });
+
+    if (duplicate) {
+      return {
+        ok: false,
+        error: "Este comentário acabou de ser publicado.",
+      };
+    }
+
+    const created = await prisma.recipeComment.create({
+      data: {
+        recipeId,
+        authorId: user.id,
+        body: bodyCheck.body,
+      },
+      include: {
+        author: {
+          select: {
+            id: true,
+            name: true,
+            username: true,
+            avatarUrl: true,
+          },
+        },
+      },
+    });
+
+    revalidatePath(`/recipes/${recipeId}`);
+    return {
+      ok: true,
+      data: {
+        comment: {
+          id: created.id,
+          authorId: created.author.id,
+          authorName: created.author.name,
+          authorUsername: created.author.username,
+          authorAvatarUrl: created.author.avatarUrl ?? null,
+          body: created.body,
+          createdAt: created.createdAt.toISOString(),
+        },
+      },
+    };
+  } catch (err) {
+    console.error("Erro ao adicionar comentário na receita:", err);
+    return {
+      ok: false,
+      error: "Erro ao publicar comentário na fórmula.",
+    };
+  }
+}
+
+export async function deleteRecipeCommentAction(
+  recipeId: string,
+  commentId: string
+): Promise<ActionResult> {
+  const user = await getCurrentUser();
+  if (!user) {
+    return {
+      ok: false,
+      error: "Faça login para remover comentários.",
+    };
+  }
+
+  try {
+    const comment = await prisma.recipeComment.findFirst({
+      where: { id: commentId, recipeId },
+      select: {
+        id: true,
+        authorId: true,
+        recipe: { select: { authorId: true } },
+      },
+    });
+
+    if (!comment) {
+      return { ok: false, error: "Comentário não encontrado." };
+    }
+
+    if (
+      !canDeleteRecipeComment(
+        {
+          authorId: comment.authorId,
+          recipeAuthorId: comment.recipe.authorId,
+        },
+        user.id
+      )
+    ) {
+      return {
+        ok: false,
+        error:
+          "Você só pode remover seus próprios comentários ou comentários nas suas fórmulas.",
+      };
+    }
+
+    await prisma.recipeComment.delete({ where: { id: comment.id } });
+    revalidatePath(`/recipes/${recipeId}`);
+    return { ok: true };
+  } catch (err) {
+    console.error("Erro ao remover comentário:", err);
+    return {
+      ok: false,
+      error: "Não foi possível remover o comentário.",
     };
   }
 }
@@ -865,65 +1233,17 @@ export interface UpdateProfilePayload {
 const MAX_BIO_LENGTH = 300;
 const MAX_AVATAR_URL_LENGTH = 500;
 const MAX_AVATAR_DATA_URL_LENGTH = 350_000;
-const SAFE_IMAGE_DATA_URL_REGEX =
-  /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
 
 function validateAvatarUrl(raw: string): {
   valid: boolean;
   value: string | null;
   error?: string;
 } {
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    return { valid: true, value: null };
-  }
-
-  if (trimmed.startsWith("data:image/")) {
-    if (trimmed.length > MAX_AVATAR_DATA_URL_LENGTH) {
-      return {
-        valid: false,
-        value: null,
-        error:
-          "A imagem selecionada é muito grande. Escolha uma foto menor ou informe uma URL.",
-      };
-    }
-    if (!SAFE_IMAGE_DATA_URL_REGEX.test(trimmed)) {
-      return {
-        valid: false,
-        value: null,
-        error: "Formato de imagem inválido. Use PNG, JPG, WEBP ou GIF.",
-      };
-    }
-    return { valid: true, value: trimmed };
-  }
-
-  if (trimmed.length > MAX_AVATAR_URL_LENGTH) {
-    return {
-      valid: false,
-      value: null,
-      error: "A URL do avatar deve ter no máximo 500 caracteres.",
-    };
-  }
-
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-      return {
-        valid: false,
-        value: null,
-        error:
-          "Informe uma URL de imagem válida iniciando com http:// ou https://.",
-      };
-    }
-    return { valid: true, value: trimmed };
-  } catch {
-    return {
-      valid: false,
-      value: null,
-      error:
-        "Informe uma URL de imagem válida iniciando com http:// ou https://.",
-    };
-  }
+  return validateImageInput(raw, {
+    maxDataUrlLength: MAX_AVATAR_DATA_URL_LENGTH,
+    maxHttpUrlLength: MAX_AVATAR_URL_LENGTH,
+    label: "do avatar",
+  });
 }
 
 export async function updateProfileAction(
@@ -1289,7 +1609,9 @@ export async function updateRecipePricesAction(
 export interface UpsertCatalogIngredientPayload {
   id?: string;
   name: string;
-  pricePerKg: number;
+  pricePerKg?: number | null;
+  ingredientType?: string | null;
+  hydrationContributionPct?: number | null;
 }
 
 export async function upsertCatalogIngredientAction(
@@ -1299,7 +1621,9 @@ export async function upsertCatalogIngredientAction(
     id: string;
     name: string;
     normalizedName: string;
-    pricePerKg: number;
+    pricePerKg: number | null;
+    ingredientType: string | null;
+    hydrationContributionPct: number | null;
     updatedAt: string;
   }>
 > {
@@ -1327,15 +1651,33 @@ export async function upsertCatalogIngredientAction(
     };
   }
 
-  if (!Number.isFinite(payload.pricePerKg) || payload.pricePerKg < 0) {
+  const cleanPrice =
+    payload.pricePerKg !== undefined && payload.pricePerKg !== null
+      ? Number(payload.pricePerKg)
+      : null;
+  if (cleanPrice !== null && (!Number.isFinite(cleanPrice) || cleanPrice < 0)) {
     return {
       ok: false,
       error: "Informe um preço por kg válido (maior ou igual a 0).",
     };
   }
 
+  const cleanType = normalizeIngredientType(payload.ingredientType);
+  const cleanHydration = sanitizeHydrationContributionPct(
+    payload.hydrationContributionPct
+  );
+  if (
+    payload.hydrationContributionPct !== undefined &&
+    payload.hydrationContributionPct !== null &&
+    cleanHydration === null
+  ) {
+    return {
+      ok: false,
+      error: "A fração de água deve estar entre 0% e 100%.",
+    };
+  }
+
   const normalizedName = normalizeIngredientName(cleanName);
-  const cleanPrice = Number(payload.pricePerKg);
 
   try {
     let saved;
@@ -1373,9 +1715,27 @@ export async function upsertCatalogIngredientAction(
           name: cleanName,
           normalizedName,
           pricePerKg: cleanPrice,
+          ...(payload.ingredientType !== undefined
+            ? { ingredientType: cleanType }
+            : {}),
+          ...(payload.hydrationContributionPct !== undefined
+            ? { hydrationContributionPct: cleanHydration }
+            : {}),
         },
       });
     } else {
+      const existingByName = await prisma.userIngredientPrice.findUnique({
+        where: {
+          userId_normalizedName: {
+            userId: user.id,
+            normalizedName,
+          },
+        },
+        select: {
+          pricePerKg: true,
+        },
+      });
+
       saved = await prisma.userIngredientPrice.upsert({
         where: {
           userId_normalizedName: {
@@ -1385,13 +1745,23 @@ export async function upsertCatalogIngredientAction(
         },
         update: {
           name: cleanName,
-          pricePerKg: cleanPrice,
+          ...(payload.pricePerKg !== undefined
+            ? { pricePerKg: cleanPrice }
+            : {}),
+          ...(payload.ingredientType !== undefined
+            ? { ingredientType: cleanType }
+            : {}),
+          ...(payload.hydrationContributionPct !== undefined
+            ? { hydrationContributionPct: cleanHydration }
+            : {}),
         },
         create: {
           userId: user.id,
           name: cleanName,
           normalizedName,
-          pricePerKg: cleanPrice,
+          pricePerKg: cleanPrice ?? existingByName?.pricePerKg ?? null,
+          ingredientType: cleanType,
+          hydrationContributionPct: cleanHydration,
         },
       });
     }
@@ -1405,7 +1775,9 @@ export async function upsertCatalogIngredientAction(
         id: saved.id,
         name: saved.name,
         normalizedName: saved.normalizedName,
-        pricePerKg: saved.pricePerKg,
+        pricePerKg: saved.pricePerKg ?? null,
+        ingredientType: saved.ingredientType ?? null,
+        hydrationContributionPct: saved.hydrationContributionPct ?? null,
         updatedAt: saved.updatedAt.toISOString(),
       },
     };

@@ -15,6 +15,8 @@ export async function getUserIngredientCatalog(userId: string): Promise<{
         name: true,
         normalizedName: true,
         pricePerKg: true,
+        ingredientType: true,
+        hydrationContributionPct: true,
         updatedAt: true,
       },
     });
@@ -25,7 +27,9 @@ export async function getUserIngredientCatalog(userId: string): Promise<{
         id: row.id,
         name: row.name,
         normalizedName: row.normalizedName,
-        pricePerKg: row.pricePerKg,
+        pricePerKg: row.pricePerKg ?? null,
+        ingredientType: row.ingredientType ?? null,
+        hydrationContributionPct: row.hydrationContributionPct ?? null,
         updatedAt: row.updatedAt.toISOString(),
       })),
     };

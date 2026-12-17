@@ -30,6 +30,7 @@ import { FormulaBenchView } from "@/components/FormulaBenchView";
 import { FormulaPrintSheet } from "@/components/FormulaPrintSheet";
 import { VersionHistoryDiff } from "@/components/VersionHistoryDiff";
 import { BakeLogSection } from "@/components/BakeLogSection";
+import { RecipeCommentsSection } from "@/components/RecipeCommentsSection";
 import { RecipeMetadataForm } from "@/components/RecipeMetadataForm";
 import { RecipePriceEditorForm } from "@/components/RecipePriceEditorForm";
 
@@ -559,9 +560,11 @@ export function RecipeWorkspace({
         />
       )}
 
-      {/* Always-accessible Diário de Fornada below the recipe */}
+      {/* Diário de Fornada (exclusivo do dono) + Comentários da fórmula */}
       <BakeLogSection
         recipeId={recipe.id}
+        recipeAuthorId={recipe.authorId}
+        recipeAuthorUsername={recipe.authorUsername}
         currentVersionNumber={recipe.currentVersionNumber}
         currentUser={currentUser}
         isRecipeOwner={isOwner}
@@ -571,6 +574,14 @@ export function RecipeWorkspace({
           commitMessage: v.commitMessage,
         }))}
         logs={recipe.bakeLogs}
+      />
+
+      <RecipeCommentsSection
+        recipeId={recipe.id}
+        recipeAuthorId={recipe.authorId}
+        currentUser={currentUser}
+        isRecipeOwner={isOwner}
+        comments={recipe.comments}
       />
       </div>
 

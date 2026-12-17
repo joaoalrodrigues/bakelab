@@ -3,8 +3,13 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Package, Pencil, Plus, Search, Trash2, X } from "lucide-react";
-import { getCurrencyMeta, type CurrencyCode } from "@/lib/constants";
-import { formatCurrency } from "@/lib/formula";
+import {
+  getCurrencyMeta,
+  getIngredientTypeLabel,
+  INGREDIENT_TYPES,
+  type CurrencyCode,
+} from "@/lib/constants";
+import { formatCurrency, formatPct } from "@/lib/formula";
 import type { CatalogIngredientItem } from "@/lib/ingredient-catalog";
 import {
   deleteCatalogIngredientAction,
@@ -27,9 +32,13 @@ export function IngredientCatalogManager({
   const [searchQuery, setSearchQuery] = useState("");
   const [newName, setNewName] = useState("");
   const [newPrice, setNewPrice] = useState("");
+  const [newType, setNewType] = useState<string>("");
+  const [newHydration, setNewHydration] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
   const [editPrice, setEditPrice] = useState("");
+  const [editType, setEditType] = useState<string>("");
+  const [editHydration, setEditHydration] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -45,9 +54,29 @@ export function IngredientCatalogManager({
     setError(null);
     setFeedback(null);
 
-    const parsedPrice = Number(newPrice.trim().replace(",", "."));
-    if (!Number.isFinite(parsedPrice) || parsedPrice < 0 || newPrice.trim() === "") {
+    const trimmedPrice = newPrice.trim();
+    const parsedPrice =
+      trimmedPrice === "" ? null : Number(trimmedPrice.replace(",", "."));
+    if (
+      parsedPrice !== null &&
+      (!Number.isFinite(parsedPrice) || parsedPrice < 0)
+    ) {
       setError("Informe um preço por kg válido (maior ou igual a 0).");
+      return;
+    }
+
+    const trimmedHydration = newHydration.trim();
+    const parsedHydration =
+      trimmedHydration === ""
+        ? null
+        : Number(trimmedHydration.replace(",", "."));
+    if (
+      parsedHydration !== null &&
+      (!Number.isFinite(parsedHydration) ||
+        parsedHydration < 0 ||
+        parsedHydration > 100)
+    ) {
+      setError("A fração de água deve estar entre 0% e 100%.");
       return;
     }
 
@@ -55,6 +84,8 @@ export function IngredientCatalogManager({
       const res = await upsertCatalogIngredientAction({
         name: newName,
         pricePerKg: parsedPrice,
+        ingredientType: newType || null,
+        hydrationContributionPct: parsedHydration,
       });
 
       if (!res.ok || !res.data) {
@@ -72,6 +103,8 @@ export function IngredientCatalogManager({
       });
       setNewName("");
       setNewPrice("");
+      setNewType("");
+      setNewHydration("");
       setFeedback(`"${saved.name}" salvo no catálogo.`);
       router.refresh();
     });
@@ -80,7 +113,14 @@ export function IngredientCatalogManager({
   const startEdit = (item: CatalogIngredientItem) => {
     setEditingId(item.id);
     setEditName(item.name);
-    setEditPrice(String(item.pricePerKg));
+    setEditPrice(item.pricePerKg !== null ? String(item.pricePerKg) : "");
+    setEditType(item.ingredientType ?? "");
+    setEditHydration(
+      item.hydrationContributionPct !== null &&
+        item.hydrationContributionPct !== undefined
+        ? String(item.hydrationContributionPct)
+        : ""
+    );
     setError(null);
     setFeedback(null);
   };
@@ -89,15 +129,37 @@ export function IngredientCatalogManager({
     setEditingId(null);
     setEditName("");
     setEditPrice("");
+    setEditType("");
+    setEditHydration("");
   };
 
   const handleSaveEdit = (id: string) => {
     setError(null);
     setFeedback(null);
 
-    const parsedPrice = Number(editPrice.trim().replace(",", "."));
-    if (!Number.isFinite(parsedPrice) || parsedPrice < 0 || editPrice.trim() === "") {
+    const trimmedPrice = editPrice.trim();
+    const parsedPrice =
+      trimmedPrice === "" ? null : Number(trimmedPrice.replace(",", "."));
+    if (
+      parsedPrice !== null &&
+      (!Number.isFinite(parsedPrice) || parsedPrice < 0)
+    ) {
       setError("Informe um preço por kg válido.");
+      return;
+    }
+
+    const trimmedHydration = editHydration.trim();
+    const parsedHydration =
+      trimmedHydration === ""
+        ? null
+        : Number(trimmedHydration.replace(",", "."));
+    if (
+      parsedHydration !== null &&
+      (!Number.isFinite(parsedHydration) ||
+        parsedHydration < 0 ||
+        parsedHydration > 100)
+    ) {
+      setError("A fração de água deve estar entre 0% e 100%.");
       return;
     }
 
@@ -106,6 +168,8 @@ export function IngredientCatalogManager({
         id,
         name: editName,
         pricePerKg: parsedPrice,
+        ingredientType: editType || null,
+        hydrationContributionPct: parsedHydration,
       });
 
       if (!res.ok || !res.data) {
@@ -121,7 +185,11 @@ export function IngredientCatalogManager({
       );
       setEditingId(null);
       setFeedback(
-        `"${saved.name}" atualizado para ${formatCurrency(saved.pricePerKg, currency)}/kg.`
+        `"${saved.name}" atualizado${
+          saved.pricePerKg !== null
+            ? ` para ${formatCurrency(saved.pricePerKg, currency)}/kg`
+            : ""
+        }.`
       );
       router.refresh();
     });
@@ -165,7 +233,7 @@ export function IngredientCatalogManager({
         </p>
 
         <div className="mt-4 grid gap-3 sm:grid-cols-12">
-          <div className="sm:col-span-6">
+          <div className="sm:col-span-4">
             <label
               htmlFor="catalog-new-name"
               className="block text-xs font-medium text-zinc-700"
@@ -178,17 +246,67 @@ export function IngredientCatalogManager({
               required
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              placeholder="Ex: Farinha T65, Manteiga sem sal, Levain..."
+              placeholder="Ex: Farinha T65, Leite, Manteiga..."
               className="mt-1 w-full rounded-lg border border-stone-200 bg-stone-50/50 px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:bg-white focus:outline-none"
             />
           </div>
 
-          <div className="sm:col-span-4">
+          <div className="sm:col-span-2">
+            <label
+              htmlFor="catalog-new-type"
+              className="block text-xs font-medium text-zinc-700"
+            >
+              Tipo (opcional)
+            </label>
+            <select
+              id="catalog-new-type"
+              value={newType}
+              onChange={(e) => setNewType(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-stone-200 bg-stone-50/50 px-2.5 py-2 text-sm text-zinc-900 focus:border-amber-600 focus:bg-white focus:outline-none"
+            >
+              <option value="">Automático</option>
+              {INGREDIENT_TYPES.filter((t) => t.value !== "preferment").map(
+                (t) => (
+                  <option key={t.value} value={t.value}>
+                    {t.label}
+                  </option>
+                )
+              )}
+            </select>
+          </div>
+
+          <div className="sm:col-span-2">
+            <label
+              htmlFor="catalog-new-hydration"
+              className="block text-xs font-medium text-zinc-700"
+            >
+              Água (%)
+            </label>
+            <div className="mt-1 flex items-center rounded-lg border border-stone-200 bg-stone-50/50 focus-within:border-amber-600 focus-within:bg-white">
+              <input
+                id="catalog-new-hydration"
+                type="number"
+                inputMode="decimal"
+                step="any"
+                min="0"
+                max="100"
+                value={newHydration}
+                onChange={(e) => setNewHydration(e.target.value)}
+                placeholder="Auto"
+                className="min-w-0 flex-1 bg-transparent py-2 pr-1 pl-2.5 text-right font-mono text-sm text-zinc-900 tabular-nums focus:outline-none"
+              />
+              <span className="shrink-0 pr-2.5 font-mono text-xs text-zinc-400 select-none">
+                %
+              </span>
+            </div>
+          </div>
+
+          <div className="sm:col-span-2">
             <label
               htmlFor="catalog-new-price"
               className="block text-xs font-medium text-zinc-700"
             >
-              Preço por kg ({currencyMeta.code})
+              Preço/kg ({currencyMeta.code})
             </label>
             <div className="mt-1 flex items-center rounded-lg border border-stone-200 bg-stone-50/50 focus-within:border-amber-600 focus-within:bg-white">
               <input
@@ -197,14 +315,13 @@ export function IngredientCatalogManager({
                 inputMode="decimal"
                 step="any"
                 min="0"
-                required
                 value={newPrice}
                 onChange={(e) => setNewPrice(e.target.value)}
-                placeholder="0.00"
-                className="min-w-0 flex-1 bg-transparent py-2 pr-1 pl-3 text-right font-mono text-sm text-zinc-900 tabular-nums focus:outline-none"
+                placeholder="Opcional"
+                className="min-w-0 flex-1 bg-transparent py-2 pr-1 pl-2.5 text-right font-mono text-sm text-zinc-900 tabular-nums focus:outline-none"
               />
-              <span className="shrink-0 pr-3 font-mono text-xs text-zinc-400 select-none">
-                {currencyMeta.symbol}/kg
+              <span className="shrink-0 pr-2.5 font-mono text-xs text-zinc-400 select-none">
+                {currencyMeta.symbol}
               </span>
             </div>
           </div>
@@ -277,6 +394,8 @@ export function IngredientCatalogManager({
               <thead>
                 <tr className="border-b border-stone-200 bg-stone-50/50 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
                   <th className="px-5 py-2.5">Ingrediente</th>
+                  <th className="px-4 py-2.5">Tipo</th>
+                  <th className="px-4 py-2.5 text-right">Água (%)</th>
                   <th className="px-4 py-2.5 text-right">Preço / kg</th>
                   <th className="w-36 px-5 py-2.5 text-right">Ações</th>
                 </tr>
@@ -301,6 +420,59 @@ export function IngredientCatalogManager({
                         )}
                       </td>
 
+                      <td className="px-4 py-3 text-xs">
+                        {isEditing ? (
+                          <select
+                            value={editType}
+                            onChange={(e) => setEditType(e.target.value)}
+                            className="rounded-lg border border-stone-300 bg-white px-2 py-1 text-xs text-zinc-900 focus:border-amber-600 focus:outline-none"
+                          >
+                            <option value="">Automático</option>
+                            {INGREDIENT_TYPES.filter(
+                              (t) => t.value !== "preferment"
+                            ).map((t) => (
+                              <option key={t.value} value={t.value}>
+                                {t.label}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className="rounded border border-stone-200 bg-stone-50 px-2 py-0.5 text-[11px] font-medium text-zinc-700">
+                            {item.ingredientType
+                              ? getIngredientTypeLabel(item.ingredientType)
+                              : "Auto"}
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="px-4 py-3 text-right font-mono text-xs tabular-nums">
+                        {isEditing ? (
+                          <div className="ml-auto flex w-24 items-center rounded-lg border border-stone-300 bg-white focus-within:border-amber-600">
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              step="any"
+                              min="0"
+                              max="100"
+                              value={editHydration}
+                              onChange={(e) => setEditHydration(e.target.value)}
+                              placeholder="Auto"
+                              className="min-w-0 flex-1 bg-transparent py-1 pr-1 pl-2 text-right font-mono text-xs text-zinc-900 focus:outline-none"
+                            />
+                            <span className="shrink-0 pr-2 text-[11px] text-zinc-400">
+                              %
+                            </span>
+                          </div>
+                        ) : item.hydrationContributionPct !== null &&
+                          item.hydrationContributionPct !== undefined ? (
+                          <span className="font-semibold text-sky-800">
+                            {formatPct(item.hydrationContributionPct)}
+                          </span>
+                        ) : (
+                          <span className="text-zinc-400">—</span>
+                        )}
+                      </td>
+
                       <td className="px-4 py-3 text-right font-mono tabular-nums">
                         {isEditing ? (
                           <div className="ml-auto flex w-36 items-center rounded-lg border border-stone-300 bg-white focus-within:border-amber-600">
@@ -311,19 +483,22 @@ export function IngredientCatalogManager({
                               min="0"
                               value={editPrice}
                               onChange={(e) => setEditPrice(e.target.value)}
+                              placeholder="Opcional"
                               className="min-w-0 flex-1 bg-transparent py-1 pr-1 pl-2 text-right font-mono text-sm text-zinc-900 focus:outline-none"
                             />
                             <span className="shrink-0 pr-2 text-[11px] text-zinc-400">
                               /kg
                             </span>
                           </div>
-                        ) : (
+                        ) : item.pricePerKg !== null ? (
                           <span className="font-semibold text-zinc-900">
                             {formatCurrency(item.pricePerKg, currency)}
                             <span className="text-xs font-normal text-zinc-400">
                               /kg
                             </span>
                           </span>
+                        ) : (
+                          <span className="text-zinc-400">—</span>
                         )}
                       </td>
 

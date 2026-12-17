@@ -336,9 +336,17 @@ export function LoginForm({ nextPath }: AuthFormProps) {
       </div>
 
       <div>
-        <label className="block text-xs font-semibold text-zinc-700">
-          Senha
-        </label>
+        <div className="flex items-center justify-between gap-2">
+          <label className="block text-xs font-semibold text-zinc-700">
+            Senha
+          </label>
+          <Link
+            href="/esqueci-senha"
+            className="text-xs font-medium text-amber-800 hover:underline"
+          >
+            Esqueci minha senha
+          </Link>
+        </div>
         <div className="mt-1 flex items-center rounded-lg border border-stone-200 bg-stone-50/50 focus-within:border-amber-600 focus-within:bg-white">
           <Lock className="ml-3 h-4 w-4 shrink-0 text-zinc-400" />
           <input

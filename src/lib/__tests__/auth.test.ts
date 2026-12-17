@@ -9,6 +9,12 @@ import {
   validateSignupInput,
   verifyPassword,
 } from "../password";
+import {
+  buildPasswordResetUrl,
+  getEmailConfigStatus,
+  isPasswordResetEmailConfigured,
+  resolvePublicAppUrl,
+} from "../email";
 
 async function run() {
   // 1. Password hashing & timing-safe verification
@@ -124,6 +130,37 @@ async function run() {
   assert.equal(sanitizeNextPath("//evil.com"), "/");
   assert.equal(sanitizeNextPath("https://evil.com"), "/");
   assert.equal(sanitizeNextPath(undefined), "/");
+
+  // 5. Password reset email configuration & URL builder
+  assert.equal(isPasswordResetEmailConfigured({}), false);
+  assert.deepEqual(getEmailConfigStatus({}).missing, [
+    "RESEND_API_KEY",
+    "EMAIL_FROM",
+    "APP_URL",
+  ]);
+  assert.equal(
+    resolvePublicAppUrl({ VERCEL_PROJECT_PRODUCTION_URL: "bakelab.vercel.app" }),
+    "https://bakelab.vercel.app"
+  );
+  assert.equal(
+    resolvePublicAppUrl({
+      APP_URL: "https://fornolab.app/qualquer-rota",
+      VERCEL_PROJECT_PRODUCTION_URL: "bakelab.vercel.app",
+    }),
+    "https://fornolab.app"
+  );
+  assert.equal(
+    isPasswordResetEmailConfigured({
+      RESEND_API_KEY: "re_test_123",
+      EMAIL_FROM: "FornoLab <noreply@fornolab.app>",
+      APP_URL: "https://fornolab.app",
+    }),
+    true
+  );
+  assert.equal(
+    buildPasswordResetUrl("https://fornolab.app/", "abc123"),
+    "https://fornolab.app/redefinir-senha?token=abc123"
+  );
 
   console.log("All auth & security tests passed!");
 }

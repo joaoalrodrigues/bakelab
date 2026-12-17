@@ -19,8 +19,9 @@ model User {
   plan             String                @default("FREE")
   recipes          Recipe[]
   bakeLogs         BakeLog[]
-  sessions         Session[]
-  followers        Follow[]              @relation("UserFollowers")
+  sessions            Session[]
+  passwordResetTokens PasswordResetToken[]
+  followers           Follow[]              @relation("UserFollowers")
   following        Follow[]              @relation("UserFollowing")
   likes            RecipeLike[]
   recipeComments   RecipeComment[]
@@ -38,6 +39,19 @@ model Session {
   createdAt DateTime @default(now())
 
   @@index([userId])
+  @@index([expiresAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, createdAt])
   @@index([expiresAt])
 }
 

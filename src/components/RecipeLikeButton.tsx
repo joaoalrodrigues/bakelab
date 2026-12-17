@@ -62,6 +62,19 @@ export function RecipeLikeButton({
     });
   };
 
+  if (!isAuthenticated) {
+    return (
+      <span
+        aria-label={`${likesCount} ${likesCount === 1 ? "curtida" : "curtidas"}`}
+        title={`${likesCount} ${likesCount === 1 ? "curtida" : "curtidas"}`}
+        className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-stone-50/80 px-2 py-0.5 text-xs font-medium text-zinc-500 tabular-nums"
+      >
+        <Heart className="h-3.5 w-3.5" />
+        <span>{likesCount}</span>
+      </span>
+    );
+  }
+
   return (
     <button
       type="button"

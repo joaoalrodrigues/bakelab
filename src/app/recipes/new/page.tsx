@@ -117,7 +117,10 @@ export default async function NewRecipePage({
       initialIngredients={sourceVersion.ingredients.map((ing) => ({
         name: ing.name,
         weightGrams: ing.weightGrams,
-        pricePerKg: ing.pricePerKg ?? null,
+        pricePerKg:
+          recipe.authorId && recipe.authorId === user.id
+            ? (ing.pricePerKg ?? null)
+            : null,
         isPriceOverride: false,
         groupName: ing.groupName ?? null,
         ingredientType: ing.ingredientType ?? null,

@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import {
+  canUseCostFeatures,
   normalizeCurrency,
   normalizeIngredientType,
   normalizePercentageBaseMode,
@@ -118,6 +119,24 @@ export function canViewRecipe(
   if (recipe.isPublic) return true;
   return Boolean(
     viewerUserId && recipe.authorId && recipe.authorId === viewerUserId
+  );
+}
+
+/**
+ * Costs and any PRO-tier recipe pricing belong strictly to the recipe owner
+ * when the owner has an active PRO plan. Other users and guests must never
+ * see or receive ingredient pricing data.
+ */
+export function canViewRecipeCosts(params: {
+  authorId: string | null;
+  viewerUserId?: string | null;
+  viewerPlan?: string | null;
+}): boolean {
+  return Boolean(
+    params.viewerUserId &&
+      params.authorId &&
+      params.authorId === params.viewerUserId &&
+      canUseCostFeatures(params.viewerPlan)
   );
 }
 
@@ -442,13 +461,16 @@ export async function getRecipeById(
       ? canViewRecipe(row.forkedFrom, viewerUserId)
       : false;
 
-    const ownerPlan = normalizeUserPlan(row.author?.plan);
-    const isOwnerPro = Boolean(
-      viewerUserId &&
-        row.authorId &&
-        row.authorId === viewerUserId &&
-        ownerPlan === "PRO"
+    const isAuthenticated = Boolean(viewerUserId);
+    const isOwner = Boolean(
+      viewerUserId && row.authorId && row.authorId === viewerUserId
     );
+    const ownerPlan = normalizeUserPlan(row.author?.plan);
+    const isOwnerPro = canViewRecipeCosts({
+      authorId: row.authorId ?? null,
+      viewerUserId,
+      viewerPlan: ownerPlan,
+    });
 
     let ownerCatalogMap: Map<string, number> | null = null;
     if (isOwnerPro && row.authorId) {
@@ -459,13 +481,17 @@ export async function getRecipeById(
       ownerCatalogMap = buildCatalogPriceMap(catalogRows);
     }
 
+    const visibleVersions = isAuthenticated
+      ? row.versions
+      : row.versions.slice(0, 1);
+
     const recipe: RecipeDetailData = {
       id: row.id,
       authorId: row.authorId ?? null,
       authorName: row.author?.name ?? null,
       authorUsername: row.author?.username ?? null,
       authorCurrency: normalizeCurrency(row.author?.currency),
-      authorPlan: ownerPlan,
+      authorPlan: isOwner ? ownerPlan : "FREE",
       title: row.title,
       category: row.category,
       isPublic: row.isPublic,
@@ -483,14 +509,16 @@ export async function getRecipeById(
         : null,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
-      versions: row.versions.map((v) => {
+      versions: visibleVersions.map((v) => {
         const rawIngredients: Array<FormulaIngredientInput & { id: string }> =
           v.ingredients.map((ing) => ({
             id: ing.id,
             name: ing.name,
             weightGrams: ing.weightGrams,
-            pricePerKg: ing.pricePerKg ?? null,
-            isPriceOverride: ing.isPriceOverride,
+            pricePerKg: isOwnerPro ? (ing.pricePerKg ?? null) : null,
+            isPriceOverride: isOwnerPro ? ing.isPriceOverride : false,
+            priceSource: null,
+            catalogPricePerKg: null,
             groupName: ing.groupName ?? null,
             ingredientType: normalizeIngredientType(ing.ingredientType),
             isBaseFlour: ing.isBaseFlour,

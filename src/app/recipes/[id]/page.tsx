@@ -8,13 +8,26 @@ export const dynamic = "force-dynamic";
 
 interface RecipeDetailPageProps {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ v?: string | string[] }>;
 }
 
 export default async function RecipeDetailPage({
   params,
+  searchParams,
 }: RecipeDetailPageProps) {
-  const [{ id }, user] = await Promise.all([params, getCurrentUser()]);
+  const [{ id }, resolvedSearchParams, user] = await Promise.all([
+    params,
+    searchParams,
+    getCurrentUser(),
+  ]);
   const { status, recipe } = await getRecipeById(id, user?.id ?? null);
+
+  const rawVersion = Array.isArray(resolvedSearchParams.v)
+    ? resolvedSearchParams.v[0]
+    : resolvedSearchParams.v;
+  const parsedVersion = rawVersion ? Number.parseInt(rawVersion, 10) : NaN;
+  const initialVersionNumber =
+    user && Number.isFinite(parsedVersion) ? parsedVersion : undefined;
 
   if (!status.ready) {
     return (
@@ -35,5 +48,11 @@ export default async function RecipeDetailPage({
     notFound();
   }
 
-  return <RecipeWorkspace recipe={recipe} currentUser={user} />;
+  return (
+    <RecipeWorkspace
+      recipe={recipe}
+      currentUser={user}
+      initialVersionNumber={initialVersionNumber}
+    />
+  );
 }

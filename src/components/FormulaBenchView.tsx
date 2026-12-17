@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   Coins,
   ChevronDown,
@@ -8,6 +9,7 @@ import {
   Droplets,
   FlaskConical,
   Layers,
+  Lock,
   RotateCcw,
   Scale,
   Wheat,
@@ -36,17 +38,25 @@ import type { VersionSnapshot } from "@/lib/diff";
 import { MarkdownPreview } from "@/components/MarkdownPreview";
 
 interface FormulaBenchViewProps {
+  recipeId?: string;
   version: VersionSnapshot;
   currency?: CurrencyCode;
   showCosts?: boolean;
+  canScale?: boolean;
+  scaleFactor?: number;
+  onScaleFactorChange?: (factor: number) => void;
 }
 
 const MULTIPLIER_PRESETS = [0.5, 1, 1.5, 2, 3];
 
 export function FormulaBenchView({
+  recipeId,
   version,
   currency = DEFAULT_CURRENCY,
-  showCosts = true,
+  showCosts = false,
+  canScale = true,
+  scaleFactor: controlledScaleFactor,
+  onScaleFactorChange,
 }: FormulaBenchViewProps) {
   const formulaOptions = useMemo(
     () => ({
@@ -66,7 +76,19 @@ export function FormulaBenchView({
     [formulaOptions, version.ingredients]
   );
 
-  const [scaleFactor, setScaleFactor] = useState<number>(1);
+  const [internalScaleFactor, setInternalScaleFactor] = useState<number>(1);
+  const rawScaleFactor =
+    typeof controlledScaleFactor === "number" &&
+    Number.isFinite(controlledScaleFactor) &&
+    controlledScaleFactor > 0
+      ? controlledScaleFactor
+      : internalScaleFactor;
+  const scaleFactor = canScale ? rawScaleFactor : 1;
+
+  const setScaleFactor = (nextFactor: number) => {
+    setInternalScaleFactor(nextFactor);
+    onScaleFactorChange?.(nextFactor);
+  };
   const [targetWeightInput, setTargetWeightInput] = useState<string>("");
   const [targetUnitsInput, setTargetUnitsInput] = useState<string>("");
   const [showMassPct, setShowMassPct] = useState<boolean>(
@@ -658,8 +680,9 @@ export function FormulaBenchView({
         </div>
       )}
 
-      {/* Kitchen Counter Scaler Bar */}
-      <div className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
+      {/* Kitchen Counter Scaler Bar (authenticated users) or guest CTA */}
+      {canScale ? (
+        <div className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-start gap-2.5">
             <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-800 border border-amber-200">
@@ -796,6 +819,46 @@ export function FormulaBenchView({
           </div>
         )}
       </div>
+      ) : (
+        <div className="flex flex-col items-start justify-between gap-3 rounded-xl border border-stone-200 bg-stone-50/70 p-4 sm:flex-row sm:items-center">
+          <div className="flex items-start gap-2.5">
+            <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-stone-200 bg-white text-amber-800">
+              <Lock className="h-4 w-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-semibold text-zinc-900">
+                Ferramentas de bancada disponíveis na conta gratuita
+              </h3>
+              <p className="mt-0.5 text-xs text-zinc-600">
+                Entre ou crie uma conta para escalar a fórmula, imprimir em PDF
+                A4, consultar o histórico de revisões e fazer fork.
+              </p>
+            </div>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <Link
+              href={
+                recipeId
+                  ? `/login?next=${encodeURIComponent(`/recipes/${recipeId}`)}`
+                  : "/login"
+              }
+              className="inline-flex min-h-[44px] items-center rounded-lg border border-stone-300 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-stone-100 sm:min-h-0"
+            >
+              Entrar
+            </Link>
+            <Link
+              href={
+                recipeId
+                  ? `/cadastro?next=${encodeURIComponent(`/recipes/${recipeId}`)}`
+                  : "/cadastro"
+              }
+              className="inline-flex min-h-[44px] items-center rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 sm:min-h-0"
+            >
+              Criar conta
+            </Link>
+          </div>
+        </div>
+      )}
 
       {/* Main Counter Grid: Ingredients Table + Instructions */}
       <div className="grid gap-6 lg:grid-cols-12">

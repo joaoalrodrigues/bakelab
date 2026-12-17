@@ -13,6 +13,7 @@ import {
   History,
   Lock,
   Pencil,
+  Printer,
   RotateCcw,
   Tag,
   Trash2,
@@ -26,6 +27,7 @@ import {
   updateRecipeVisibilityAction,
 } from "@/app/actions";
 import { FormulaBenchView } from "@/components/FormulaBenchView";
+import { FormulaPrintSheet } from "@/components/FormulaPrintSheet";
 import { VersionHistoryDiff } from "@/components/VersionHistoryDiff";
 import { BakeLogSection } from "@/components/BakeLogSection";
 import { RecipeCommentsSection } from "@/components/RecipeCommentsSection";
@@ -35,22 +37,34 @@ import { RecipePriceEditorForm } from "@/components/RecipePriceEditorForm";
 interface RecipeWorkspaceProps {
   recipe: RecipeDetailData;
   currentUser: AuthUser | null;
+  initialVersionNumber?: number;
 }
 
 type WorkspaceTab = "formula" | "history";
 
-export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
+export function RecipeWorkspace({
+  recipe,
+  currentUser,
+  initialVersionNumber,
+}: RecipeWorkspaceProps) {
+  const isAuthenticated = Boolean(currentUser);
   const isOwner = Boolean(
     currentUser && recipe.authorId && recipe.authorId === currentUser.id
   );
-  const canUseCosts = isOwner
-    ? canUseCostFeatures(currentUser?.plan)
-    : canUseCostFeatures(recipe.authorPlan);
+  // Costs and PRO features belong exclusively to the recipe owner on a PRO plan.
+  const canUseCosts = isOwner && canUseCostFeatures(currentUser?.plan);
   const router = useRouter();
+  const resolvedInitialVersion =
+    isAuthenticated &&
+    typeof initialVersionNumber === "number" &&
+    recipe.versions.some((v) => v.versionNumber === initialVersionNumber)
+      ? initialVersionNumber
+      : recipe.currentVersionNumber;
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("formula");
   const [selectedVersionNumber, setSelectedVersionNumber] = useState<number>(
-    recipe.currentVersionNumber
+    resolvedInitialVersion
   );
+  const [scaleFactor, setScaleFactor] = useState<number>(1);
   const [isEditingMetadata, setIsEditingMetadata] = useState(false);
   const [isEditingPrices, setIsEditingPrices] = useState(false);
   const [isPublic, setIsPublic] = useState(recipe.isPublic);
@@ -78,7 +92,12 @@ export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
 
   const handleSelectVersionFromHistory = (versionNumber: number) => {
     setSelectedVersionNumber(versionNumber);
+    setScaleFactor(1);
     setActiveTab("formula");
+  };
+
+  const handlePrint = () => {
+    window.print();
   };
 
   const handleUpdateVisibility = (nextPublic: boolean) => {
@@ -115,9 +134,21 @@ export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
     );
   }
 
+  const printButton = isAuthenticated ? (
+    <button
+      type="button"
+      onClick={handlePrint}
+      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 shadow-sm transition-colors hover:bg-stone-100 hover:text-zinc-900 sm:min-h-0"
+    >
+      <Printer className="h-3.5 w-3.5 text-amber-700" />
+      Imprimir / PDF
+    </button>
+  ) : null;
+
   return (
-    <div className="space-y-6">
-      {/* Header / Breadcrumb */}
+    <>
+      <div className={isAuthenticated ? "space-y-6 print:hidden" : "space-y-6"}>
+        {/* Header / Breadcrumb */}
       <div className="space-y-4 rounded-xl border border-stone-200 bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link
@@ -193,6 +224,8 @@ export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
                 Editar / Nova Versão (v{recipe.currentVersionNumber + 1})
               </Link>
 
+              {printButton}
+
               {!confirmDelete ? (
                 <button
                   type="button"
@@ -247,27 +280,27 @@ export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
                 </span>
               </div>
 
-              <Link
-                href={
-                  currentUser
-                    ? `/recipes/new?forkFrom=${recipe.id}${
-                        isHistoricalView
-                          ? `&version=${activeVersion.versionNumber}`
-                          : ""
-                      }`
-                    : `/login?next=${encodeURIComponent(`/recipes/${recipe.id}`)}`
-                }
-                title="Duplicar para meu caderno"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white shadow-sm transition-colors hover:bg-zinc-800"
-              >
-                <GitFork className="h-3.5 w-3.5 text-amber-300" />
-                <span>Fork</span>
-                {recipe.forksCount > 0 && (
-                  <span className="rounded-full bg-white/15 px-1.5 py-0.5 font-mono text-[11px] tabular-nums">
-                    {recipe.forksCount}
-                  </span>
-                )}
-              </Link>
+              {printButton}
+
+              {isAuthenticated && (
+                <Link
+                  href={`/recipes/new?forkFrom=${recipe.id}${
+                    isHistoricalView
+                      ? `&version=${activeVersion.versionNumber}`
+                      : ""
+                  }`}
+                  title="Duplicar para meu caderno"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white shadow-sm transition-colors hover:bg-zinc-800 sm:min-h-0"
+                >
+                  <GitFork className="h-3.5 w-3.5 text-amber-300" />
+                  <span>Fork</span>
+                  {recipe.forksCount > 0 && (
+                    <span className="rounded-full bg-white/15 px-1.5 py-0.5 font-mono text-[11px] tabular-nums">
+                      {recipe.forksCount}
+                    </span>
+                  )}
+                </Link>
+              )}
             </div>
           )}
         </div>
@@ -451,9 +484,10 @@ export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
             </span>
             <button
               type="button"
-              onClick={() =>
-                setSelectedVersionNumber(recipe.currentVersionNumber)
-              }
+              onClick={() => {
+                setSelectedVersionNumber(recipe.currentVersionNumber);
+                setScaleFactor(1);
+              }}
               className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-white px-2.5 py-1 font-medium text-amber-900 hover:bg-amber-100"
             >
               <RotateCcw className="h-3 w-3" />
@@ -462,51 +496,57 @@ export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
           </div>
         )}
 
-        {/* GitHub-style Tabs */}
-        <div className="flex items-center gap-1 border-t border-stone-100 pt-3">
-          <button
-            type="button"
-            onClick={() => setActiveTab("formula")}
-            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors ${
-              activeTab === "formula"
-                ? "bg-zinc-900 text-white"
-                : "text-zinc-600 hover:bg-stone-100 hover:text-zinc-900"
-            }`}
-          >
-            <BookOpen className="h-4 w-4" />
-            Fórmula &amp; Preparo
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("history")}
-            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors ${
-              activeTab === "history"
-                ? "bg-zinc-900 text-white"
-                : "text-zinc-600 hover:bg-stone-100 hover:text-zinc-900"
-            }`}
-          >
-            <History className="h-4 w-4" />
-            Histórico
-            <span
-              className={`rounded-full px-1.5 py-0.5 font-mono text-xs ${
-                activeTab === "history"
-                  ? "bg-white/20 text-white"
-                  : "bg-stone-200 text-zinc-700"
+        {/* GitHub-style Tabs (authenticated users only) */}
+        {isAuthenticated && (
+          <div className="flex items-center gap-1 border-t border-stone-100 pt-3">
+            <button
+              type="button"
+              onClick={() => setActiveTab("formula")}
+              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors ${
+                activeTab === "formula"
+                  ? "bg-zinc-900 text-white"
+                  : "text-zinc-600 hover:bg-stone-100 hover:text-zinc-900"
               }`}
             >
-              {recipe.versions.length}
-            </span>
-          </button>
-        </div>
+              <BookOpen className="h-4 w-4" />
+              Fórmula &amp; Preparo
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("history")}
+              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors ${
+                activeTab === "history"
+                  ? "bg-zinc-900 text-white"
+                  : "text-zinc-600 hover:bg-stone-100 hover:text-zinc-900"
+              }`}
+            >
+              <History className="h-4 w-4" />
+              Histórico
+              <span
+                className={`rounded-full px-1.5 py-0.5 font-mono text-xs ${
+                  activeTab === "history"
+                    ? "bg-white/20 text-white"
+                    : "bg-stone-200 text-zinc-700"
+                }`}
+              >
+                {recipe.versions.length}
+              </span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Tab Content */}
-      {activeTab === "formula" ? (
+      {!isAuthenticated || activeTab === "formula" ? (
         <FormulaBenchView
           key={activeVersion.id}
+          recipeId={recipe.id}
           version={activeVersion}
           currency={recipe.authorCurrency}
           showCosts={canUseCosts}
+          canScale={isAuthenticated}
+          scaleFactor={isAuthenticated ? scaleFactor : 1}
+          onScaleFactorChange={isAuthenticated ? setScaleFactor : undefined}
         />
       ) : (
         <VersionHistoryDiff
@@ -543,6 +583,24 @@ export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
         isRecipeOwner={isOwner}
         comments={recipe.comments}
       />
-    </div>
+      </div>
+
+      {isAuthenticated && (
+        <FormulaPrintSheet
+          recipe={{
+            id: recipe.id,
+            title: recipe.title,
+            category: recipe.category,
+            authorName: recipe.authorName,
+            authorUsername: recipe.authorUsername,
+            bakeLogs: recipe.bakeLogs,
+          }}
+          version={activeVersion}
+          scaleFactor={scaleFactor}
+          currency={recipe.authorCurrency}
+          showCosts={canUseCosts}
+        />
+      )}
+    </>
   );
 }

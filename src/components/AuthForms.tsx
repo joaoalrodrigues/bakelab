@@ -3,8 +3,9 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Lock, Mail, User, AtSign } from "lucide-react";
+import { ArrowRight, AtSign, Eye, EyeOff, Lock, Mail, User } from "lucide-react";
 import { loginAction, signupAction } from "@/app/auth-actions";
+import { PASSWORD_MIN_LENGTH, validatePasswordStrength } from "@/lib/password";
 
 interface AuthFormProps {
   nextPath?: string;
@@ -19,11 +20,36 @@ export function SignupForm({ nextPath, compact = false }: AuthFormProps) {
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [acceptTerms, setAcceptTerms] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const passwordsMismatch =
+    confirmPassword.length > 0 && password !== confirmPassword;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+
+    const passwordError = validatePasswordStrength(password);
+    if (passwordError) {
+      setError(passwordError);
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      setError("As senhas informadas não conferem.");
+      return;
+    }
+
+    if (!acceptTerms) {
+      setError(
+        "Você precisa concordar com os Termos de Uso e a Política de Privacidade."
+      );
+      return;
+    }
 
     startTransition(async () => {
       const res = await signupAction({
@@ -31,6 +57,8 @@ export function SignupForm({ nextPath, compact = false }: AuthFormProps) {
         username,
         email,
         password,
+        confirmPassword,
+        acceptTerms,
         nextPath,
       });
 
@@ -50,15 +78,16 @@ export function SignupForm({ nextPath, compact = false }: AuthFormProps) {
         <label className="block text-xs font-semibold text-zinc-700">
           Nome completo
         </label>
-        <div className="relative mt-1">
-          <User className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+        <div className="mt-1 flex items-center rounded-lg border border-stone-200 bg-stone-50/50 focus-within:border-amber-600 focus-within:bg-white">
+          <User className="ml-3 h-4 w-4 shrink-0 text-zinc-400" />
           <input
             type="text"
             required
+            autoComplete="name"
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Ex: Maria Oliveira"
-            className="w-full rounded-lg border border-stone-200 bg-stone-50/50 py-2 pr-3 pl-9 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:bg-white focus:outline-none"
+            className="min-w-0 flex-1 bg-transparent py-2.5 pr-3 pl-2 text-base text-zinc-900 placeholder:text-zinc-400 focus:outline-none sm:py-2 sm:text-sm"
           />
         </div>
       </div>
@@ -67,15 +96,16 @@ export function SignupForm({ nextPath, compact = false }: AuthFormProps) {
         <label className="block text-xs font-semibold text-zinc-700">
           Nome de usuário
         </label>
-        <div className="relative mt-1">
-          <AtSign className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+        <div className="mt-1 flex items-center rounded-lg border border-stone-200 bg-stone-50/50 focus-within:border-amber-600 focus-within:bg-white">
+          <AtSign className="ml-3 h-4 w-4 shrink-0 text-zinc-400" />
           <input
             type="text"
             required
+            autoComplete="username"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             placeholder="maria_levain"
-            className="w-full rounded-lg border border-stone-200 bg-stone-50/50 py-2 pr-3 pl-9 font-mono text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:bg-white focus:outline-none"
+            className="min-w-0 flex-1 bg-transparent py-2.5 pr-3 pl-2 font-mono text-base text-zinc-900 placeholder:text-zinc-400 focus:outline-none sm:py-2 sm:text-sm"
           />
         </div>
         {!compact && (
@@ -89,15 +119,16 @@ export function SignupForm({ nextPath, compact = false }: AuthFormProps) {
         <label className="block text-xs font-semibold text-zinc-700">
           E-mail
         </label>
-        <div className="relative mt-1">
-          <Mail className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+        <div className="mt-1 flex items-center rounded-lg border border-stone-200 bg-stone-50/50 focus-within:border-amber-600 focus-within:bg-white">
+          <Mail className="ml-3 h-4 w-4 shrink-0 text-zinc-400" />
           <input
             type="email"
             required
+            autoComplete="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="maria@exemplo.com"
-            className="w-full rounded-lg border border-stone-200 bg-stone-50/50 py-2 pr-3 pl-9 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:bg-white focus:outline-none"
+            className="min-w-0 flex-1 bg-transparent py-2.5 pr-3 pl-2 text-base text-zinc-900 placeholder:text-zinc-400 focus:outline-none sm:py-2 sm:text-sm"
           />
         </div>
       </div>
@@ -106,22 +137,125 @@ export function SignupForm({ nextPath, compact = false }: AuthFormProps) {
         <label className="block text-xs font-semibold text-zinc-700">
           Senha
         </label>
-        <div className="relative mt-1">
-          <Lock className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+        <div className="mt-1 flex items-center rounded-lg border border-stone-200 bg-stone-50/50 focus-within:border-amber-600 focus-within:bg-white">
+          <Lock className="ml-3 h-4 w-4 shrink-0 text-zinc-400" />
           <input
-            type="password"
+            type={showPassword ? "text" : "password"}
             required
-            minLength={6}
+            minLength={PASSWORD_MIN_LENGTH}
+            autoComplete="new-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="Mínimo de 6 caracteres"
-            className="w-full rounded-lg border border-stone-200 bg-stone-50/50 py-2 pr-3 pl-9 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:bg-white focus:outline-none"
+            placeholder={`Mínimo de ${PASSWORD_MIN_LENGTH} caracteres (letras e números)`}
+            className="min-w-0 flex-1 bg-transparent py-2.5 pr-1 pl-2 text-base text-zinc-900 placeholder:text-zinc-400 focus:outline-none sm:py-2 sm:text-sm"
           />
+          <button
+            type="button"
+            onClick={() => setShowPassword((prev) => !prev)}
+            aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
+            title={showPassword ? "Ocultar senha" : "Mostrar senha"}
+            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-r-lg text-zinc-500 transition-colors hover:text-zinc-800 sm:min-h-0 sm:min-w-0 sm:px-3 sm:py-2"
+          >
+            {showPassword ? (
+              <EyeOff className="h-4 w-4" />
+            ) : (
+              <Eye className="h-4 w-4" />
+            )}
+          </button>
         </div>
+        <p className="mt-1 text-[11px] text-zinc-500">
+          Use ao menos {PASSWORD_MIN_LENGTH} caracteres com letras e números.
+        </p>
       </div>
 
+      <div>
+        <label className="block text-xs font-semibold text-zinc-700">
+          Confirmar senha
+        </label>
+        <div
+          className={`mt-1 flex items-center rounded-lg border bg-stone-50/50 focus-within:bg-white ${
+            passwordsMismatch
+              ? "border-rose-400 focus-within:border-rose-500"
+              : "border-stone-200 focus-within:border-amber-600"
+          }`}
+        >
+          <Lock className="ml-3 h-4 w-4 shrink-0 text-zinc-400" />
+          <input
+            type={showConfirmPassword ? "text" : "password"}
+            required
+            minLength={PASSWORD_MIN_LENGTH}
+            autoComplete="new-password"
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            placeholder="Repita sua senha"
+            aria-invalid={passwordsMismatch}
+            className="min-w-0 flex-1 bg-transparent py-2.5 pr-1 pl-2 text-base text-zinc-900 placeholder:text-zinc-400 focus:outline-none sm:py-2 sm:text-sm"
+          />
+          <button
+            type="button"
+            onClick={() => setShowConfirmPassword((prev) => !prev)}
+            aria-label={
+              showConfirmPassword
+                ? "Ocultar confirmação de senha"
+                : "Mostrar confirmação de senha"
+            }
+            title={
+              showConfirmPassword
+                ? "Ocultar confirmação de senha"
+                : "Mostrar confirmação de senha"
+            }
+            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-r-lg text-zinc-500 transition-colors hover:text-zinc-800 sm:min-h-0 sm:min-w-0 sm:px-3 sm:py-2"
+          >
+            {showConfirmPassword ? (
+              <EyeOff className="h-4 w-4" />
+            ) : (
+              <Eye className="h-4 w-4" />
+            )}
+          </button>
+        </div>
+        {passwordsMismatch && (
+          <p className="mt-1 text-[11px] font-medium text-rose-700">
+            As senhas não conferem.
+          </p>
+        )}
+      </div>
+
+      <label className="flex min-h-[44px] cursor-pointer items-start gap-2.5 pt-0.5 text-xs leading-relaxed text-zinc-600">
+        <input
+          type="checkbox"
+          required
+          checked={acceptTerms}
+          onChange={(e) => setAcceptTerms(e.target.checked)}
+          className="mt-0.5 h-4 w-4 shrink-0 rounded border-stone-300 text-amber-700 focus:ring-amber-600"
+        />
+        <span>
+          Li e concordo com os{" "}
+          <Link
+            href="/termos"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold text-amber-800 underline hover:text-amber-900"
+          >
+            Termos de Uso
+          </Link>{" "}
+          e a{" "}
+          <Link
+            href="/privacidade"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold text-amber-800 underline hover:text-amber-900"
+          >
+            Política de Privacidade
+          </Link>
+          .
+        </span>
+      </label>
+
       {error && (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
+        <div
+          role="alert"
+          className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800"
+        >
           {error}
         </div>
       )}
@@ -129,7 +263,7 @@ export function SignupForm({ nextPath, compact = false }: AuthFormProps) {
       <button
         type="submit"
         disabled={isPending}
-        className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-zinc-800 disabled:opacity-50"
+        className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-zinc-800 disabled:opacity-50"
       >
         <span>{isPending ? "Criando conta..." : "Criar conta gratuita"}</span>
         <ArrowRight className="h-4 w-4" />
@@ -154,6 +288,7 @@ export function LoginForm({ nextPath }: AuthFormProps) {
 
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -183,15 +318,16 @@ export function LoginForm({ nextPath }: AuthFormProps) {
         <label className="block text-xs font-semibold text-zinc-700">
           E-mail ou nome de usuário
         </label>
-        <div className="relative mt-1">
-          <Mail className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+        <div className="mt-1 flex items-center rounded-lg border border-stone-200 bg-stone-50/50 focus-within:border-amber-600 focus-within:bg-white">
+          <Mail className="ml-3 h-4 w-4 shrink-0 text-zinc-400" />
           <input
             type="text"
             required
+            autoComplete="username"
             value={identifier}
             onChange={(e) => setIdentifier(e.target.value)}
             placeholder="clara@fornolab.app ou @clara_levain"
-            className="w-full rounded-lg border border-stone-200 bg-stone-50/50 py-2 pr-3 pl-9 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:bg-white focus:outline-none"
+            className="min-w-0 flex-1 bg-transparent py-2.5 pr-3 pl-2 text-base text-zinc-900 placeholder:text-zinc-400 focus:outline-none sm:py-2 sm:text-sm"
           />
         </div>
       </div>
@@ -200,21 +336,38 @@ export function LoginForm({ nextPath }: AuthFormProps) {
         <label className="block text-xs font-semibold text-zinc-700">
           Senha
         </label>
-        <div className="relative mt-1">
-          <Lock className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+        <div className="mt-1 flex items-center rounded-lg border border-stone-200 bg-stone-50/50 focus-within:border-amber-600 focus-within:bg-white">
+          <Lock className="ml-3 h-4 w-4 shrink-0 text-zinc-400" />
           <input
-            type="password"
+            type={showPassword ? "text" : "password"}
             required
+            autoComplete="current-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Sua senha"
-            className="w-full rounded-lg border border-stone-200 bg-stone-50/50 py-2 pr-3 pl-9 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:bg-white focus:outline-none"
+            className="min-w-0 flex-1 bg-transparent py-2.5 pr-1 pl-2 text-base text-zinc-900 placeholder:text-zinc-400 focus:outline-none sm:py-2 sm:text-sm"
           />
+          <button
+            type="button"
+            onClick={() => setShowPassword((prev) => !prev)}
+            aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
+            title={showPassword ? "Ocultar senha" : "Mostrar senha"}
+            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-r-lg text-zinc-500 transition-colors hover:text-zinc-800 sm:min-h-0 sm:min-w-0 sm:px-3 sm:py-2"
+          >
+            {showPassword ? (
+              <EyeOff className="h-4 w-4" />
+            ) : (
+              <Eye className="h-4 w-4" />
+            )}
+          </button>
         </div>
       </div>
 
       {error && (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
+        <div
+          role="alert"
+          className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800"
+        >
           {error}
         </div>
       )}
@@ -222,7 +375,7 @@ export function LoginForm({ nextPath }: AuthFormProps) {
       <button
         type="submit"
         disabled={isPending}
-        className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-zinc-800 disabled:opacity-50"
+        className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-zinc-800 disabled:opacity-50"
       >
         <span>{isPending ? "Entrando..." : "Entrar no caderno"}</span>
         <ArrowRight className="h-4 w-4" />

@@ -45,11 +45,34 @@ export function normalizeUsername(username: string): string {
   return username.trim().replace(/^@+/, "").toLowerCase();
 }
 
+export const PASSWORD_MIN_LENGTH = 8;
+
+export function validatePasswordStrength(password: string): string | null {
+  if (password.length < PASSWORD_MIN_LENGTH) {
+    return `A senha deve ter pelo menos ${PASSWORD_MIN_LENGTH} caracteres, incluindo letras e números.`;
+  }
+
+  if (password.length > 128) {
+    return "A senha deve ter no máximo 128 caracteres.";
+  }
+
+  const hasLetter = /[A-Za-zÀ-ÿ]/.test(password);
+  const hasNumber = /\d/.test(password);
+
+  if (!hasLetter || !hasNumber) {
+    return "A senha deve incluir pelo menos uma letra e um número.";
+  }
+
+  return null;
+}
+
 export function validateSignupInput(input: {
   name: string;
   username: string;
   email: string;
   password: string;
+  confirmPassword?: string;
+  acceptTerms?: boolean;
 }): string | null {
   const name = input.name.trim();
   const username = normalizeUsername(input.username);
@@ -68,8 +91,20 @@ export function validateSignupInput(input: {
     return "Informe um e-mail válido.";
   }
 
-  if (password.length < 6 || password.length > 128) {
-    return "A senha deve ter pelo menos 6 caracteres.";
+  const passwordError = validatePasswordStrength(password);
+  if (passwordError) {
+    return passwordError;
+  }
+
+  if (
+    input.confirmPassword !== undefined &&
+    password !== input.confirmPassword
+  ) {
+    return "As senhas informadas não conferem.";
+  }
+
+  if (input.acceptTerms === false) {
+    return "Você precisa concordar com os Termos de Uso e a Política de Privacidade.";
   }
 
   return null;

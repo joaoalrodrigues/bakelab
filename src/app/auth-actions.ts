@@ -19,6 +19,8 @@ export interface SignupPayload {
   username: string;
   email: string;
   password: string;
+  confirmPassword: string;
+  acceptTerms: boolean;
   nextPath?: string;
 }
 

@@ -35,6 +35,8 @@ async function run() {
       username: "@clara_levain",
       email: "clara@fornolab.app",
       password: "segredo123",
+      confirmPassword: "segredo123",
+      acceptTerms: true,
     }),
     null
   );
@@ -65,12 +67,54 @@ async function run() {
     }),
     null
   );
+  // Password strength: < 8 chars, letters-only, numbers-only
   assert.notEqual(
     validateSignupInput({
       name: "Clara",
       username: "clara",
       email: "clara@fornolab.app",
-      password: "123",
+      password: "abc123",
+    }),
+    null
+  );
+  assert.notEqual(
+    validateSignupInput({
+      name: "Clara",
+      username: "clara",
+      email: "clara@fornolab.app",
+      password: "apenasletras",
+    }),
+    null
+  );
+  assert.notEqual(
+    validateSignupInput({
+      name: "Clara",
+      username: "clara",
+      email: "clara@fornolab.app",
+      password: "12345678",
+    }),
+    null
+  );
+  // Confirm password mismatch & terms acceptance
+  assert.notEqual(
+    validateSignupInput({
+      name: "Clara",
+      username: "clara",
+      email: "clara@fornolab.app",
+      password: "segredo123",
+      confirmPassword: "segredo456",
+      acceptTerms: true,
+    }),
+    null
+  );
+  assert.notEqual(
+    validateSignupInput({
+      name: "Clara",
+      username: "clara",
+      email: "clara@fornolab.app",
+      password: "segredo123",
+      confirmPassword: "segredo123",
+      acceptTerms: false,
     }),
     null
   );

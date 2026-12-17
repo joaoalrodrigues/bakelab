@@ -183,15 +183,6 @@ export function RecipeDashboard({
     }
   };
 
-  const categories = useMemo(() => {
-    const set = new Set<string>(RECIPE_CATEGORIES);
-    for (const r of activePool) {
-      if (r.category) set.add(r.category);
-    }
-    // Keep categories that exist in recipes first, or show standard ones with counts
-    return ["Todas", ...Array.from(set)];
-  }, [activePool]);
-
   const categoryCounts = useMemo(() => {
     const counts = new Map<string, number>();
     counts.set("Todas", activePool.length);
@@ -200,6 +191,35 @@ export function RecipeDashboard({
     }
     return counts;
   }, [activePool]);
+
+  const categories = useMemo(() => {
+    const ordered: string[] = [];
+    const seen = new Set<string>();
+
+    for (const std of RECIPE_CATEGORIES) {
+      if ((categoryCounts.get(std) ?? 0) > 0 || selectedCategory === std) {
+        ordered.push(std);
+        seen.add(std);
+      }
+    }
+
+    for (const r of activePool) {
+      if (r.category && !seen.has(r.category)) {
+        ordered.push(r.category);
+        seen.add(r.category);
+      }
+    }
+
+    if (
+      selectedCategory !== "Todas" &&
+      selectedCategory.trim().length > 0 &&
+      !seen.has(selectedCategory)
+    ) {
+      ordered.push(selectedCategory);
+    }
+
+    return ["Todas", ...ordered];
+  }, [activePool, categoryCounts, selectedCategory]);
 
   const filteredRecipes = useMemo(() => {
     const q = trimmedSearch.toLowerCase();
@@ -260,38 +280,37 @@ export function RecipeDashboard({
           </div>
         </div>
 
-        <div className="mt-3 flex flex-wrap gap-1.5">
-          {categories.map((cat) => {
-            const count = categoryCounts.get(cat) ?? 0;
-            const isActive = selectedCategory === cat;
-            if (cat !== "Todas" && count === 0 && !RECIPE_CATEGORIES.includes(cat as never)) {
-              return null;
-            }
-            return (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setSelectedCategory(cat)}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-                  isActive
-                    ? "border-zinc-900 bg-zinc-900 text-white"
-                    : "border-stone-200 bg-stone-50 text-zinc-700 hover:border-stone-300 hover:bg-stone-100"
-                }`}
-              >
-                <span>{cat}</span>
-                <span
-                  className={`rounded-full px-1.5 py-0.5 font-mono text-[11px] tabular-nums ${
+        {categories.length > 1 && (
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {categories.map((cat) => {
+              const count = categoryCounts.get(cat) ?? 0;
+              const isActive = selectedCategory === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setSelectedCategory(cat)}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
                     isActive
-                      ? "bg-white/20 text-white"
-                      : "bg-stone-200/70 text-zinc-600"
+                      ? "border-zinc-900 bg-zinc-900 text-white"
+                      : "border-stone-200 bg-stone-50 text-zinc-700 hover:border-stone-300 hover:bg-stone-100"
                   }`}
                 >
-                  {count}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+                  <span>{cat}</span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 font-mono text-[11px] tabular-nums ${
+                      isActive
+                        ? "bg-white/20 text-white"
+                        : "bg-stone-200/70 text-zinc-600"
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Recipes List */}

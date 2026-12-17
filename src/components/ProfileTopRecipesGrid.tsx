@@ -174,9 +174,17 @@ export function ProfileTopRecipesGrid({
                         <span className="rounded-md border border-stone-200 bg-stone-50 px-2 py-0.5 text-[11px] font-medium text-zinc-700">
                           {recipe.category}
                         </span>
-                        <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-900">
+                        <span
+                          title={`Versão atual da fórmula: v${recipe.currentVersionNumber}`}
+                          className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900"
+                        >
                           <GitCommitHorizontal className="h-3 w-3 text-amber-700" />
-                          v{recipe.currentVersionNumber}
+                          <span>
+                            Versão{" "}
+                            <span className="font-mono">
+                              v{recipe.currentVersionNumber}
+                            </span>
+                          </span>
                         </span>
                         {outcomeInfo && (
                           <span

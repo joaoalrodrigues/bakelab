@@ -396,9 +396,17 @@ export function RecipeDashboard({
                           )}
                         </span>
                       )}
-                      <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 font-mono text-xs font-semibold text-amber-900">
+                      <span
+                        title={`Versão atual da fórmula: v${recipe.currentVersionNumber}`}
+                        className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-900"
+                      >
                         <GitCommitHorizontal className="h-3.5 w-3.5 text-amber-700" />
-                        v{recipe.currentVersionNumber}
+                        <span>
+                          Versão{" "}
+                          <span className="font-mono">
+                            v{recipe.currentVersionNumber}
+                          </span>
+                        </span>
                       </span>
                       {outcomeInfo && (
                         <span

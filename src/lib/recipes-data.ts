@@ -14,6 +14,7 @@ import {
   normalizePrefermentGroups,
   type FormulaIngredientInput,
 } from "@/lib/formula";
+import type { BakeLogEntry, RecipeCommentEntry } from "@/lib/bake-log";
 import {
   applyCatalogPricesToIngredients,
   buildCatalogPriceMap,

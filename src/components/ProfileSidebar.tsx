@@ -453,7 +453,7 @@ export function ProfileSidebar({
               <Pencil className="h-3.5 w-3.5 text-amber-700" />
               Editar perfil
             </button>
-          ) : (
+          ) : isAuthenticated ? (
             <div className="space-y-1.5">
               <button
                 type="button"
@@ -488,7 +488,7 @@ export function ProfileSidebar({
                 <p className="text-xs text-rose-600">{followError}</p>
               )}
             </div>
-          )}
+          ) : null}
         </div>
       )}
 

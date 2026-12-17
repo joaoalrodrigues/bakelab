@@ -26,9 +26,8 @@ export default async function RecipeDetailPage({
     ? resolvedSearchParams.v[0]
     : resolvedSearchParams.v;
   const parsedVersion = rawVersion ? Number.parseInt(rawVersion, 10) : NaN;
-  const initialVersionNumber = Number.isFinite(parsedVersion)
-    ? parsedVersion
-    : undefined;
+  const initialVersionNumber =
+    user && Number.isFinite(parsedVersion) ? parsedVersion : undefined;
 
   if (!status.ready) {
     return (

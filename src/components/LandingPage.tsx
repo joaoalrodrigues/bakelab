@@ -132,7 +132,7 @@ export function LandingPage({ featuredRecipes }: LandingPageProps) {
             </h2>
             <p className="text-sm text-zinc-600">
               Use a barra de pesquisa no topo ou abra qualquer receita abaixo
-              para consultar ingredientes, escalas e histórico.
+              para consultar ingredientes e modo de preparo.
             </p>
           </div>
           <Link

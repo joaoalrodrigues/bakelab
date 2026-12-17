@@ -58,7 +58,7 @@ export default async function ExplorarPage({
   const requestedTab: ExplorarTab =
     aba === "em-alta"
       ? "em-alta"
-      : aba === "seguindo"
+      : aba === "seguindo" && user
         ? "seguindo"
         : "geral";
 
@@ -206,19 +206,21 @@ export default async function ExplorarPage({
           <span>Geral</span>
         </Link>
 
-        <Link
-          href={seguindoHref}
-          role="tab"
-          aria-selected={activeTab === "seguindo"}
-          className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors ${
-            activeTab === "seguindo"
-              ? "bg-zinc-900 text-white shadow-sm"
-              : "border border-stone-200 bg-white text-zinc-700 hover:bg-stone-50 hover:text-zinc-900"
-          }`}
-        >
-          <Users className="h-4 w-4" />
-          <span>Seguindo</span>
-        </Link>
+        {user && (
+          <Link
+            href={seguindoHref}
+            role="tab"
+            aria-selected={activeTab === "seguindo"}
+            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors ${
+              activeTab === "seguindo"
+                ? "bg-zinc-900 text-white shadow-sm"
+                : "border border-stone-200 bg-white text-zinc-700 hover:bg-stone-50 hover:text-zinc-900"
+            }`}
+          >
+            <Users className="h-4 w-4" />
+            <span>Seguindo</span>
+          </Link>
+        )}
 
         <Link
           href={emAltaHref}

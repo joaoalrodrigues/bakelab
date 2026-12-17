@@ -48,7 +48,7 @@ export function VersionHistoryDiff({
   versions,
   activeViewVersionNumber,
   currency = DEFAULT_CURRENCY,
-  showCosts = true,
+  showCosts = false,
   isOwner = false,
   onSelectVersionToView,
 }: VersionHistoryDiffProps) {

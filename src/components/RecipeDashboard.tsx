@@ -476,13 +476,9 @@ export function RecipeDashboard({
                       initialCount={recipe.likesCount}
                       isAuthenticated={Boolean(currentUserId)}
                     />
-                    {showForkButton && !isOwner ? (
+                    {showForkButton && Boolean(currentUserId) && !isOwner ? (
                       <Link
-                        href={
-                          currentUserId
-                            ? `/recipes/new?forkFrom=${recipe.id}`
-                            : `/login?next=${encodeURIComponent(`/recipes/${recipe.id}`)}`
-                        }
+                        href={`/recipes/new?forkFrom=${recipe.id}`}
                         title="Duplicar para meu caderno"
                         className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-stone-50/80 px-2 py-0.5 text-xs font-medium text-zinc-600 tabular-nums transition-colors hover:border-amber-300 hover:bg-amber-50 hover:text-amber-900"
                       >

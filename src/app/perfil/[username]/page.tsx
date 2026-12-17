@@ -21,7 +21,7 @@ export async function generateMetadata({
   const cleanHandle = decodeURIComponent(username).replace(/^@+/, "");
 
   return {
-    title: `@${cleanHandle} · FornoLab`,
+    title: `@${cleanHandle}`,
     description: `Perfil público de @${cleanHandle} no FornoLab — receitas de panificação, histórico de revisões e diário de fornadas.`,
   };
 }

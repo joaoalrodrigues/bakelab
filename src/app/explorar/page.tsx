@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
@@ -16,6 +17,12 @@ import { searchUsersByHandle } from "@/lib/profile-data";
 import { RecipeDashboard } from "@/components/RecipeDashboard";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Explorar fórmulas",
+  description:
+    "Descubra fórmulas públicas de panificação e confeitaria compartilhadas pela comunidade do FornoLab.",
+};
 
 type ExplorarTab = "geral" | "seguindo" | "em-alta";
 

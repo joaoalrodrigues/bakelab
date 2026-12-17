@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Wheat } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
@@ -5,6 +6,11 @@ import { sanitizeNextPath } from "@/lib/password";
 import { LoginForm } from "@/components/AuthForms";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Entrar",
+  description: "Acesse sua conta no FornoLab para gerenciar fórmulas e fornadas.",
+};
 
 interface LoginPageProps {
   searchParams: Promise<{ next?: string }>;

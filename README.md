@@ -1,4 +1,4 @@
-# FornoGit — Laboratório de Versionamento de Receitas
+# FornoLab — Caderno de Fórmulas de Panificação e Confeitaria
 
 Aplicação full-stack monolítica construída com **Next.js (App Router)**, **TypeScript**, **Tailwind CSS** e **Prisma ORM** conectada a **PostgreSQL (Neon)**.
 

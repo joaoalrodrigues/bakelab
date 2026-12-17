@@ -1,12 +1,32 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { getCurrentUser } from "@/lib/auth";
+import { APP_NAME, APP_TAGLINE } from "@/lib/constants";
 import { Navbar } from "@/components/Navbar";
 
+const DEFAULT_TITLE = `${APP_NAME} — ${APP_TAGLINE}`;
+const DEFAULT_DESCRIPTION =
+  "Caderno de fórmulas de panificação e confeitaria com cálculo automático de Porcentagem do Padeiro, escala de bancada, comparativo entre versões e diário de fornada.";
+
 export const metadata: Metadata = {
-  title: "FornoLab — Caderno de Fórmulas de Panificação e Confeitaria",
-  description:
-    "Caderno de fórmulas de panificação e confeitaria com cálculo automático de Porcentagem do Padeiro, escala de bancada, comparativo entre versões e diário de fornada.",
+  applicationName: APP_NAME,
+  title: {
+    default: DEFAULT_TITLE,
+    template: `%s · ${APP_NAME}`,
+  },
+  description: DEFAULT_DESCRIPTION,
+  openGraph: {
+    type: "website",
+    locale: "pt_BR",
+    siteName: APP_NAME,
+    title: DEFAULT_TITLE,
+    description: DEFAULT_DESCRIPTION,
+  },
+  twitter: {
+    card: "summary",
+    title: DEFAULT_TITLE,
+    description: DEFAULT_DESCRIPTION,
+  },
 };
 
 export default async function RootLayout({

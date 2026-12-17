@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ArrowLeft, FileText, Shield } from "lucide-react";
 
 export const metadata: Metadata = {
-  title: "Termos de Uso · FornoLab",
+  title: "Termos de Uso",
   description: "Termos de uso provisórios da plataforma FornoLab.",
 };
 

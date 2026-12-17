@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ArrowLeft, FileText, Shield } from "lucide-react";
 
 export const metadata: Metadata = {
-  title: "Política de Privacidade · FornoLab",
+  title: "Política de Privacidade",
   description: "Política de privacidade provisória da plataforma FornoLab.",
 };
 

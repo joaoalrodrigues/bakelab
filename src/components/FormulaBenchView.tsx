@@ -21,6 +21,8 @@ interface FormulaBenchViewProps {
   version: VersionSnapshot;
   currency?: CurrencyCode;
   showCosts?: boolean;
+  scaleFactor?: number;
+  onScaleFactorChange?: (factor: number) => void;
 }
 
 const MULTIPLIER_PRESETS = [0.5, 1, 1.5, 2, 3];
@@ -29,13 +31,26 @@ export function FormulaBenchView({
   version,
   currency = DEFAULT_CURRENCY,
   showCosts = true,
+  scaleFactor: controlledScaleFactor,
+  onScaleFactorChange,
 }: FormulaBenchViewProps) {
   const baseSummary = useMemo(
     () => computeFormulaSummary(version.ingredients, 1),
     [version.ingredients]
   );
 
-  const [scaleFactor, setScaleFactor] = useState<number>(1);
+  const [internalScaleFactor, setInternalScaleFactor] = useState<number>(1);
+  const scaleFactor =
+    typeof controlledScaleFactor === "number" &&
+    Number.isFinite(controlledScaleFactor) &&
+    controlledScaleFactor > 0
+      ? controlledScaleFactor
+      : internalScaleFactor;
+
+  const setScaleFactor = (nextFactor: number) => {
+    setInternalScaleFactor(nextFactor);
+    onScaleFactorChange?.(nextFactor);
+  };
   const [targetWeightInput, setTargetWeightInput] = useState<string>("");
   const [targetUnitsInput, setTargetUnitsInput] = useState<string>("");
 

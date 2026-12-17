@@ -13,6 +13,7 @@ import {
   History,
   Lock,
   Pencil,
+  Printer,
   RotateCcw,
   Tag,
   Trash2,
@@ -26,6 +27,7 @@ import {
   updateRecipeVisibilityAction,
 } from "@/app/actions";
 import { FormulaBenchView } from "@/components/FormulaBenchView";
+import { FormulaPrintSheet } from "@/components/FormulaPrintSheet";
 import { VersionHistoryDiff } from "@/components/VersionHistoryDiff";
 import { BakeLogSection } from "@/components/BakeLogSection";
 import { RecipeMetadataForm } from "@/components/RecipeMetadataForm";
@@ -34,11 +36,16 @@ import { RecipePriceEditorForm } from "@/components/RecipePriceEditorForm";
 interface RecipeWorkspaceProps {
   recipe: RecipeDetailData;
   currentUser: AuthUser | null;
+  initialVersionNumber?: number;
 }
 
 type WorkspaceTab = "formula" | "history";
 
-export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
+export function RecipeWorkspace({
+  recipe,
+  currentUser,
+  initialVersionNumber,
+}: RecipeWorkspaceProps) {
   const isOwner = Boolean(
     currentUser && recipe.authorId && recipe.authorId === currentUser.id
   );
@@ -46,10 +53,16 @@ export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
     ? canUseCostFeatures(currentUser?.plan)
     : canUseCostFeatures(recipe.authorPlan);
   const router = useRouter();
+  const resolvedInitialVersion =
+    typeof initialVersionNumber === "number" &&
+    recipe.versions.some((v) => v.versionNumber === initialVersionNumber)
+      ? initialVersionNumber
+      : recipe.currentVersionNumber;
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("formula");
   const [selectedVersionNumber, setSelectedVersionNumber] = useState<number>(
-    recipe.currentVersionNumber
+    resolvedInitialVersion
   );
+  const [scaleFactor, setScaleFactor] = useState<number>(1);
   const [isEditingMetadata, setIsEditingMetadata] = useState(false);
   const [isEditingPrices, setIsEditingPrices] = useState(false);
   const [isPublic, setIsPublic] = useState(recipe.isPublic);
@@ -77,7 +90,12 @@ export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
 
   const handleSelectVersionFromHistory = (versionNumber: number) => {
     setSelectedVersionNumber(versionNumber);
+    setScaleFactor(1);
     setActiveTab("formula");
+  };
+
+  const handlePrint = () => {
+    window.print();
   };
 
   const handleUpdateVisibility = (nextPublic: boolean) => {
@@ -114,9 +132,21 @@ export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
     );
   }
 
+  const printButton = (
+    <button
+      type="button"
+      onClick={handlePrint}
+      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 shadow-sm transition-colors hover:bg-stone-100 hover:text-zinc-900 sm:min-h-0"
+    >
+      <Printer className="h-3.5 w-3.5 text-amber-700" />
+      Imprimir / PDF
+    </button>
+  );
+
   return (
-    <div className="space-y-6">
-      {/* Header / Breadcrumb */}
+    <>
+      <div className="space-y-6 print:hidden">
+        {/* Header / Breadcrumb */}
       <div className="space-y-4 rounded-xl border border-stone-200 bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link
@@ -192,6 +222,8 @@ export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
                 Editar / Nova Versão (v{recipe.currentVersionNumber + 1})
               </Link>
 
+              {printButton}
+
               {!confirmDelete ? (
                 <button
                   type="button"
@@ -245,6 +277,8 @@ export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
                   · somente leitura
                 </span>
               </div>
+
+              {printButton}
 
               <Link
                 href={
@@ -450,9 +484,10 @@ export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
             </span>
             <button
               type="button"
-              onClick={() =>
-                setSelectedVersionNumber(recipe.currentVersionNumber)
-              }
+              onClick={() => {
+                setSelectedVersionNumber(recipe.currentVersionNumber);
+                setScaleFactor(1);
+              }}
               className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-white px-2.5 py-1 font-medium text-amber-900 hover:bg-amber-100"
             >
               <RotateCcw className="h-3 w-3" />
@@ -506,6 +541,8 @@ export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
           version={activeVersion}
           currency={recipe.authorCurrency}
           showCosts={canUseCosts}
+          scaleFactor={scaleFactor}
+          onScaleFactorChange={setScaleFactor}
         />
       ) : (
         <VersionHistoryDiff
@@ -532,6 +569,22 @@ export function RecipeWorkspace({ recipe, currentUser }: RecipeWorkspaceProps) {
         }))}
         logs={recipe.bakeLogs}
       />
-    </div>
+      </div>
+
+      <FormulaPrintSheet
+        recipe={{
+          id: recipe.id,
+          title: recipe.title,
+          category: recipe.category,
+          authorName: recipe.authorName,
+          authorUsername: recipe.authorUsername,
+          bakeLogs: recipe.bakeLogs,
+        }}
+        version={activeVersion}
+        scaleFactor={scaleFactor}
+        currency={recipe.authorCurrency}
+        showCosts={canUseCosts}
+      />
+    </>
   );
 }

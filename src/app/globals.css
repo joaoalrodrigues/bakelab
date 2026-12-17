@@ -105,3 +105,85 @@ body {
   border-color: #e7e3db;
   margin: 1rem 0;
 }
+
+/* A4 Print Stylesheet */
+@page {
+  size: A4 portrait;
+  margin: 12mm 14mm;
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-sheet table {
+    border-collapse: collapse;
+    width: 100%;
+  }
+
+  .print-sheet thead {
+    display: table-header-group;
+  }
+
+  .print-sheet tfoot {
+    display: table-row-group;
+  }
+
+  .print-sheet tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-sheet .prose-kitchen {
+    color: #18181b;
+    font-size: 9.5pt;
+    line-height: 1.48;
+  }
+
+  .print-sheet .prose-kitchen h1,
+  .print-sheet .prose-kitchen h2,
+  .print-sheet .prose-kitchen h3,
+  .print-sheet .prose-kitchen h4 {
+    break-after: avoid;
+    page-break-after: avoid;
+    margin-top: 0.7rem;
+    margin-bottom: 0.25rem;
+  }
+
+  .print-sheet .prose-kitchen h1 {
+    font-size: 11.5pt;
+  }
+
+  .print-sheet .prose-kitchen h2 {
+    font-size: 10.5pt;
+  }
+
+  .print-sheet .prose-kitchen h3 {
+    font-size: 9.8pt;
+  }
+
+  .print-sheet .prose-kitchen p,
+  .print-sheet .prose-kitchen ul,
+  .print-sheet .prose-kitchen ol {
+    margin-bottom: 0.45rem;
+  }
+
+  .print-sheet .prose-kitchen li {
+    margin-bottom: 0.18rem;
+  }
+
+  .print-sheet .prose-kitchen blockquote {
+    padding: 0.3rem 0.6rem;
+    margin: 0.45rem 0;
+  }
+}

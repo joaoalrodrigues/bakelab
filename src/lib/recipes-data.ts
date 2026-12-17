@@ -14,6 +14,7 @@ import {
   normalizePrefermentGroups,
   type FormulaIngredientInput,
 } from "@/lib/formula";
+import type { BakeLogEntry, RecipeCommentEntry } from "@/lib/bake-log";
 import {
   applyCatalogPricesToIngredients,
   buildCatalogPriceMap,
@@ -80,17 +81,8 @@ export interface RecipeDetailData {
     createdAt: string;
     ingredients: Array<FormulaIngredientInput & { id: string }>;
   }>;
-  bakeLogs: Array<{
-    id: string;
-    authorId: string | null;
-    authorName: string | null;
-    authorUsername: string | null;
-    versionId: string | null;
-    versionNumber: number;
-    outcome: string;
-    notes: string;
-    bakedAt: string;
-  }>;
+  bakeLogs: BakeLogEntry[];
+  comments: RecipeCommentEntry[];
 }
 
 export type DatabaseStatus =
@@ -426,6 +418,19 @@ export async function getRecipeById(
             },
           },
         },
+        comments: {
+          orderBy: { createdAt: "desc" },
+          include: {
+            author: {
+              select: {
+                id: true,
+                name: true,
+                username: true,
+                avatarUrl: true,
+              },
+            },
+          },
+        },
       },
     });
 
@@ -535,8 +540,24 @@ export async function getRecipeById(
         versionId: log.versionId,
         versionNumber: log.versionNumber,
         outcome: log.outcome,
+        ovenTempC: log.ovenTempC ?? null,
+        bakeTimeMinutes: log.bakeTimeMinutes ?? null,
+        fermentationTime: log.fermentationTime ?? null,
+        ambientTempC: log.ambientTempC ?? null,
+        doughTempC: log.doughTempC ?? null,
+        scaleUsed: log.scaleUsed ?? null,
+        photoUrl: log.photoUrl ?? null,
         notes: log.notes,
         bakedAt: log.bakedAt.toISOString(),
+      })),
+      comments: row.comments.map((comment) => ({
+        id: comment.id,
+        authorId: comment.author.id,
+        authorName: comment.author.name,
+        authorUsername: comment.author.username,
+        authorAvatarUrl: comment.author.avatarUrl ?? null,
+        body: comment.body,
+        createdAt: comment.createdAt.toISOString(),
       })),
     };
 

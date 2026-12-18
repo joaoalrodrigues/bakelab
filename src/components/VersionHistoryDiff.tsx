@@ -206,9 +206,12 @@ export function VersionHistoryDiff({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onSelectVersionToView(ver.versionNumber)}
+                  <Link
+                    href={`/recipes/${recipeId}?v=${ver.versionNumber}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      onSelectVersionToView(ver.versionNumber);
+                    }}
                     className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
                       isViewing
                         ? "border-zinc-900 bg-zinc-900 text-white"
@@ -217,7 +220,7 @@ export function VersionHistoryDiff({
                   >
                     <Eye className="h-3.5 w-3.5" />
                     {isViewing ? "Em exibição" : "Abrir fórmula"}
-                  </button>
+                  </Link>
 
                   {prevVer && (
                     <button

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -41,6 +41,7 @@ interface BakeLogSectionProps {
   recipeId: string;
   recipeAuthorId: string | null;
   recipeAuthorUsername: string | null;
+  activeVersionNumber: number;
   currentVersionNumber: number;
   currentUser: AuthUser | null;
   isRecipeOwner: boolean;
@@ -81,6 +82,7 @@ export function BakeLogSection({
   recipeId,
   recipeAuthorId,
   recipeAuthorUsername,
+  activeVersionNumber,
   currentVersionNumber,
   currentUser,
   isRecipeOwner,
@@ -93,7 +95,7 @@ export function BakeLogSection({
 
   // Form state (only used when isRecipeOwner is true)
   const [selectedVersionNumber, setSelectedVersionNumber] = useState<number>(
-    currentVersionNumber
+    activeVersionNumber
   );
   const [outcome, setOutcome] = useState<string>("");
   const [ovenTempC, setOvenTempC] = useState("");
@@ -110,13 +112,20 @@ export function BakeLogSection({
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  // Timeline filters & sorting
-  const [versionFilter, setVersionFilter] = useState<string>("all");
+  // Timeline filters & sorting (default to opened version)
+  const [versionFilter, setVersionFilter] = useState<string>(
+    String(activeVersionNumber)
+  );
   const [sortOrder, setSortOrder] = useState<"desc" | "asc">("desc");
   const [lightboxPhoto, setLightboxPhoto] = useState<{
     src: string;
     caption: string;
   } | null>(null);
+
+  useEffect(() => {
+    setSelectedVersionNumber(activeVersionNumber);
+    setVersionFilter(String(activeVersionNumber));
+  }, [activeVersionNumber]);
 
   const resetForm = () => {
     setOutcome("");
@@ -236,9 +245,17 @@ export function BakeLogSection({
     });
   }, [logs, sortOrder, versionFilter]);
 
+  const returnPath =
+    activeVersionNumber !== currentVersionNumber
+      ? `/recipes/${recipeId}?v=${activeVersionNumber}`
+      : `/recipes/${recipeId}`;
   const forkHref = currentUser
-    ? `/recipes/new?forkFrom=${recipeId}`
-    : `/login?next=${encodeURIComponent(`/recipes/${recipeId}`)}`;
+    ? `/recipes/new?forkFrom=${recipeId}${
+        activeVersionNumber !== currentVersionNumber
+          ? `&version=${activeVersionNumber}`
+          : ""
+      }`
+    : `/login?next=${encodeURIComponent(returnPath)}`;
 
   return (
     <section
@@ -251,8 +268,13 @@ export function BakeLogSection({
           <h2 className="text-base font-semibold text-zinc-900">
             Diário de Fornada
           </h2>
-          <span className="rounded-full bg-stone-200/80 px-2 py-0.5 font-mono text-xs font-medium text-zinc-700">
-            {logs.length}
+          {versionFilter !== "all" && (
+            <span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 font-mono text-xs font-semibold text-amber-900">
+              v{versionFilter}
+            </span>
+          )}
+          <span className="rounded-full bg-stone-200/80 px-2 py-0.5 font-mono text-xs font-medium text-zinc-700 tabular-nums">
+            {displayedLogs.length}
           </span>
           <span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900">
             {isRecipeOwner
@@ -740,13 +762,25 @@ export function BakeLogSection({
         {/* Entries Timeline */}
         <div className="mt-4 space-y-3">
           {displayedLogs.length === 0 ? (
-            <p className="py-4 text-center text-sm text-zinc-500">
-              {logs.length === 0
-                ? isRecipeOwner
-                  ? "Nenhuma fornada registrada ainda. Adicione seu primeiro registro acima!"
-                  : "O autor ainda não registrou fornadas neste diário."
-                : "Nenhuma fornada encontrada para esta versão."}
-            </p>
+            <div className="py-4 text-center text-sm text-zinc-500">
+              <p>
+                {logs.length === 0
+                  ? isRecipeOwner
+                    ? "Nenhuma fornada registrada ainda. Adicione seu primeiro registro acima!"
+                    : "O autor ainda não registrou fornadas neste diário."
+                  : `Nenhuma fornada registrada para a versão v${versionFilter} ainda.`}
+              </p>
+              {logs.length > 0 && versionFilter !== "all" && (
+                <button
+                  type="button"
+                  onClick={() => setVersionFilter("all")}
+                  className="mt-2 text-xs font-semibold text-amber-800 underline hover:text-amber-900"
+                >
+                  Ver {logs.length}{" "}
+                  {logs.length === 1 ? "fornada" : "fornadas"} de outras versões
+                </button>
+              )}
+            </div>
           ) : (
             displayedLogs.map((log) => {
               const style = OUTCOME_STYLE[log.outcome] ?? OUTCOME_STYLE.sucesso;

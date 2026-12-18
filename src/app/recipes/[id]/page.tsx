@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 interface RecipeDetailPageProps {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ v?: string | string[] }>;
+  searchParams: Promise<{ v?: string | string[]; aba?: string | string[] }>;
 }
 
 export default async function RecipeDetailPage({
@@ -21,13 +21,6 @@ export default async function RecipeDetailPage({
     getCurrentUser(),
   ]);
   const { status, recipe } = await getRecipeById(id, user?.id ?? null);
-
-  const rawVersion = Array.isArray(resolvedSearchParams.v)
-    ? resolvedSearchParams.v[0]
-    : resolvedSearchParams.v;
-  const parsedVersion = rawVersion ? Number.parseInt(rawVersion, 10) : NaN;
-  const initialVersionNumber =
-    user && Number.isFinite(parsedVersion) ? parsedVersion : undefined;
 
   if (!status.ready) {
     return (
@@ -48,11 +41,28 @@ export default async function RecipeDetailPage({
     notFound();
   }
 
+  const rawVersion = Array.isArray(resolvedSearchParams.v)
+    ? resolvedSearchParams.v[0]
+    : resolvedSearchParams.v;
+  const rawTab = Array.isArray(resolvedSearchParams.aba)
+    ? resolvedSearchParams.aba[0]
+    : resolvedSearchParams.aba;
+
+  const parsedVersion = rawVersion ? Number.parseInt(rawVersion, 10) : NaN;
+  const matchedVersion =
+    user && Number.isFinite(parsedVersion)
+      ? recipe.versions.find((ver) => ver.versionNumber === parsedVersion)
+      : undefined;
+  const initialVersionNumber =
+    matchedVersion?.versionNumber ?? recipe.currentVersionNumber;
+  const initialTab = user && rawTab === "historico" ? "history" : "formula";
+
   return (
     <RecipeWorkspace
       recipe={recipe}
       currentUser={user}
       initialVersionNumber={initialVersionNumber}
+      initialTab={initialTab}
     />
   );
 }

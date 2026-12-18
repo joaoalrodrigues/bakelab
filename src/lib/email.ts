@@ -1,9 +1,13 @@
+import nodemailer from "nodemailer";
 import { APP_NAME } from "@/lib/constants";
 
 const RESEND_API_URL = "https://api.resend.com/emails";
 
+export type EmailProvider = "smtp" | "resend";
+
 export interface EmailConfigStatus {
   configured: boolean;
+  provider: EmailProvider | null;
   missing: string[];
   appUrl: string | null;
 }
@@ -39,29 +43,76 @@ export function resolvePublicAppUrl(
   );
 }
 
+function parseSmtpPort(raw?: string): number {
+  const parsed = raw ? Number.parseInt(raw.trim(), 10) : NaN;
+  if (Number.isFinite(parsed) && parsed > 0 && parsed <= 65535) {
+    return parsed;
+  }
+  return 587;
+}
+
+function parseSmtpSecure(raw: string | undefined, port: number): boolean {
+  const clean = raw?.trim().toLowerCase();
+  if (clean === "true" || clean === "1") return true;
+  if (clean === "false" || clean === "0") return false;
+  return port === 465;
+}
+
+function resolveEmailProvider(
+  env: Record<string, string | undefined>
+): EmailProvider | null {
+  const explicit = env.EMAIL_PROVIDER?.trim().toLowerCase();
+  if (explicit === "smtp" || explicit === "nodemailer") return "smtp";
+  if (explicit === "resend") return "resend";
+
+  if (env.SMTP_HOST?.trim()) return "smtp";
+  if (env.RESEND_API_KEY?.trim()) return "resend";
+  return null;
+}
+
 export function getEmailConfigStatus(
   env: Record<string, string | undefined> = process.env
 ): EmailConfigStatus {
-  const apiKey = env.RESEND_API_KEY?.trim() ?? "";
+  const provider = resolveEmailProvider(env);
   const from = env.EMAIL_FROM?.trim() ?? "";
   const appUrl = resolvePublicAppUrl(env);
-
   const missing: string[] = [];
-  if (!apiKey) missing.push("RESEND_API_KEY");
+
+  if (!provider) {
+    missing.push("SMTP_HOST ou RESEND_API_KEY");
+  } else if (provider === "smtp") {
+    const host = env.SMTP_HOST?.trim() ?? "";
+    const user = env.SMTP_USER?.trim() ?? "";
+    const pass = env.SMTP_PASS?.trim() ?? "";
+    if (!host) missing.push("SMTP_HOST");
+    if (user && !pass) missing.push("SMTP_PASS");
+    if (!user && pass) missing.push("SMTP_USER");
+  } else {
+    const apiKey = env.RESEND_API_KEY?.trim() ?? "";
+    if (!apiKey) missing.push("RESEND_API_KEY");
+  }
+
   if (!from) missing.push("EMAIL_FROM");
   if (!appUrl) missing.push("APP_URL");
 
   return {
-    configured: missing.length === 0,
+    configured: provider !== null && missing.length === 0,
+    provider,
     missing,
     appUrl,
   };
 }
 
-export function isPasswordResetEmailConfigured(
+export function isEmailConfigured(
   env: Record<string, string | undefined> = process.env
 ): boolean {
   return getEmailConfigStatus(env).configured;
+}
+
+export function isPasswordResetEmailConfigured(
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  return isEmailConfigured(env);
 }
 
 export function buildPasswordResetUrl(appUrl: string, token: string): string {
@@ -74,7 +125,7 @@ export function buildPasswordResetUrl(appUrl: string, token: string): string {
   return url.toString();
 }
 
-function escapeHtml(value: string): string {
+export function escapeEmailHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -83,24 +134,126 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
+async function sendViaResend(input: {
+  from: string;
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const apiKey = process.env.RESEND_API_KEY!.trim();
+
+  try {
+    const response = await fetch(RESEND_API_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: input.from,
+        to: [input.to],
+        subject: input.subject,
+        html: input.html,
+        text: input.text,
+      }),
+    });
+
+    if (!response.ok) {
+      const details = await response.text().catch(() => "");
+      console.error(
+        `Erro ao enviar e-mail via Resend (HTTP ${response.status}):`,
+        details
+      );
+      return {
+        ok: false,
+        error:
+          "Não foi possível enviar o e-mail agora. Tente novamente em instantes.",
+      };
+    }
+
+    return { ok: true };
+  } catch (err) {
+    console.error("Falha de rede ao enviar e-mail via Resend:", err);
+    return {
+      ok: false,
+      error:
+        "Não foi possível conectar ao serviço de e-mail agora. Tente novamente em instantes.",
+    };
+  }
+}
+
+async function sendViaSmtp(input: {
+  from: string;
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const host = process.env.SMTP_HOST!.trim();
+  const port = parseSmtpPort(process.env.SMTP_PORT);
+  const secure = parseSmtpSecure(process.env.SMTP_SECURE, port);
+  const user = process.env.SMTP_USER?.trim() ?? "";
+  const pass = process.env.SMTP_PASS?.trim() ?? "";
+
+  try {
+    const transporter = nodemailer.createTransport({
+      host,
+      port,
+      secure,
+      ...(user && pass ? { auth: { user, pass } } : {}),
+    });
+
+    await transporter.sendMail({
+      from: input.from,
+      to: input.to,
+      subject: input.subject,
+      html: input.html,
+      text: input.text,
+    });
+
+    return { ok: true };
+  } catch (err) {
+    console.error("Erro ao enviar e-mail via SMTP (Nodemailer):", err);
+    return {
+      ok: false,
+      error:
+        "Não foi possível enviar o e-mail agora. Tente novamente em instantes.",
+    };
+  }
+}
+
+export async function sendTransactionalEmail(input: {
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const status = getEmailConfigStatus();
+  if (!status.configured || !status.provider) {
+    return {
+      ok: false,
+      error:
+        "O serviço de envio de e-mails está temporariamente indisponível neste ambiente.",
+    };
+  }
+
+  const from = process.env.EMAIL_FROM!.trim();
+
+  if (status.provider === "smtp") {
+    return sendViaSmtp({ ...input, from });
+  }
+
+  return sendViaResend({ ...input, from });
+}
+
 export async function sendPasswordResetEmail(input: {
   to: string;
   name: string;
   resetUrl: string;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
-  const status = getEmailConfigStatus();
-  if (!status.configured) {
-    return {
-      ok: false,
-      error:
-        "A redefinição de senha por e-mail está temporariamente indisponível neste ambiente.",
-    };
-  }
-
-  const apiKey = process.env.RESEND_API_KEY!.trim();
-  const from = process.env.EMAIL_FROM!.trim();
-  const safeName = escapeHtml(input.name.trim() || "padeiro(a)");
-  const safeUrl = escapeHtml(input.resetUrl);
+  const safeName = escapeEmailHtml(input.name.trim() || "padeiro(a)");
+  const safeUrl = escapeEmailHtml(input.resetUrl);
 
   const subject = `Redefinição de senha · ${APP_NAME}`;
   const text = [
@@ -150,42 +303,10 @@ export async function sendPasswordResetEmail(input: {
   </body>
 </html>`;
 
-  try {
-    const response = await fetch(RESEND_API_URL, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from,
-        to: [input.to],
-        subject,
-        html,
-        text,
-      }),
-    });
-
-    if (!response.ok) {
-      const details = await response.text().catch(() => "");
-      console.error(
-        `Erro ao enviar e-mail de redefinição via Resend (HTTP ${response.status}):`,
-        details
-      );
-      return {
-        ok: false,
-        error:
-          "Não foi possível enviar o e-mail de redefinição agora. Tente novamente em instantes.",
-      };
-    }
-
-    return { ok: true };
-  } catch (err) {
-    console.error("Falha de rede ao enviar e-mail via Resend:", err);
-    return {
-      ok: false,
-      error:
-        "Não foi possível conectar ao serviço de e-mail agora. Tente novamente em instantes.",
-    };
-  }
+  return sendTransactionalEmail({
+    to: input.to,
+    subject,
+    html,
+    text,
+  });
 }

@@ -131,10 +131,10 @@ async function run() {
   assert.equal(sanitizeNextPath("https://evil.com"), "/");
   assert.equal(sanitizeNextPath(undefined), "/");
 
-  // 5. Password reset email configuration & URL builder
+  // 5. Email configuration (SMTP/Nodemailer & Resend) & URL builder
   assert.equal(isPasswordResetEmailConfigured({}), false);
   assert.deepEqual(getEmailConfigStatus({}).missing, [
-    "RESEND_API_KEY",
+    "SMTP_HOST ou RESEND_API_KEY",
     "EMAIL_FROM",
     "APP_URL",
   ]);
@@ -149,14 +149,45 @@ async function run() {
     }),
     "https://fornolab.app"
   );
-  assert.equal(
-    isPasswordResetEmailConfigured({
-      RESEND_API_KEY: "re_test_123",
-      EMAIL_FROM: "FornoLab <noreply@fornolab.app>",
-      APP_URL: "https://fornolab.app",
-    }),
-    true
-  );
+  const resendStatus = getEmailConfigStatus({
+    RESEND_API_KEY: "re_test_123",
+    EMAIL_FROM: "FornoLab <noreply@fornolab.app>",
+    APP_URL: "https://fornolab.app",
+  });
+  assert.equal(resendStatus.configured, true);
+  assert.equal(resendStatus.provider, "resend");
+
+  // SMTP without auth (e.g. local Mailpit / MailHog)
+  const smtpLocalStatus = getEmailConfigStatus({
+    SMTP_HOST: "127.0.0.1",
+    SMTP_PORT: "1025",
+    EMAIL_FROM: "FornoLab <noreply@localhost>",
+    APP_URL: "http://localhost:3000",
+  });
+  assert.equal(smtpLocalStatus.configured, true);
+  assert.equal(smtpLocalStatus.provider, "smtp");
+
+  // SMTP with partial auth (user without pass) must report missing SMTP_PASS
+  const smtpPartialAuth = getEmailConfigStatus({
+    SMTP_HOST: "smtp-relay.brevo.com",
+    SMTP_USER: "user@example.com",
+    EMAIL_FROM: "FornoLab <noreply@fornolab.app>",
+    APP_URL: "https://fornolab.app",
+  });
+  assert.equal(smtpPartialAuth.configured, false);
+  assert.deepEqual(smtpPartialAuth.missing, ["SMTP_PASS"]);
+
+  // Explicit EMAIL_PROVIDER override selects Resend even when SMTP_HOST is set
+  const explicitResend = getEmailConfigStatus({
+    EMAIL_PROVIDER: "resend",
+    SMTP_HOST: "127.0.0.1",
+    RESEND_API_KEY: "re_test_123",
+    EMAIL_FROM: "FornoLab <noreply@fornolab.app>",
+    APP_URL: "https://fornolab.app",
+  });
+  assert.equal(explicitResend.configured, true);
+  assert.equal(explicitResend.provider, "resend");
+
   assert.equal(
     buildPasswordResetUrl("https://fornolab.app/", "abc123"),
     "https://fornolab.app/redefinir-senha?token=abc123"

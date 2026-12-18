@@ -125,6 +125,19 @@ export function buildPasswordResetUrl(appUrl: string, token: string): string {
   return url.toString();
 }
 
+export function buildSignupConfirmationUrl(
+  appUrl: string,
+  token: string
+): string {
+  const origin = normalizeAppUrl(appUrl);
+  if (!origin) {
+    throw new Error("APP_URL inválido para gerar link de confirmação.");
+  }
+  const url = new URL("/confirmar-cadastro", origin);
+  url.searchParams.set("token", token);
+  return url.toString();
+}
+
 export function escapeEmailHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -296,6 +309,72 @@ export async function sendPasswordResetEmail(input: {
           <hr style="border:none;border-top:1px solid #ece8e0;margin:18px 0;" />
           <p style="margin:0;font-size:12px;line-height:1.5;color:#71717a;">
             Se você não solicitou a redefinição de senha, ignore este e-mail. Sua conta continua segura.
+          </p>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+
+  return sendTransactionalEmail({
+    to: input.to,
+    subject,
+    html,
+    text,
+  });
+}
+
+export async function sendSignupConfirmationEmail(input: {
+  to: string;
+  name: string;
+  username: string;
+  confirmUrl: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const safeName = escapeEmailHtml(input.name.trim() || "padeiro(a)");
+  const safeUsername = escapeEmailHtml(input.username.trim());
+  const safeUrl = escapeEmailHtml(input.confirmUrl);
+
+  const subject = `Confirme seu cadastro · ${APP_NAME}`;
+  const text = [
+    `Olá, ${input.name.trim() || "padeiro(a)"}!`,
+    "",
+    `Recebemos um pedido de criação de conta no ${APP_NAME} com o usuário @${input.username.trim()}.`,
+    "Para concluir e ativar sua conta, acesse o link abaixo (válido por 24 horas):",
+    "",
+    input.confirmUrl,
+    "",
+    `Se você não solicitou este cadastro, pode ignorar este e-mail com segurança — nenhuma conta será criada no ${APP_NAME} sem a sua confirmação.`,
+  ].join("\n");
+
+  const html = `<!DOCTYPE html>
+<html lang="pt-BR">
+  <body style="margin:0;padding:24px;background-color:#faf9f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#18181b;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #e7e3db;border-radius:14px;overflow:hidden;">
+      <tr>
+        <td style="padding:28px 28px 20px;">
+          <p style="margin:0 0 12px;font-size:12px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#b45309;">
+            ${APP_NAME}
+          </p>
+          <h1 style="margin:0 0 12px;font-size:20px;line-height:1.3;color:#18181b;">
+            Confirme seu cadastro
+          </h1>
+          <p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#3f3f46;">
+            Olá, <strong>${safeName}</strong>. Falta apenas confirmar este e-mail para ativar sua conta <strong>@${safeUsername}</strong> no ${APP_NAME}.
+          </p>
+          <p style="margin:0 0 22px;">
+            <a href="${safeUrl}" style="display:inline-block;background-color:#18181b;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;padding:12px 20px;border-radius:8px;">
+              Confirmar meu cadastro
+            </a>
+          </p>
+          <p style="margin:0 0 10px;font-size:12px;line-height:1.5;color:#52525b;">
+            Este link é de uso único e expira em <strong>24 horas</strong>. Se o botão não funcionar, copie e cole este endereço no navegador:
+          </p>
+          <p style="margin:0 0 18px;font-size:12px;word-break:break-all;color:#71717a;">
+            ${safeUrl}
+          </p>
+          <hr style="border:none;border-top:1px solid #ece8e0;margin:18px 0;" />
+          <p style="margin:0;font-size:12px;line-height:1.5;color:#71717a;">
+            Se você não criou uma conta no ${APP_NAME}, ignore este e-mail. Nenhuma conta é criada sem a sua confirmação.
           </p>
         </td>
       </tr>

@@ -11,6 +11,7 @@ import {
 } from "../password";
 import {
   buildPasswordResetUrl,
+  buildSignupConfirmationUrl,
   getEmailConfigStatus,
   isPasswordResetEmailConfigured,
   resolvePublicAppUrl,
@@ -191,6 +192,10 @@ async function run() {
   assert.equal(
     buildPasswordResetUrl("https://fornolab.app/", "abc123"),
     "https://fornolab.app/redefinir-senha?token=abc123"
+  );
+  assert.equal(
+    buildSignupConfirmationUrl("https://fornolab.app/", "xyz789"),
+    "https://fornolab.app/confirmar-cadastro?token=xyz789"
   );
 
   console.log("All auth & security tests passed!");

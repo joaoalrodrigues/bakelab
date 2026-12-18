@@ -55,6 +55,21 @@ model PasswordResetToken {
   @@index([expiresAt])
 }
 
+model PendingSignup {
+  id           String   @id @default(cuid())
+  tokenHash    String   @unique
+  name         String
+  username     String
+  email        String   @unique
+  passwordHash String
+  nextPath     String?
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+
+  @@index([username])
+  @@index([expiresAt])
+}
+
 model Recipe {
   id                   String          @id @default(cuid())
   authorId             String?

@@ -3,7 +3,17 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, AtSign, Eye, EyeOff, Lock, Mail, User } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  AtSign,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Lock,
+  Mail,
+  User,
+} from "lucide-react";
 import { loginAction, signupAction } from "@/app/auth-actions";
 import {
   PASSWORD_MIN_LENGTH,
@@ -16,7 +26,6 @@ interface AuthFormProps {
 }
 
 export function SignupForm({ nextPath, compact = false }: AuthFormProps) {
-  const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
   const [name, setName] = useState("");
@@ -28,9 +37,66 @@ export function SignupForm({ nextPath, compact = false }: AuthFormProps) {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingConfirmation, setPendingConfirmation] = useState<{
+    email: string;
+    message: string;
+  } | null>(null);
 
   const passwordsMismatch =
     confirmPassword.length > 0 && password !== confirmPassword;
+
+  if (pendingConfirmation) {
+    return (
+      <div className="space-y-4">
+        <div
+          role="status"
+          className="rounded-xl border border-emerald-200 bg-emerald-50/80 p-4 text-left text-sm text-emerald-950"
+        >
+          <div className="flex items-start gap-2.5">
+            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" />
+            <div className="space-y-1.5">
+              <p className="font-semibold">
+                Confirme seu e-mail para concluir o cadastro
+              </p>
+              <p className="text-xs leading-relaxed text-emerald-900/90">
+                {pendingConfirmation.message}
+              </p>
+              <p className="font-mono text-xs font-medium text-emerald-950">
+                {pendingConfirmation.email}
+              </p>
+              <p className="text-xs text-emerald-900/80">
+                Sua conta só será criada depois que você clicar no link enviado.
+                Confira também a pasta de spam caso não apareça em alguns
+                minutos.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <Link
+            href={
+              nextPath ? `/login?next=${encodeURIComponent(nextPath)}` : "/login"
+            }
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-zinc-800"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Ir para o login
+          </Link>
+          <button
+            type="button"
+            onClick={() => {
+              setPendingConfirmation(null);
+              setError(null);
+            }}
+            className="inline-flex min-h-[44px] w-full items-center justify-center rounded-lg border border-stone-200 bg-white px-4 py-2 text-xs font-medium text-zinc-600 transition-colors hover:bg-stone-50 hover:text-zinc-900"
+          >
+            Corrigir e-mail ou tentar novamente
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,8 +136,10 @@ export function SignupForm({ nextPath, compact = false }: AuthFormProps) {
         return;
       }
 
-      router.push(res.data.redirectTo);
-      router.refresh();
+      setPendingConfirmation({
+        email: res.data.email,
+        message: res.data.message,
+      });
     });
   };
 

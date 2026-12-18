@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  AlertCircle,
   AlertTriangle,
   ArrowDown,
   ArrowUp,
@@ -43,6 +44,7 @@ import {
   formatCurrency,
   formatGrams,
   formatMultiplier,
+  formatNumberPt,
   formatPct,
   getIngredientGroupKey,
   normalizeIngredientName,
@@ -360,6 +362,18 @@ export function IngredientsSection({
     message: string;
     isError?: boolean;
   } | null>(null);
+  const [multiplierInput, setMultiplierInput] = useState<string>(() =>
+    formatNumberPt(previewScaleFactor, 0, 2)
+  );
+  const [scaleError, setScaleError] = useState<{
+    field: "multiplier" | "weight";
+    message: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (scaleError?.field === "multiplier") return;
+    setMultiplierInput(formatNumberPt(previewScaleFactor, 0, 2));
+  }, [previewScaleFactor, scaleError?.field]);
 
   const toggleRowDetails = (localId: string) => {
     setExpandedRowId((prev) => (prev === localId ? null : localId));
@@ -2196,48 +2210,108 @@ export function IngredientsSection({
         )}
 
         {activeToolPanel === "scale" && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-stone-200 bg-white px-3.5 py-2.5">
-            <div className="flex flex-wrap items-center gap-3">
-              <label className="flex items-center gap-1.5 text-xs text-zinc-600">
-                <span>Multiplicador:</span>
-                <input
-                  type="number"
-                  step="0.1"
-                  min="0.1"
-                  value={Number(previewScaleFactor.toFixed(2))}
-                  onChange={(e) => {
-                    const val = parseFloat(e.target.value);
-                    if (Number.isFinite(val) && val > 0) {
-                      onMultiplierChange(val);
-                    }
-                  }}
-                  className="w-16 rounded border border-stone-200 px-2 py-1 font-mono text-xs font-semibold text-zinc-900 tabular-nums focus:border-amber-600 focus:outline-none"
-                />
-              </label>
+          <div className="space-y-2 rounded-lg border border-stone-200 bg-white px-3.5 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="flex items-center gap-1.5 text-xs text-zinc-600">
+                  <span>Multiplicador:</span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={multiplierInput}
+                    aria-invalid={scaleError?.field === "multiplier"}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setMultiplierInput(raw);
+                      const trimmed = raw.trim();
+                      if (trimmed === "") {
+                        setScaleError({
+                          field: "multiplier",
+                          message:
+                            "Informe um multiplicador maior que zero (ex.: 0,5 ou 2).",
+                        });
+                        return;
+                      }
+                      const parsed = Number(trimmed.replace(",", "."));
+                      if (!Number.isFinite(parsed) || parsed <= 0) {
+                        setScaleError({
+                          field: "multiplier",
+                          message:
+                            "Multiplicador inválido: informe um número maior que zero (ex.: 0,5 ou 2).",
+                        });
+                        return;
+                      }
+                      setScaleError(null);
+                      onMultiplierChange(parsed);
+                    }}
+                    className={`w-16 rounded border px-2 py-1 font-mono text-base font-semibold text-zinc-900 tabular-nums focus:outline-none sm:text-xs ${
+                      scaleError?.field === "multiplier"
+                        ? "border-rose-400 bg-rose-50/40 focus:border-rose-500"
+                        : "border-stone-200 focus:border-amber-600"
+                    }`}
+                  />
+                </label>
 
-              <label className="flex items-center gap-1.5 text-xs text-zinc-600">
-                <span>Peso Total Desejado (g):</span>
-                <input
-                  type="number"
-                  step="10"
-                  min="1"
-                  placeholder={String(Math.round(baseSummary.totalWeightGrams))}
-                  value={previewTargetWeight}
-                  onChange={(e) => onTargetWeightChange(e.target.value)}
-                  className="w-24 rounded border border-stone-200 px-2 py-1 font-mono text-xs font-semibold text-zinc-900 tabular-nums placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none"
-                />
-              </label>
+                <label className="flex items-center gap-1.5 text-xs text-zinc-600">
+                  <span>Peso Total Desejado (g):</span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    placeholder={String(Math.round(baseSummary.totalWeightGrams))}
+                    value={previewTargetWeight}
+                    aria-invalid={scaleError?.field === "weight"}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      const trimmed = raw.trim();
+                      if (trimmed === "") {
+                        setScaleError(null);
+                      } else {
+                        const parsed = Number(trimmed.replace(",", "."));
+                        if (!Number.isFinite(parsed) || parsed <= 0) {
+                          setScaleError({
+                            field: "weight",
+                            message:
+                              "O peso total desejado deve ser maior que zero.",
+                          });
+                        } else {
+                          setScaleError(null);
+                        }
+                      }
+                      onTargetWeightChange(raw);
+                    }}
+                    className={`w-24 rounded border px-2 py-1 font-mono text-base font-semibold text-zinc-900 tabular-nums placeholder:text-zinc-400 focus:outline-none sm:text-xs ${
+                      scaleError?.field === "weight"
+                        ? "border-rose-400 bg-rose-50/40 focus:border-rose-500"
+                        : "border-stone-200 focus:border-amber-600"
+                    }`}
+                  />
+                </label>
+              </div>
+
+              {(isPreviewScaled || scaleError !== null) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setScaleError(null);
+                    setMultiplierInput("1");
+                    onResetPreviewScale();
+                  }}
+                  className="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-900 hover:bg-amber-100"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Resetar 1x
+                </button>
+              )}
             </div>
 
-            {isPreviewScaled && (
-              <button
-                type="button"
-                onClick={onResetPreviewScale}
-                className="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-900 hover:bg-amber-100"
+            {scaleError && (
+              <div
+                role="alert"
+                className="flex items-center gap-1.5 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-medium text-rose-800"
               >
-                <RotateCcw className="h-3 w-3" />
-                Resetar 1x
-              </button>
+                <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+                <span>{scaleError.message}</span>
+              </div>
             )}
           </div>
         )}

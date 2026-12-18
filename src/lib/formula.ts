@@ -1008,15 +1008,32 @@ export function hasYieldInfo(yieldInfo?: FormulaYield | null): boolean {
   return hasUnits || hasUnitWeight || hasPanSize;
 }
 
+export function formatNumberPt(
+  value: number,
+  minimumFractionDigits = 0,
+  maximumFractionDigits = 1
+): string {
+  if (!Number.isFinite(value)) return "0";
+  const normalized = Object.is(value, -0) || Math.abs(value) < 1e-12 ? 0 : value;
+  return new Intl.NumberFormat("pt-BR", {
+    minimumFractionDigits,
+    maximumFractionDigits,
+  }).format(normalized);
+}
+
+export function formatMultiplier(factor: number): string {
+  if (!Number.isFinite(factor) || factor <= 0) return "1x";
+  return `${formatNumberPt(factor, 0, 2)}x`;
+}
+
 export function formatYieldUnits(units: number): string {
   if (!Number.isFinite(units) || units <= 0) return "0 unidades";
   const roundedInt = Math.round(units);
-  const displayValue =
-    Math.abs(units - roundedInt) < 0.05
-      ? roundedInt
-      : Number(units.toFixed(1));
+  const isNearInt = Math.abs(units - roundedInt) < 0.05;
+  const displayValue = isNearInt ? roundedInt : Number(units.toFixed(1));
+  const formatted = formatNumberPt(displayValue, 0, isNearInt ? 0 : 1);
   const label = Math.abs(displayValue - 1) < 0.001 ? "unidade" : "unidades";
-  return `${displayValue} ${label}`;
+  return `${formatted} ${label}`;
 }
 
 export function formatYieldSummary(
@@ -1064,12 +1081,13 @@ export function formatNumber(
   }
 ): string {
   if (!Number.isFinite(value)) return "0";
+  const normalized = Object.is(value, -0) || Math.abs(value) < 1e-12 ? 0 : value;
   const locale = options?.locale ?? DEFAULT_LOCALE;
   return new Intl.NumberFormat(locale, {
     minimumFractionDigits: options?.minimumFractionDigits ?? 0,
     maximumFractionDigits: options?.maximumFractionDigits ?? 1,
     useGrouping: options?.useGrouping ?? false,
-  }).format(value);
+  }).format(normalized);
 }
 
 export function formatGrams(
@@ -1078,23 +1096,28 @@ export function formatGrams(
 ): string {
   if (!Number.isFinite(grams)) return "0 g";
   const locale = options?.locale ?? DEFAULT_LOCALE;
-  if (options?.preferKg && Math.abs(grams) >= 1000) {
+  const preferKg = options?.preferKg ?? true;
+  const absGrams = Math.abs(grams);
+  const roundedInt = Math.round(grams);
+
+  if (preferKg && (absGrams >= 1000 || Math.abs(roundedInt) >= 1000)) {
     const kg = grams / 1000;
-    const formattedKg = new Intl.NumberFormat(locale, {
+    const maxDecimals = Math.abs(kg) >= 10 ? 2 : 3;
+    const formattedKg = formatNumber(kg, {
       minimumFractionDigits: 0,
-      maximumFractionDigits: 2,
-      useGrouping: false,
-    }).format(Number(kg.toFixed(2)));
+      maximumFractionDigits: maxDecimals,
+      locale,
+    });
     return `${formattedKg} kg`;
   }
-  const roundedInt = Math.round(grams);
+
   if (Math.abs(grams - roundedInt) < 0.05) {
     return `${formatNumber(roundedInt, {
       maximumFractionDigits: 0,
       locale,
     })} g`;
   }
-  if (Math.abs(grams) < 1 && grams !== 0) {
+  if (absGrams < 1 && grams !== 0) {
     return `${formatNumber(Number(grams.toFixed(2)), {
       minimumFractionDigits: 0,
       maximumFractionDigits: 2,
@@ -1113,11 +1136,11 @@ export function formatPct(
   locale = DEFAULT_LOCALE
 ): string {
   if (pct === null || !Number.isFinite(pct)) return "—";
-  const formatted = new Intl.NumberFormat(locale, {
+  const formatted = formatNumber(pct, {
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,
-    useGrouping: false,
-  }).format(pct);
+    locale,
+  });
   return `${formatted}%`;
 }
 
@@ -1130,11 +1153,11 @@ export function formatDelta(
   if (Math.abs(value) < 0.05) {
     return unit === "g" ? "0 g" : formatPct(0, locale);
   }
-  const sign = value > 0 ? "+" : "";
+  const sign = value > 0 ? "+" : "-";
   if (unit === "g") {
-    return `${sign}${formatGrams(value, { locale })}`;
+    return `${sign}${formatGrams(Math.abs(value), { locale })}`;
   }
-  return `${sign}${formatPct(value, locale)}`;
+  return `${sign}${formatPct(Math.abs(value), locale)}`;
 }
 
 export function formatCurrency(

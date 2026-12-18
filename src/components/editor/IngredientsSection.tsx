@@ -42,6 +42,7 @@ import {
 import {
   formatCurrency,
   formatGrams,
+  formatMultiplier,
   formatPct,
   getIngredientGroupKey,
   normalizeIngredientName,
@@ -1378,7 +1379,7 @@ export function IngredientsSection({
         {/* Line 4 (Escala ativa): Scaled weight & cost */}
         {isPreviewScaled && (
           <div className="flex items-center justify-between rounded-md bg-amber-50/80 px-2.5 py-1 text-xs text-amber-900">
-            <span>Na escala ({previewScaleFactor.toFixed(2).replace(".", ",")}x):</span>
+            <span>Na escala ({formatMultiplier(previewScaleFactor)}):</span>
             <span className="font-mono font-semibold tabular-nums">
               {formatW(computed?.scaledWeightGrams ?? 0)}
               {canShowCosts && computed?.scaledCost !== null && (
@@ -2044,7 +2045,7 @@ export function IngredientsSection({
               <Scale className="h-3.5 w-3.5" />
               <span>
                 {isPreviewScaled
-                  ? `Escala (${previewScaleFactor.toFixed(2).replace(".", ",")}x)`
+                  ? `Escala (${formatMultiplier(previewScaleFactor)})`
                   : "Escala"}
               </span>
             </button>
@@ -2300,6 +2301,25 @@ export function IngredientsSection({
         </div>
       )}
 
+      {isPreviewScaled && (
+        <div className="border-b border-amber-200 bg-amber-50/75 px-4 py-2 text-xs text-amber-900 sm:px-5">
+          Visualizando escala proporcional temporária de{" "}
+          <strong className="font-mono">
+            {formatMultiplier(previewScaleFactor)}
+          </strong>{" "}
+          ({formatW(scaledSummary.scaledTotalWeightGrams)}
+          {canShowCosts && scaledSummary.hasPricing && (
+            <>
+              {" · "}
+              <strong className="font-mono">
+                {formatCurrency(scaledSummary.scaledTotalCost, currency)}
+              </strong>
+            </>
+          )}
+          ). <strong>Os pesos salvos da versão não serão alterados.</strong>
+        </div>
+      )}
+
       {/* Sticky Compact Summary Strip (clickable cards for audit) */}
       {baseSummary.shouldShowHydration && (
         <div className="sticky top-0 z-20 border-b border-sky-200/80 bg-sky-50/95 px-4 py-2.5 backdrop-blur-sm sm:px-5">
@@ -2533,10 +2553,7 @@ export function IngredientsSection({
             )}
             {isPreviewScaled && (
               <div className="col-span-2 flex items-center justify-between border-t border-stone-100 pt-2 text-amber-900">
-                <span>
-                  Total na escala (
-                  {previewScaleFactor.toFixed(2).replace(".", ",")}x)
-                </span>
+                <span>Total na escala ({formatMultiplier(previewScaleFactor)})</span>
                 <span className="font-mono font-bold tabular-nums">
                   {formatW(scaledSummary.scaledTotalWeightGrams)}
                   {canShowCosts && scaledSummary.hasPricing && (
@@ -2563,7 +2580,7 @@ export function IngredientsSection({
               <th className="w-32 px-3 py-2.5 text-right">Peso</th>
               {showScaleColumn && (
                 <th className="w-28 px-3 py-2.5 text-right text-amber-800">
-                  Escala ({previewScaleFactor.toFixed(2).replace(".", ",")}x)
+                  Escala ({formatMultiplier(previewScaleFactor)})
                 </th>
               )}
               {showBaseColumn && (

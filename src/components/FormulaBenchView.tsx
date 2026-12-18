@@ -27,6 +27,7 @@ import {
   computeFormulaSummary,
   formatCurrency,
   formatGrams,
+  formatMultiplier,
   formatPct,
   formatYieldUnits,
   hasYieldInfo,
@@ -94,7 +95,7 @@ export function FormulaBenchView({
   const [showMassPct, setShowMassPct] = useState<boolean>(
     () => baseSummary.percentageBaseMode === "custom_base"
   );
-  const [preferKg, setPreferKg] = useState<boolean>(false);
+  const [preferKg, setPreferKg] = useState<boolean>(true);
   const [activeAuditCard, setActiveAuditCard] = useState<
     "totalHydration" | "finalHydration" | "flour" | "salt" | null
   >(null);
@@ -721,7 +722,7 @@ export function FormulaBenchView({
                         : "text-zinc-700 hover:bg-white"
                     }`}
                   >
-                    {preset}x
+                    {formatMultiplier(preset)}
                   </button>
                 );
               })}
@@ -792,7 +793,7 @@ export function FormulaBenchView({
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
             <span>
               Exibindo fórmula escalada em{" "}
-              <strong className="font-mono">{scaleFactor.toFixed(2)}x</strong> (de{" "}
+              <strong className="font-mono">{formatMultiplier(scaleFactor)}</strong> (de{" "}
               <span className="font-mono">{formatGrams(baseSummary.totalWeightGrams)}</span>{" "}
               para{" "}
               <strong className="font-mono">
@@ -1178,10 +1179,10 @@ export function FormulaBenchView({
                         {footerBaseLabel}
                       </td>
                       <td className="px-3 py-2.5 text-right font-mono font-semibold text-zinc-800 tabular-nums">
-                        {formatGrams(scaledSummary.scaledBaseWeightGrams)}
+                        {formatW(scaledSummary.scaledBaseWeightGrams)}
                       </td>
                       <td className="px-3 py-2.5 text-right font-mono font-semibold text-amber-800 tabular-nums">
-                        {scaledSummary.hasValidBase ? "100.0%" : "—"}
+                        {scaledSummary.hasValidBase ? formatPct(100) : "—"}
                       </td>
                       {showDualMassColumn && (
                         <td className="px-3 py-2.5 text-right font-mono text-zinc-500 tabular-nums">
@@ -1217,7 +1218,7 @@ export function FormulaBenchView({
                     </td>
                     {showDualMassColumn && (
                       <td className="px-3 py-3 text-right font-mono text-xs font-semibold text-zinc-700 tabular-nums">
-                        {scaledSummary.totalWeightGrams > 0 ? "100.0%" : "—"}
+                        {scaledSummary.totalWeightGrams > 0 ? formatPct(100) : "—"}
                       </td>
                     )}
                     {hasVisiblePricing && (

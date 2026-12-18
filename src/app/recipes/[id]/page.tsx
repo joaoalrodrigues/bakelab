@@ -29,7 +29,8 @@ export async function generateMetadata({
     };
   }
 
-  const parsedVersion = v ? Number.parseInt(v, 10) : NaN;
+  const rawVersionParam = Array.isArray(v) ? v[0] : v;
+  const parsedVersion = rawVersionParam ? Number.parseInt(rawVersionParam, 10) : NaN;
   const matchedVersion = Number.isFinite(parsedVersion)
     ? recipe.versions.find((ver) => ver.versionNumber === parsedVersion)
     : undefined;

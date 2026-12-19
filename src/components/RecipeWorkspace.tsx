@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
-import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   BookOpen,
@@ -21,6 +20,10 @@ import {
   Trash2,
   User,
 } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+import { Link, useRouter } from "@/i18n/navigation";
+import { buildLocalizedPath, type AppLocale } from "@/i18n/routing";
+import { normalizeCategoryKey } from "@/lib/categories";
 import type { AuthUser } from "@/lib/auth";
 import { canUseCostFeatures } from "@/lib/constants";
 import type { RecipeDetailData } from "@/lib/recipes-data";
@@ -55,10 +58,14 @@ export function RecipeWorkspace({
   const isOwner = Boolean(
     currentUser && recipe.authorId && recipe.authorId === currentUser.id
   );
-  // Costs and PRO features belong exclusively to the recipe owner on a PRO plan.
   const canUseCosts = isOwner && canUseCostFeatures(currentUser?.plan);
   const router = useRouter();
   const searchParams = useSearchParams();
+  const locale = useLocale() as AppLocale;
+  const t = useTranslations("recipe");
+  const tCommon = useTranslations("common");
+  const tCat = useTranslations("categories");
+  const tExplore = useTranslations("explore");
 
   const resolvedVersionFromUrl = useMemo(() => {
     if (!isAuthenticated) return recipe.currentVersionNumber;
@@ -122,18 +129,6 @@ export function RecipeWorkspace({
     setActiveTab(resolvedTabFromUrl);
   }, [resolvedTabFromUrl]);
 
-  const buildRecipeUrl = (versionNumber: number, tab: WorkspaceTab) => {
-    const params = new URLSearchParams();
-    if (versionNumber !== recipe.currentVersionNumber) {
-      params.set("v", String(versionNumber));
-    }
-    if (tab === "history") {
-      params.set("aba", "historico");
-    }
-    const qs = params.toString();
-    return qs ? `/recipes/${recipe.id}?${qs}` : `/recipes/${recipe.id}`;
-  };
-
   const navigateToVersion = (
     versionNumber: number,
     tab: WorkspaceTab = "formula"
@@ -141,14 +136,40 @@ export function RecipeWorkspace({
     setSelectedVersionNumber(versionNumber);
     setScaleFactor(1);
     setActiveTab(tab);
-    router.push(buildRecipeUrl(versionNumber, tab), { scroll: false });
+    const query: Record<string, string> = {};
+    if (versionNumber !== recipe.currentVersionNumber) {
+      query.v = String(versionNumber);
+    }
+    if (tab === "history") {
+      query.aba = "historico";
+    }
+    router.push(
+      {
+        pathname: "/recipes/[id]",
+        params: { id: recipe.id },
+        query,
+      },
+      { scroll: false }
+    );
   };
 
   const handleTabChange = (nextTab: WorkspaceTab) => {
     setActiveTab(nextTab);
-    router.push(buildRecipeUrl(selectedVersionNumber, nextTab), {
-      scroll: false,
-    });
+    const query: Record<string, string> = {};
+    if (selectedVersionNumber !== recipe.currentVersionNumber) {
+      query.v = String(selectedVersionNumber);
+    }
+    if (nextTab === "history") {
+      query.aba = "historico";
+    }
+    router.push(
+      {
+        pathname: "/recipes/[id]",
+        params: { id: recipe.id },
+        query,
+      },
+      { scroll: false }
+    );
   };
 
   const activeVersion = useMemo(
@@ -169,7 +190,11 @@ export function RecipeWorkspace({
 
   const handleCopyVersionLink = async () => {
     if (!activeVersion || typeof window === "undefined") return;
-    const shareUrl = `${window.location.origin}/recipes/${recipe.id}?v=${activeVersion.versionNumber}`;
+    const path = buildLocalizedPath(
+      locale,
+      `/recipes/${recipe.id}?v=${activeVersion.versionNumber}`
+    );
+    const shareUrl = `${window.location.origin}${path}`;
     try {
       await navigator.clipboard.writeText(shareUrl);
       setCopiedLink(true);
@@ -188,9 +213,7 @@ export function RecipeWorkspace({
     startVisibilityUpdate(async () => {
       const res = await updateRecipeVisibilityAction(recipe.id, nextPublic);
       if (!res.ok || !res.data) {
-        setVisibilityError(
-          res.error ?? "Não foi possível alterar a visibilidade da receita."
-        );
+        setVisibilityError(res.error ?? t("visibilityError"));
         return;
       }
       setIsPublic(res.data.isPublic);
@@ -212,10 +235,13 @@ export function RecipeWorkspace({
   if (!activeVersion) {
     return (
       <div className="rounded-xl border border-stone-200 bg-white p-6 text-sm text-zinc-600">
-        Esta receita ainda não possui versões salvas.
+        {t("noVersionsYet")}
       </div>
     );
   }
+
+  const catKey = normalizeCategoryKey(recipe.category);
+  const categoryLabel = catKey ? tCat(catKey) : recipe.category;
 
   const printButton = isAuthenticated ? (
     <button
@@ -224,7 +250,7 @@ export function RecipeWorkspace({
       className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 shadow-sm transition-colors hover:bg-stone-100 hover:text-zinc-900 sm:min-h-0"
     >
       <Printer className="h-3.5 w-3.5 text-amber-700" />
-      Imprimir / PDF
+      {t("printPdfButton")}
     </button>
   ) : null;
 
@@ -239,7 +265,7 @@ export function RecipeWorkspace({
               className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-900"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              {isOwner ? "Voltar para Minhas Receitas" : "Voltar para Explorar"}
+              {isOwner ? t("backToMyRecipes") : t("backToExplore")}
             </Link>
 
             {isOwner ? (
@@ -249,10 +275,12 @@ export function RecipeWorkspace({
                     type="button"
                     disabled={isUpdatingVisibility}
                     onClick={() => handleUpdateVisibility(false)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-stone-100 disabled:opacity-60"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-stone-100 disabled:opacity-60 sm:min-h-0"
                   >
                     <Lock className="h-3.5 w-3.5 text-zinc-600" />
-                    {isUpdatingVisibility ? "Atualizando..." : "Tornar privada"}
+                    {isUpdatingVisibility
+                      ? t("updatingStatus")
+                      : t("makePrivate")}
                   </button>
                 ) : (
                   <button
@@ -262,10 +290,10 @@ export function RecipeWorkspace({
                       setVisibilityError(null);
                       setConfirmMakePublic((prev) => !prev);
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100 disabled:opacity-60"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100 disabled:opacity-60 sm:min-h-0"
                   >
                     <Globe className="h-3.5 w-3.5 text-emerald-700" />
-                    Tornar pública
+                    {t("makePublic")}
                   </button>
                 )}
 
@@ -275,10 +303,10 @@ export function RecipeWorkspace({
                     setIsEditingMetadata((prev) => !prev);
                     setIsEditingPrices(false);
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-stone-100"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-stone-100 sm:min-h-0"
                 >
                   <Tag className="h-3.5 w-3.5 text-amber-700" />
-                  Renomear / Categoria
+                  {t("renameCategoryButton")}
                 </button>
 
                 {canUseCosts && (
@@ -288,23 +316,27 @@ export function RecipeWorkspace({
                       setIsEditingPrices((prev) => !prev);
                       setIsEditingMetadata(false);
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-stone-100"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-stone-100 sm:min-h-0"
                   >
                     <Coins className="h-3.5 w-3.5 text-amber-700" />
-                    Atualizar preços
+                    {t("updatePricesButton")}
                   </button>
                 )}
 
                 <Link
-                  href={`/recipes/${recipe.id}/edit${
-                    isHistoricalView
-                      ? `?fromVersion=${activeVersion.versionNumber}`
-                      : ""
-                  }`}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white shadow-sm transition-colors hover:bg-zinc-800"
+                  href={{
+                    pathname: "/recipes/[id]/edit",
+                    params: { id: recipe.id },
+                    ...(isHistoricalView
+                      ? { query: { fromVersion: String(activeVersion.versionNumber) } }
+                      : {}),
+                  }}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white shadow-sm transition-colors hover:bg-zinc-800 sm:min-h-0"
                 >
                   <Pencil className="h-3.5 w-3.5" />
-                  Editar / Nova Versão (v{recipe.currentVersionNumber + 1})
+                  {t("editNewVersionButton", {
+                    version: recipe.currentVersionNumber + 1,
+                  })}
                 </Link>
 
                 {printButton}
@@ -313,15 +345,15 @@ export function RecipeWorkspace({
                   <button
                     type="button"
                     onClick={() => setConfirmDelete(true)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-600 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+                    className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-600 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 sm:min-h-0"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                    Excluir
+                    {tCommon("delete")}
                   </button>
                 ) : (
                   <div className="flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1">
                     <span className="text-xs font-medium text-rose-800">
-                      Confirmar?
+                      {t("confirmDeleteShort")}
                     </span>
                     <button
                       type="button"
@@ -329,14 +361,14 @@ export function RecipeWorkspace({
                       onClick={handleDeleteRecipe}
                       className="rounded bg-rose-600 px-2 py-0.5 text-xs font-semibold text-white hover:bg-rose-700"
                     >
-                      {isDeleting ? "..." : "Sim"}
+                      {isDeleting ? "..." : tCommon("yes")}
                     </button>
                     <button
                       type="button"
                       onClick={() => setConfirmDelete(false)}
                       className="rounded px-2 py-0.5 text-xs text-zinc-600 hover:bg-white"
                     >
-                      Não
+                      {tCommon("no")}
                     </button>
                   </div>
                 )}
@@ -346,20 +378,11 @@ export function RecipeWorkspace({
                 <div className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-stone-50 px-3 py-1 text-xs text-zinc-600">
                   <User className="h-3.5 w-3.5 text-amber-700" />
                   <span>
-                    Fórmula de{" "}
-                    {recipe.authorUsername ? (
-                      <Link
-                        href={`/perfil/${encodeURIComponent(recipe.authorUsername)}`}
-                        className="font-mono font-semibold text-zinc-800 transition-colors hover:text-amber-800 hover:underline"
-                      >
-                        @{recipe.authorUsername}
-                      </Link>
-                    ) : (
-                      <strong className="font-mono text-zinc-800">
-                        @comunidade
-                      </strong>
-                    )}{" "}
-                    · somente leitura
+                    {t("readOnlyBadge", {
+                      author: recipe.authorUsername
+                        ? `@${recipe.authorUsername}`
+                        : t("printCommunityAuthor"),
+                    })}
                   </span>
                 </div>
 
@@ -367,16 +390,20 @@ export function RecipeWorkspace({
 
                 {isAuthenticated && (
                   <Link
-                    href={`/recipes/new?forkFrom=${recipe.id}${
-                      isHistoricalView
-                        ? `&version=${activeVersion.versionNumber}`
-                        : ""
-                    }`}
-                    title="Duplicar para meu caderno"
+                    href={{
+                      pathname: "/recipes/new",
+                      query: {
+                        forkFrom: recipe.id,
+                        ...(isHistoricalView
+                          ? { version: String(activeVersion.versionNumber) }
+                          : {}),
+                      },
+                    }}
+                    title={tExplore("cardForkTooltip")}
                     className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white shadow-sm transition-colors hover:bg-zinc-800 sm:min-h-0"
                   >
                     <GitFork className="h-3.5 w-3.5 text-amber-300" />
-                    <span>Fork</span>
+                    <span>{t("fork")}</span>
                     {recipe.forksCount > 0 && (
                       <span className="rounded-full bg-white/15 px-1.5 py-0.5 font-mono text-[11px] tabular-nums">
                         {recipe.forksCount}
@@ -391,7 +418,19 @@ export function RecipeWorkspace({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-md border border-stone-200 bg-stone-50 px-2.5 py-0.5 text-xs font-medium text-zinc-700">
-                {recipe.category}
+                {categoryLabel}
+              </span>
+              <span
+                title={
+                  recipe.contentLocale === "en"
+                    ? tExplore("cardLangTooltipEn")
+                    : tExplore("cardLangTooltipPt")
+                }
+                className="rounded-md border border-stone-200 bg-white px-1.5 py-0.5 font-mono text-[11px] font-semibold text-zinc-500 uppercase"
+              >
+                {recipe.contentLocale === "en"
+                  ? tExplore("cardLangEn")
+                  : tExplore("cardLangPt")}
               </span>
               {isOwner && (
                 <span
@@ -404,12 +443,12 @@ export function RecipeWorkspace({
                   {isPublic ? (
                     <>
                       <Globe className="h-3 w-3 text-emerald-700" />
-                      Pública
+                      {tCommon("public")}
                     </>
                   ) : (
                     <>
                       <Lock className="h-3 w-3 text-zinc-600" />
-                      Privada
+                      {tCommon("private")}
                     </>
                   )}
                 </span>
@@ -417,9 +456,9 @@ export function RecipeWorkspace({
               {isAuthenticated && recipe.versions.length > 1 ? (
                 <label className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 font-mono text-xs font-semibold text-amber-900">
                   <GitCommitHorizontal className="h-3.5 w-3.5 shrink-0 text-amber-700" />
-                  <span className="sr-only">Selecionar versão</span>
+                  <span className="sr-only">{t("selectVersionSr")}</span>
                   <select
-                    aria-label="Selecionar versão da fórmula"
+                    aria-label={t("selectVersionAria")}
                     value={activeVersion.versionNumber}
                     onChange={(e) =>
                       navigateToVersion(Number(e.target.value), activeTab)
@@ -430,7 +469,7 @@ export function RecipeWorkspace({
                       <option key={ver.id} value={ver.versionNumber}>
                         v{ver.versionNumber}
                         {ver.versionNumber === recipe.currentVersionNumber
-                          ? " (atual)"
+                          ? t("currentParen")
                           : ""}
                       </option>
                     ))}
@@ -446,13 +485,15 @@ export function RecipeWorkspace({
                 <button
                   type="button"
                   onClick={handleCopyVersionLink}
-                  title={`Copiar link direto da v${activeVersion.versionNumber}`}
+                  title={t("copyLinkTitle", {
+                    version: activeVersion.versionNumber,
+                  })}
                   className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-white px-2 py-0.5 text-[11px] font-medium text-zinc-600 transition-colors hover:border-amber-300 hover:bg-amber-50 hover:text-amber-900"
                 >
                   {copiedLink ? (
                     <>
                       <Check className="h-3 w-3 text-emerald-600" />
-                      <span className="text-emerald-700">Link copiado</span>
+                      <span className="text-emerald-700">{t("linkCopied")}</span>
                     </>
                   ) : (
                     <>
@@ -464,21 +505,23 @@ export function RecipeWorkspace({
               )}
               {!isHistoricalView && (
                 <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
-                  versão atual
+                  {t("currentVersionBadge")}
                 </span>
               )}
               {recipe.forksCount > 0 && (
                 <span className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-stone-50 px-2 py-0.5 font-mono text-xs font-medium text-zinc-700 tabular-nums">
                   <GitFork className="h-3.5 w-3.5 text-amber-700" />
-                  {recipe.forksCount}{" "}
-                  {recipe.forksCount === 1 ? "fork" : "forks"}
+                  {tCommon("forksCount", { count: recipe.forksCount })}
                 </span>
               )}
               {recipe.authorUsername && (
                 <span className="inline-flex items-center gap-1 text-xs text-zinc-500">
-                  por{" "}
+                  {t("byAuthor")}{" "}
                   <Link
-                    href={`/perfil/${encodeURIComponent(recipe.authorUsername)}`}
+                    href={{
+                      pathname: "/perfil/[username]",
+                      params: { username: recipe.authorUsername },
+                    }}
                     className="font-mono font-medium text-zinc-700 transition-colors hover:text-amber-800 hover:underline"
                   >
                     @{recipe.authorUsername}
@@ -494,24 +537,30 @@ export function RecipeWorkspace({
             {recipe.forkedFrom && (
               <div className="mt-2 inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50/80 px-2.5 py-1 text-xs text-zinc-600">
                 <GitFork className="h-3.5 w-3.5 shrink-0 text-amber-700" />
-                <span>Fork de</span>
+                <span>{t("forkedFrom")}</span>
                 {recipe.forkedFrom.isAccessible ? (
                   <Link
-                    href={`/recipes/${recipe.forkedFrom.id}`}
+                    href={{
+                      pathname: "/recipes/[id]",
+                      params: { id: recipe.forkedFrom.id },
+                    }}
                     className="font-semibold text-zinc-900 underline decoration-amber-400/80 underline-offset-2 hover:text-amber-800"
                   >
                     {recipe.forkedFrom.title}
                   </Link>
                 ) : (
                   <span className="font-medium text-zinc-700">
-                    {recipe.forkedFrom.title}
+                    {t("privateOrigin")}
                   </span>
                 )}
                 {recipe.forkedFrom.authorUsername && (
                   <>
-                    <span>por</span>
+                    <span>{t("byAuthor")}</span>
                     <Link
-                      href={`/perfil/${encodeURIComponent(recipe.forkedFrom.authorUsername)}`}
+                      href={{
+                        pathname: "/perfil/[username]",
+                        params: { username: recipe.forkedFrom.authorUsername },
+                      }}
                       className="font-mono font-medium text-zinc-800 hover:text-amber-800 hover:underline"
                     >
                       @{recipe.forkedFrom.authorUsername}
@@ -523,7 +572,7 @@ export function RecipeWorkspace({
 
             <p className="mt-1.5 text-sm text-zinc-600">
               <span className="font-mono text-xs font-semibold text-zinc-500">
-                revisão v{activeVersion.versionNumber}:
+                {t("revisionPrefix", { version: activeVersion.versionNumber })}
               </span>{" "}
               {activeVersion.commitMessage}
             </p>
@@ -536,11 +585,10 @@ export function RecipeWorkspace({
                   <Globe className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
                   <div>
                     <p className="font-semibold">
-                      Tornar esta fórmula pública?
+                      {t("makePublicConfirmTitle")}
                     </p>
                     <p className="mt-0.5 text-amber-900/90">
-                      Ela passará a aparecer em Explorar, nas buscas, na página
-                      inicial e no seu perfil público para qualquer visitante.
+                      {t("makePublicConfirmDesc")}
                     </p>
                   </div>
                 </div>
@@ -549,20 +597,20 @@ export function RecipeWorkspace({
                     type="button"
                     disabled={isUpdatingVisibility}
                     onClick={() => setConfirmMakePublic(false)}
-                    className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-medium text-zinc-700 hover:bg-stone-50"
+                    className="min-h-[44px] rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-medium text-zinc-700 hover:bg-stone-50 sm:min-h-0"
                   >
-                    Cancelar
+                    {tCommon("cancel")}
                   </button>
                   <button
                     type="button"
                     disabled={isUpdatingVisibility}
                     onClick={() => handleUpdateVisibility(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 font-semibold text-white hover:bg-emerald-800 disabled:opacity-60 sm:min-h-0"
                   >
                     <Globe className="h-3.5 w-3.5" />
                     {isUpdatingVisibility
-                      ? "Publicando..."
-                      : "Confirmar e tornar pública"}
+                      ? t("publishing")
+                      : t("makePublicConfirmCta")}
                   </button>
                 </div>
               </div>
@@ -580,6 +628,7 @@ export function RecipeWorkspace({
               recipeId={recipe.id}
               initialTitle={recipe.title}
               initialCategory={recipe.category}
+              initialContentLocale={recipe.contentLocale}
               onClose={() => setIsEditingMetadata(false)}
             />
           )}
@@ -600,15 +649,10 @@ export function RecipeWorkspace({
           {isHistoricalView && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950">
               <span>
-                Você está visualizando uma versão histórica (
-                <strong className="font-mono">
-                  v{activeVersion.versionNumber}
-                </strong>
-                ). A versão mais recente é{" "}
-                <strong className="font-mono">
-                  v{recipe.currentVersionNumber}
-                </strong>
-                .
+                {t("historicalBanner", {
+                  active: activeVersion.versionNumber,
+                  current: recipe.currentVersionNumber,
+                })}
               </span>
               <button
                 type="button"
@@ -618,7 +662,9 @@ export function RecipeWorkspace({
                 className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-white px-2.5 py-1 font-medium text-amber-900 hover:bg-amber-100"
               >
                 <RotateCcw className="h-3 w-3" />
-                Voltar para v{recipe.currentVersionNumber}
+                {t("backToLatestVersion", {
+                  version: recipe.currentVersionNumber,
+                })}
               </button>
             </div>
           )}
@@ -629,26 +675,26 @@ export function RecipeWorkspace({
               <button
                 type="button"
                 onClick={() => handleTabChange("formula")}
-                className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors ${
+                className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors sm:min-h-0 ${
                   activeTab === "formula"
                     ? "bg-zinc-900 text-white"
                     : "text-zinc-600 hover:bg-stone-100 hover:text-zinc-900"
                 }`}
               >
                 <BookOpen className="h-4 w-4" />
-                Fórmula &amp; Preparo
+                {t("tabFormulaAndMethod")}
               </button>
               <button
                 type="button"
                 onClick={() => handleTabChange("history")}
-                className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors ${
+                className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors sm:min-h-0 ${
                   activeTab === "history"
                     ? "bg-zinc-900 text-white"
                     : "text-zinc-600 hover:bg-stone-100 hover:text-zinc-900"
                 }`}
               >
                 <History className="h-4 w-4" />
-                Histórico
+                {t("tabHistory")}
                 <span
                   className={`rounded-full px-1.5 py-0.5 font-mono text-xs ${
                     activeTab === "history"
@@ -687,7 +733,6 @@ export function RecipeWorkspace({
           />
         )}
 
-        {/* Diário de Fornada (exclusivo do dono) + Comentários da fórmula */}
         <BakeLogSection
           recipeId={recipe.id}
           recipeAuthorId={recipe.authorId}

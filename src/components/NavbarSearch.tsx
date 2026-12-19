@@ -1,17 +1,21 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { ArrowUpRight, Search, User } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { Link, usePathname, useRouter } from "@/i18n/navigation";
 import { searchUsersByHandleAction } from "@/app/actions";
 import type { UserSearchSummary } from "@/lib/profile-data";
 
 export function NavbarSearch() {
+  const t = useTranslations("nav");
+  const tCommon = useTranslations("common");
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const urlQuery = pathname === "/explorar" ? (searchParams.get("q") ?? "") : "";
+  const isExplore = pathname === "/explorar";
+  const urlQuery = isExplore ? (searchParams.get("q") ?? "") : "";
 
   const [query, setQuery] = useState(urlQuery);
   const [suggestions, setSuggestions] = useState<UserSearchSummary[]>([]);
@@ -24,10 +28,10 @@ export function NavbarSearch() {
   const requestCounterRef = useRef(0);
 
   useEffect(() => {
-    if (pathname === "/explorar") {
+    if (isExplore) {
       setQuery(urlQuery);
     }
-  }, [pathname, urlQuery]);
+  }, [isExplore, urlQuery]);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -80,7 +84,7 @@ export function NavbarSearch() {
   const navigateToProfile = (username: string) => {
     setIsDropdownOpen(false);
     setActiveIndex(-1);
-    router.push(`/perfil/${encodeURIComponent(username)}`);
+    router.push({ pathname: "/perfil/[username]", params: { username } });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -127,12 +131,11 @@ export function NavbarSearch() {
     }
 
     setIsDropdownOpen(false);
-    const params = new URLSearchParams();
     if (trimmed.length > 0) {
-      params.set("q", trimmed);
+      router.push({ pathname: "/explorar", query: { q: trimmed } });
+    } else {
+      router.push("/explorar");
     }
-    const qs = params.toString();
-    router.push(qs ? `/explorar?${qs}` : "/explorar");
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -173,40 +176,34 @@ export function NavbarSearch() {
             }
           }}
           onKeyDown={handleKeyDown}
-          placeholder="Pesquisar fórmulas ou @padeiro..."
-          aria-label="Pesquisar fórmulas ou padeiros"
+          placeholder={t("searchPlaceholder")}
+          aria-label={t("searchAria")}
           aria-expanded={isDropdownOpen && isHandleQuery}
           aria-autocomplete="list"
-          className="w-full rounded-lg border border-stone-200 bg-stone-50/80 py-1.5 pr-3 pl-8 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:bg-white focus:outline-none sm:text-sm"
+          className="w-full rounded-lg border border-stone-200 bg-stone-50/80 py-1.5 pr-3 pl-8 text-base text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:bg-white focus:outline-none sm:text-sm"
         />
       </form>
 
       {isDropdownOpen && isHandleQuery && (
         <div
           role="listbox"
-          aria-label="Perfis encontrados"
+          aria-label={t("searchMatchedProfiles")}
           className="absolute right-0 left-0 z-50 mt-1.5 overflow-hidden rounded-xl border border-stone-200 bg-white py-1 shadow-lg"
         >
           <div className="border-b border-stone-100 px-3 py-1.5 text-[11px] font-medium text-zinc-500">
-            Perfis de padeiros
+            {t("searchResultsUsers")}
           </div>
 
           {isLoadingSuggestions && suggestions.length === 0 ? (
             <p className="px-3 py-2.5 text-xs text-zinc-500">
-              Buscando padeiros...
+              {t("searchSearching")}
             </p>
           ) : suggestions.length === 0 ? (
             <div className="px-3 py-2.5 text-xs text-zinc-500">
               {handleOnly ? (
-                <span>
-                  Nenhum padeiro encontrado para{" "}
-                  <strong className="font-mono text-zinc-700">
-                    @{handleOnly}
-                  </strong>
-                  . Pressione Enter para tentar abrir o perfil.
-                </span>
+                <span>{t("searchResultsNoUsers", { query: handleOnly })}</span>
               ) : (
-                <span>Digite o nome de usuário após o @ para buscar.</span>
+                <span>{t("searchTypeAfterAt")}</span>
               )}
             </div>
           ) : (
@@ -216,7 +213,10 @@ export function NavbarSearch() {
                 return (
                   <li key={user.id} role="option" aria-selected={isActive}>
                     <Link
-                      href={`/perfil/${encodeURIComponent(user.username)}`}
+                      href={{
+                        pathname: "/perfil/[username]",
+                        params: { username: user.username },
+                      }}
                       onClick={() => {
                         setIsDropdownOpen(false);
                         setActiveIndex(-1);
@@ -251,8 +251,7 @@ export function NavbarSearch() {
                       </div>
                       <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-zinc-400">
                         <span>
-                          {user.recipesCount}{" "}
-                          {user.recipesCount === 1 ? "fórmula" : "fórmulas"}
+                          {tCommon("formulasCount", { count: user.recipesCount })}
                         </span>
                         <ArrowUpRight className="h-3.5 w-3.5" />
                       </span>

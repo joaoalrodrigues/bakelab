@@ -135,7 +135,7 @@ async function run() {
   // 5. Email configuration (SMTP/Nodemailer & Resend) & URL builder
   assert.equal(isPasswordResetEmailConfigured({}), false);
   assert.deepEqual(getEmailConfigStatus({}).missing, [
-    "SMTP_HOST ou RESEND_API_KEY",
+    "SMTP_HOST / RESEND_API_KEY",
     "EMAIL_FROM",
     "APP_URL",
   ]);
@@ -190,12 +190,20 @@ async function run() {
   assert.equal(explicitResend.provider, "resend");
 
   assert.equal(
-    buildPasswordResetUrl("https://fornolab.app/", "abc123"),
-    "https://fornolab.app/redefinir-senha?token=abc123"
+    buildPasswordResetUrl("https://fornolab.app/", "abc123", "pt"),
+    "https://fornolab.app/pt/redefinir-senha?token=abc123"
   );
   assert.equal(
-    buildSignupConfirmationUrl("https://fornolab.app/", "xyz789"),
-    "https://fornolab.app/confirmar-cadastro?token=xyz789"
+    buildPasswordResetUrl("https://fornolab.app/", "abc123", "en"),
+    "https://fornolab.app/en/reset-password?token=abc123"
+  );
+  assert.equal(
+    buildSignupConfirmationUrl("https://fornolab.app/", "xyz789", "pt"),
+    "https://fornolab.app/pt/confirmar-cadastro?token=xyz789"
+  );
+  assert.equal(
+    buildSignupConfirmationUrl("https://fornolab.app/", "xyz789", "en"),
+    "https://fornolab.app/en/confirm-signup?token=xyz789"
   );
 
   console.log("All auth & security tests passed!");

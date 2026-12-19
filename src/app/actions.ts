@@ -2,7 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, setLocalePreferenceCookie } from "@/lib/auth";
+import { toStoredCategory } from "@/lib/categories";
+import { detectRecipeContentLocale } from "@/lib/language-detect";
+import { isAppLocale, type AppLocale } from "@/i18n/routing";
 import {
   canUseCostFeatures,
   isDemoPlanSwitcherEnabled,
@@ -44,6 +47,7 @@ import {
 export interface CommitRecipePayload {
   title: string;
   category: string;
+  contentLocale?: AppLocale;
   commitMessage: string;
   instructions: string;
   ingredients: FormulaIngredientInput[];
@@ -399,10 +403,21 @@ export async function createRecipeAction(
   }
 
   const cleanTitle = payload.title.trim();
-  const cleanCategory = payload.category.trim();
+  const cleanCategory = toStoredCategory(payload.category);
   const cleanCommit = payload.commitMessage.trim();
   const cleanInstructions = payload.instructions.trim();
   const cleanIngredients = normalizeIngredients(payload.ingredients);
+  const detectedContentLocale: AppLocale = isAppLocale(payload.contentLocale)
+    ? payload.contentLocale
+    : detectRecipeContentLocale(
+        {
+          title: cleanTitle,
+          commitMessage: cleanCommit,
+          instructions: cleanInstructions,
+          ingredientNames: cleanIngredients.map((i) => i.name),
+        },
+        "pt"
+      );
   const cleanYield = normalizeYield(payload);
   const cleanSettings = normalizeFormulaVersionSettings(
     payload,
@@ -428,6 +443,7 @@ export async function createRecipeAction(
           authorId: user.id,
           title: cleanTitle,
           category: cleanCategory,
+          contentLocale: detectedContentLocale,
           isPublic: Boolean(payload.isPublic),
           currentVersionNumber: 1,
           ...(cleanForkedFromId ? { forkedFromId: cleanForkedFromId } : {}),
@@ -464,12 +480,7 @@ export async function createRecipeAction(
       return recipe;
     });
 
-    revalidatePath("/");
-    revalidatePath("/explorar");
-    revalidatePath(`/perfil/${user.username}`);
-    if (cleanForkedFromId) {
-      revalidatePath(`/recipes/${cleanForkedFromId}`);
-    }
+    revalidatePath("/", "layout");
     return {
       ok: true,
       data: { recipeId: created.id, versionNumber: 1 },
@@ -508,10 +519,13 @@ export async function commitNewVersionAction(
   }
 
   const cleanTitle = payload.title.trim();
-  const cleanCategory = payload.category.trim();
+  const cleanCategory = toStoredCategory(payload.category);
   const cleanCommit = payload.commitMessage.trim();
   const cleanInstructions = payload.instructions.trim();
   const cleanIngredients = normalizeIngredients(payload.ingredients);
+  const explicitContentLocale = isAppLocale(payload.contentLocale)
+    ? payload.contentLocale
+    : undefined;
   const cleanYield = normalizeYield(payload);
   const cleanSettings = normalizeFormulaVersionSettings(
     payload,
@@ -588,6 +602,9 @@ export async function commitNewVersionAction(
         data: {
           title: cleanTitle,
           category: cleanCategory,
+          ...(explicitContentLocale
+            ? { contentLocale: explicitContentLocale }
+            : {}),
           ...(typeof payload.isPublic === "boolean"
             ? { isPublic: payload.isPublic }
             : {}),
@@ -598,10 +615,7 @@ export async function commitNewVersionAction(
       return { recipeId: existing.id, versionNumber: nextVersionNumber };
     });
 
-    revalidatePath("/");
-    revalidatePath("/explorar");
-    revalidatePath(`/recipes/${recipeId}`);
-    revalidatePath(`/perfil/${user.username}`);
+    revalidatePath("/", "layout");
     return { ok: true, data: result };
   } catch (err) {
     if (err instanceof Error && err.message === "RECIPE_NOT_FOUND") {
@@ -729,10 +743,7 @@ export async function addBakeLogAction(
       },
     });
 
-    revalidatePath(`/recipes/${recipeId}`);
-    revalidatePath("/");
-    revalidatePath("/explorar");
-    revalidatePath(`/perfil/${user.username}`);
+    revalidatePath("/", "layout");
     return { ok: true, data: { id: log.id } };
   } catch (err) {
     console.error("Erro ao adicionar diário de fornada:", err);
@@ -783,10 +794,7 @@ export async function deleteBakeLogAction(
 
     await prisma.bakeLog.delete({ where: { id: log.id } });
 
-    revalidatePath(`/recipes/${recipeId}`);
-    revalidatePath("/");
-    revalidatePath("/explorar");
-    revalidatePath(`/perfil/${user.username}`);
+    revalidatePath("/", "layout");
     return { ok: true };
   } catch (err) {
     console.error("Erro ao remover nota de fornada:", err);
@@ -860,7 +868,7 @@ export async function addRecipeCommentAction(
       },
     });
 
-    revalidatePath(`/recipes/${recipeId}`);
+    revalidatePath("/", "layout");
     return {
       ok: true,
       data: {
@@ -927,7 +935,7 @@ export async function deleteRecipeCommentAction(
     }
 
     await prisma.recipeComment.delete({ where: { id: comment.id } });
-    revalidatePath(`/recipes/${recipeId}`);
+    revalidatePath("/", "layout");
     return { ok: true };
   } catch (err) {
     console.error("Erro ao remover comentário:", err);
@@ -970,9 +978,7 @@ export async function deleteRecipeAction(
       where: { id: recipeId },
     });
 
-    revalidatePath("/");
-    revalidatePath("/explorar");
-    revalidatePath(`/perfil/${user.username}`);
+    revalidatePath("/", "layout");
     return { ok: true };
   } catch (err) {
     console.error("Erro ao excluir receita:", err);
@@ -986,12 +992,13 @@ export async function deleteRecipeAction(
 export interface UpdateRecipeMetadataPayload {
   title: string;
   category: string;
+  contentLocale?: AppLocale;
 }
 
 export async function updateRecipeMetadataAction(
   recipeId: string,
   payload: UpdateRecipeMetadataPayload
-): Promise<ActionResult<{ title: string; category: string }>> {
+): Promise<ActionResult<{ title: string; category: string; contentLocale: AppLocale }>> {
   const user = await getCurrentUser();
   if (!user) {
     return {
@@ -1001,7 +1008,10 @@ export async function updateRecipeMetadataAction(
   }
 
   const cleanTitle = payload.title?.trim() ?? "";
-  const cleanCategory = payload.category?.trim() ?? "";
+  const cleanCategory = toStoredCategory(payload.category);
+  const explicitContentLocale = isAppLocale(payload.contentLocale)
+    ? payload.contentLocale
+    : undefined;
 
   if (cleanTitle.length < 2) {
     return {
@@ -1039,20 +1049,29 @@ export async function updateRecipeMetadataAction(
       data: {
         title: cleanTitle,
         category: cleanCategory,
+        ...(explicitContentLocale
+          ? { contentLocale: explicitContentLocale }
+          : {}),
       },
       select: {
         title: true,
         category: true,
+        contentLocale: true,
       },
     });
 
-    revalidatePath("/");
-    revalidatePath("/explorar");
-    revalidatePath(`/recipes/${recipeId}`);
-    revalidatePath(`/recipes/${recipeId}/edit`);
-    revalidatePath(`/perfil/${user.username}`);
+    revalidatePath("/", "layout");
 
-    return { ok: true, data: updated };
+    return {
+      ok: true,
+      data: {
+        title: updated.title,
+        category: updated.category,
+        contentLocale: isAppLocale(updated.contentLocale)
+          ? updated.contentLocale
+          : "pt",
+      },
+    };
   } catch (err) {
     console.error("Erro ao atualizar nome/categoria da receita:", err);
     return {
@@ -1131,10 +1150,7 @@ export async function toggleFollowAction(
       return { following, followersCount };
     });
 
-    revalidatePath("/");
-    revalidatePath("/explorar");
-    revalidatePath(`/perfil/${targetUser.username}`);
-    revalidatePath(`/perfil/${user.username}`);
+    revalidatePath("/", "layout");
 
     return { ok: true, data: result };
   } catch (err) {
@@ -1211,9 +1227,7 @@ export async function toggleRecipeLikeAction(
       return { liked, likesCount };
     });
 
-    revalidatePath("/");
-    revalidatePath("/explorar");
-    revalidatePath(`/recipes/${cleanRecipeId}`);
+    revalidatePath("/", "layout");
 
     return { ok: true, data: result };
   } catch (err) {
@@ -1283,7 +1297,6 @@ export async function updateProfileAction(
       },
     });
 
-    revalidatePath(`/perfil/${user.username}`);
     revalidatePath("/", "layout");
 
     return { ok: true, data: updated };
@@ -1331,11 +1344,7 @@ export async function updateRecipeVisibilityAction(
       select: { isPublic: true },
     });
 
-    revalidatePath("/");
-    revalidatePath("/explorar");
-    revalidatePath(`/recipes/${recipeId}`);
-    revalidatePath(`/recipes/${recipeId}/edit`);
-    revalidatePath(`/perfil/${user.username}`);
+    revalidatePath("/", "layout");
 
     return { ok: true, data: updated };
   } catch (err) {
@@ -1386,7 +1395,6 @@ export async function updateUserCurrencyAction(
       select: { currency: true },
     });
 
-    revalidatePath("/conta");
     revalidatePath("/", "layout");
 
     return { ok: true, data: { currency: match.code } };
@@ -1396,6 +1404,53 @@ export async function updateUserCurrencyAction(
       ok: false,
       error: "Não foi possível salvar a moeda escolhida.",
     };
+  }
+}
+
+export async function updateUserLocaleAction(
+  rawLocale: string
+): Promise<ActionResult<{ locale: AppLocale }>> {
+  if (!isAppLocale(rawLocale)) {
+    return { ok: false, error: "Unsupported language." };
+  }
+
+  try {
+    await setLocalePreferenceCookie(rawLocale);
+    const user = await getCurrentUser();
+    if (user) {
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { locale: rawLocale },
+        select: { id: true },
+      });
+    }
+    revalidatePath("/", "layout");
+    return { ok: true, data: { locale: rawLocale } };
+  } catch (err) {
+    console.error("Error updating user locale:", err);
+    return { ok: false, error: "Could not save language preference." };
+  }
+}
+
+export async function updateUserOnlyMyLanguageAction(
+  enabled: boolean
+): Promise<ActionResult<{ onlyMyLanguage: boolean }>> {
+  const user = await getCurrentUser();
+  if (!user) {
+    return { ok: false, error: "Authentication required." };
+  }
+
+  try {
+    const updated = await prisma.user.update({
+      where: { id: user.id },
+      data: { onlyMyLanguage: Boolean(enabled) },
+      select: { onlyMyLanguage: true },
+    });
+    revalidatePath("/", "layout");
+    return { ok: true, data: { onlyMyLanguage: updated.onlyMyLanguage } };
+  } catch (err) {
+    console.error("Error updating onlyMyLanguage preference:", err);
+    return { ok: false, error: "Could not save discovery preference." };
   }
 }
 
@@ -1430,8 +1485,6 @@ export async function updateUserPlanAction(
       select: { plan: true },
     });
 
-    revalidatePath("/conta");
-    revalidatePath("/insumos");
     revalidatePath("/", "layout");
 
     return { ok: true, data: { plan: match } };
@@ -1581,10 +1634,9 @@ export async function updateRecipePricesAction(
       }
     });
 
-    revalidatePath(`/recipes/${recipeId}`);
-    revalidatePath(`/recipes/${recipeId}/edit`);
+    revalidatePath("/", "layout");
     if (user.plan === "PRO") {
-      revalidatePath("/insumos");
+      revalidatePath("/", "layout");
     }
 
     return { ok: true };
@@ -1766,8 +1818,7 @@ export async function upsertCatalogIngredientAction(
       });
     }
 
-    revalidatePath("/insumos");
-    revalidatePath("/recipes", "layout");
+    revalidatePath("/", "layout");
 
     return {
       ok: true,
@@ -1821,8 +1872,7 @@ export async function deleteCatalogIngredientAction(
 
     await prisma.userIngredientPrice.delete({ where: { id } });
 
-    revalidatePath("/insumos");
-    revalidatePath("/recipes", "layout");
+    revalidatePath("/", "layout");
     return { ok: true };
   } catch (err) {
     console.error("Erro ao excluir insumo do catálogo:", err);

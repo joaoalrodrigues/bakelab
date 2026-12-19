@@ -1,7 +1,10 @@
 "use client";
 
 import { Fragment, useMemo, useState } from "react";
-import Link from "next/link";
+import { useLocale, useTranslations } from "next-intl";
+import { Link } from "@/i18n/navigation";
+import { buildLocalizedPath, LOCALE_META, type AppLocale } from "@/i18n/routing";
+import { formatEditableNumber, parseLocaleNumber } from "@/lib/locale-format";
 import {
   AlertCircle,
   Coins,
@@ -18,9 +21,6 @@ import {
 } from "lucide-react";
 import {
   DEFAULT_CURRENCY,
-  getIngredientTypeLabel,
-  getPrefermentTypeLabel,
-  PERCENTAGE_BASE_MODES,
   type CurrencyCode,
 } from "@/lib/constants";
 import {
@@ -29,7 +29,6 @@ import {
   formatCurrency,
   formatGrams,
   formatMultiplier,
-  formatNumberPt,
   formatPct,
   formatYieldUnits,
   hasYieldInfo,
@@ -61,6 +60,19 @@ export function FormulaBenchView({
   scaleFactor: controlledScaleFactor,
   onScaleFactorChange,
 }: FormulaBenchViewProps) {
+  const locale = useLocale() as AppLocale;
+  const intlLocale = LOCALE_META[locale].intlLocale;
+  const t = useTranslations("bench");
+  const tBaseModes = useTranslations("baseModes");
+  const tIngTypes = useTranslations("ingredientTypes");
+  const tPrefTypes = useTranslations("prefermentTypes");
+
+  const fmtPct = (pct: number | null) => formatPct(pct, intlLocale);
+  const fmtCurrency = (amount: number | null | undefined) =>
+    formatCurrency(amount, currency, intlLocale);
+  const fmtYieldUnits = (units: number) => formatYieldUnits(units, intlLocale);
+  const fmtMultiplier = (factor: number) => formatMultiplier(factor, intlLocale);
+
   const formulaOptions = useMemo(
     () => ({
       percentageBaseMode: version.percentageBaseMode,
@@ -127,21 +139,20 @@ export function FormulaBenchView({
     showMassPct && percentageBaseMode !== "total_weight";
   const primaryPctLabel =
     percentageBaseMode === "total_weight"
-      ? "% Massa"
+      ? t("colMassPct")
       : percentageBaseMode === "custom_base"
-        ? "% Base"
-        : "% Padeiro";
-  const baseModeLabel =
-    PERCENTAGE_BASE_MODES.find((m) => m.value === percentageBaseMode)
-      ?.shortLabel ?? "Farinha total";
+        ? t("colBasePct")
+        : t("colBakersPct");
+  const baseModeLabel = tBaseModes(`${percentageBaseMode}.shortLabel`);
   const footerBaseLabel =
     percentageBaseMode === "custom_base"
-      ? "Base Selecionada (100%)"
+      ? t("footerSelectedBase")
       : scaledSummary.hasPreferment
-        ? "Farinha Total (100%)"
-        : "Farinha Base (100%)";
+        ? t("footerTotalFlour")
+        : t("footerBaseFlour");
 
-  const formatW = (grams: number) => formatGrams(grams, { preferKg });
+  const formatW = (grams: number) =>
+    formatGrams(grams, { preferKg, locale: intlLocale });
   const hasOver1000g =
     baseSummary.totalWeightGrams >= 1000 ||
     scaledSummary.scaledTotalWeightGrams >= 1000;
@@ -160,17 +171,20 @@ export function FormulaBenchView({
       return (
         <div className="mt-0.5 flex flex-wrap items-center gap-1 font-mono text-[11px] text-zinc-500 tabular-nums">
           <span className="rounded border border-sky-200 bg-sky-50 px-1 py-0 text-[9px] font-semibold text-sky-800">
-            composição
+            {t("priceCompositionBadge")}
           </span>
           <span>
-            {formatW(d.scaledFlourGrams)} farinha
+            {t("priceCompositionFlour", { flour: formatW(d.scaledFlourGrams) })}
             {d.flourPricePerKg !== null
-              ? ` × ${formatCurrency(d.flourPricePerKg, currency)}/kg`
+              ? ` × ${fmtCurrency(d.flourPricePerKg)}/kg`
               : ""}
             {d.waterWithoutPrice
-              ? " · água sem preço"
+              ? t("priceCompositionWaterMissing")
               : d.waterPricePerKg !== null
-                ? ` + ${formatW(d.scaledWaterGrams)} água × ${formatCurrency(d.waterPricePerKg, currency)}/kg`
+                ? t("priceCompositionWater", {
+                    water: formatW(d.scaledWaterGrams),
+                    price: fmtCurrency(d.waterPricePerKg),
+                  })
                 : ""}
           </span>
         </div>
@@ -179,15 +193,15 @@ export function FormulaBenchView({
     if (ing.pricePerKg === null) return null;
     return (
       <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-zinc-400 tabular-nums">
-        <span>{formatCurrency(ing.pricePerKg, currency)}/kg</span>
+        <span>{fmtCurrency(ing.pricePerKg)}/kg</span>
         {ing.priceSource === "catalog" && (
           <span className="rounded border border-emerald-200 bg-emerald-50 px-1 py-0 text-[9px] font-semibold text-emerald-700">
-            catálogo
+            {t("priceCatalogBadge")}
           </span>
         )}
         {ing.priceSource === "override" && (
           <span className="rounded border border-amber-200 bg-amber-50 px-1 py-0 text-[9px] font-semibold text-amber-800">
-            sobrescrito
+            {t("priceOverrideBadge")}
           </span>
         )}
       </div>
@@ -200,15 +214,15 @@ export function FormulaBenchView({
         <span className="font-medium text-zinc-900">{ing.name}</span>
         {ing.isBaseFlour && percentageBaseMode !== "total_weight" && (
           <span className="whitespace-nowrap rounded border border-amber-300/80 bg-amber-100/70 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-900">
-            {ing.isSingleBase100 ? "100%" : "BASE"}
+            {ing.isSingleBase100 ? "100%" : t("baseBadge")}
           </span>
         )}
         {ing.isPreferment && ing.prefermentBreakdown && (
           <span className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-sky-900">
             <FlaskConical className="h-2.5 w-2.5 shrink-0" />
-            {getPrefermentTypeLabel(ing.prefermentBreakdown.prefermentType)}
+            {tPrefTypes(ing.prefermentBreakdown.prefermentType ?? "outro")}
             {ing.prefermentBreakdown.hydrationPct !== null
-              ? ` · ${formatPct(ing.prefermentBreakdown.hydrationPct)}`
+              ? ` · ${fmtPct(ing.prefermentBreakdown.hydrationPct)}`
               : ""}
           </span>
         )}
@@ -216,20 +230,24 @@ export function FormulaBenchView({
           !ing.isBaseFlour &&
           ing.effectiveIngredientType !== "other" && (
             <span className="whitespace-nowrap rounded border border-stone-200 bg-stone-50 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600">
-              {getIngredientTypeLabel(ing.effectiveIngredientType)}
+              {tIngTypes(ing.effectiveIngredientType)}
             </span>
           )}
       </div>
       {ing.isPreferment && ing.prefermentBreakdown && (
         <div className="mt-0.5 whitespace-nowrap font-mono text-[11px] text-sky-800/90 tabular-nums">
-          {formatW(ing.prefermentBreakdown.scaledFlourGrams)} farinha +{" "}
-          {formatW(ing.prefermentBreakdown.scaledWaterGrams)} água
+          {t("prefermentFlourPlusWater", {
+            flour: formatW(ing.prefermentBreakdown.scaledFlourGrams),
+            water: formatW(ing.prefermentBreakdown.scaledWaterGrams),
+          })}
         </div>
       )}
       {!ing.isPreferment && ing.effectiveWaterGrams > 0 && (
         <div className="mt-0.5 whitespace-nowrap font-mono text-[11px] text-sky-700 tabular-nums">
-          {formatW(ing.scaledEffectiveWaterGrams)} de água (
-          {formatPct(ing.effectiveHydrationContributionPct)})
+          {t("waterContribution", {
+            water: formatW(ing.scaledEffectiveWaterGrams),
+            pct: fmtPct(ing.effectiveHydrationContributionPct),
+          })}
         </div>
       )}
     </>
@@ -248,7 +266,7 @@ export function FormulaBenchView({
   const handleMultiplierPreset = (value: number) => {
     if (!Number.isFinite(value) || value <= 0) return;
     setScaleFactor(value);
-    setMultiplierInput(formatNumberPt(value, 0, 2));
+    setMultiplierInput(formatEditableNumber(value, intlLocale, 2));
     setTargetWeightInput("");
     setTargetUnitsInput("");
     setScaleError(null);
@@ -263,18 +281,16 @@ export function FormulaBenchView({
     if (trimmed === "") {
       setScaleError({
         field: "multiplier",
-        message: "Informe um multiplicador maior que zero (ex.: 0,5 ou 2).",
+        message: t("errMultiplierEmpty"),
       });
       return;
     }
 
-    const normalized = trimmed.replace(",", ".");
-    const parsed = Number(normalized);
-    if (!Number.isFinite(parsed) || parsed <= 0) {
+    const parsed = parseLocaleNumber(trimmed, intlLocale);
+    if (parsed === null || !Number.isFinite(parsed) || parsed <= 0) {
       setScaleError({
         field: "multiplier",
-        message:
-          "Multiplicador inválido: informe um número maior que zero (ex.: 0,5 ou 2).",
+        message: t("errMultiplierInvalid"),
       });
       return;
     }
@@ -293,11 +309,11 @@ export function FormulaBenchView({
       setMultiplierInput("1");
       return;
     }
-    const parsed = Number(trimmed.replace(",", "."));
-    if (!Number.isFinite(parsed) || parsed <= 0) {
+    const parsed = parseLocaleNumber(trimmed, intlLocale);
+    if (parsed === null || !Number.isFinite(parsed) || parsed <= 0) {
       setScaleError({
         field: "weight",
-        message: "O peso total desejado deve ser maior que zero.",
+        message: t("errTargetWeightInvalid"),
       });
       return;
     }
@@ -308,7 +324,7 @@ export function FormulaBenchView({
         parsed
       );
       setScaleFactor(nextFactor);
-      setMultiplierInput(formatNumberPt(nextFactor, 0, 2));
+      setMultiplierInput(formatEditableNumber(nextFactor, intlLocale, 2));
     }
   };
 
@@ -322,11 +338,11 @@ export function FormulaBenchView({
       setMultiplierInput("1");
       return;
     }
-    const parsed = Number(trimmed.replace(",", "."));
-    if (!Number.isFinite(parsed) || parsed <= 0) {
+    const parsed = parseLocaleNumber(trimmed, intlLocale);
+    if (parsed === null || !Number.isFinite(parsed) || parsed <= 0) {
       setScaleError({
         field: "units",
-        message: "A quantidade de unidades deve ser maior que zero.",
+        message: t("errTargetUnitsInvalid"),
       });
       return;
     }
@@ -334,7 +350,7 @@ export function FormulaBenchView({
     if (baseYieldUnits !== null) {
       const nextFactor = scaleFactorFromTargetUnits(baseYieldUnits, parsed);
       setScaleFactor(nextFactor);
-      setMultiplierInput(formatNumberPt(nextFactor, 0, 2));
+      setMultiplierInput(formatEditableNumber(nextFactor, intlLocale, 2));
     }
   };
 
@@ -362,10 +378,10 @@ export function FormulaBenchView({
               </div>
               <h3 className="text-sm font-semibold text-zinc-900">
                 {showYieldCard && hasVisiblePricing
-                  ? "Rendimento & Custo da Fórmula"
+                  ? t("summaryYieldAndCost")
                   : showYieldCard
-                    ? "Rendimento da Fórmula"
-                    : "Custo da Fórmula"}
+                    ? t("summaryYield")
+                    : t("summaryCost")}
               </h3>
             </div>
 
@@ -378,13 +394,13 @@ export function FormulaBenchView({
                       : "border-stone-200 bg-stone-50 text-zinc-800"
                   }`}
                 >
-                  <span className="text-zinc-500">Porções:</span>
+                  <span className="text-zinc-500">{t("portions")}</span>
                   <strong className="font-mono font-semibold tabular-nums">
-                    {formatYieldUnits(baseYieldUnits * scaleFactor)}
+                    {fmtYieldUnits(baseYieldUnits * scaleFactor)}
                   </strong>
                   {isScaled && (
                     <span className="font-mono text-[11px] text-amber-800/80 tabular-nums">
-                      (orig: {formatYieldUnits(baseYieldUnits)})
+                      ({t("origPrefix")} {fmtYieldUnits(baseYieldUnits)})
                     </span>
                   )}
                 </div>
@@ -393,16 +409,16 @@ export function FormulaBenchView({
               {typeof version.yieldUnitWeightGrams === "number" &&
                 version.yieldUnitWeightGrams > 0 && (
                   <div className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50 px-3 py-1.5 text-zinc-800">
-                    <span className="text-zinc-500">Peso/unidade:</span>
+                    <span className="text-zinc-500">{t("weightPerUnit")}</span>
                     <strong className="font-mono font-semibold tabular-nums">
-                      {formatGrams(version.yieldUnitWeightGrams)}
+                      {formatGrams(version.yieldUnitWeightGrams, { locale: intlLocale })}
                     </strong>
                   </div>
                 )}
 
               {version.yieldPanSize && version.yieldPanSize.trim().length > 0 && (
                 <div className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50 px-3 py-1.5 text-zinc-800">
-                  <span className="text-zinc-500">Forma:</span>
+                  <span className="text-zinc-500">{t("pan")}</span>
                   <strong className="font-medium text-zinc-900">
                     {version.yieldPanSize.trim()}
                   </strong>
@@ -419,20 +435,22 @@ export function FormulaBenchView({
                 >
                   <Coins className="h-3.5 w-3.5 shrink-0 text-amber-700" />
                   <span className="text-zinc-600">
-                    {isScaled ? "Custo escalado:" : "Custo total:"}
+                    {isScaled ? t("scaledCostLabel") : t("totalCostLabel")}
                   </span>
                   <strong className="font-mono font-semibold tabular-nums">
-                    {formatCurrency(scaledSummary.scaledTotalCost, currency)}
+                    {fmtCurrency(scaledSummary.scaledTotalCost)}
                   </strong>
                   {isScaled && (
                     <span className="font-mono text-[11px] text-amber-800/80 tabular-nums">
-                      (orig: {formatCurrency(baseSummary.totalCost, currency)})
+                      ({t("origPrefix")} {fmtCurrency(baseSummary.totalCost)})
                     </span>
                   )}
                   {!scaledSummary.hasCompletePricing && (
                     <span className="text-[11px] text-amber-800">
-                      · parcial ({scaledSummary.pricedIngredientsCount}/
-                      {scaledSummary.ingredients.length})
+                      {t("partialPricing", {
+                        priced: scaledSummary.pricedIngredientsCount,
+                        total: scaledSummary.ingredients.length,
+                      })}
                     </span>
                   )}
                 </div>
@@ -440,9 +458,9 @@ export function FormulaBenchView({
 
               {costPerUnit !== null && (
                 <div className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50 px-3 py-1.5 text-zinc-800">
-                  <span className="text-zinc-500">Custo/unidade:</span>
+                  <span className="text-zinc-500">{t("costPerUnitLabel")}</span>
                   <strong className="font-mono font-semibold tabular-nums">
-                    {formatCurrency(costPerUnit, currency)}
+                    {fmtCurrency(costPerUnit)}
                   </strong>
                 </div>
               )}
@@ -461,11 +479,13 @@ export function FormulaBenchView({
               </div>
               <div>
                 <h3 className="text-sm font-semibold text-zinc-900">
-                  Parâmetros Técnicos da Massa
+                  {t("bakingParamsTitle")}
                 </h3>
                 {scaledSummary.hasPreferment && (
                   <p className="text-[11px] text-zinc-600">
-                    Clique em qualquer cartão para auditar a conta ({formatPct(scaledSummary.prefermentFlourPct)} de farinha pré-fermentada).
+                    {t("bakingParamsPrefermentHint", {
+                      pct: fmtPct(scaledSummary.prefermentFlourPct),
+                    })}
                   </p>
                 )}
               </div>
@@ -493,7 +513,7 @@ export function FormulaBenchView({
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-sky-900">
-                    <span>Hidratação Total (real)</span>
+                    <span>{t("totalHydrationReal")}</span>
                     {activeAuditCard === "totalHydration" ? (
                       <ChevronUp className="h-3.5 w-3.5 shrink-0" />
                     ) : (
@@ -501,11 +521,13 @@ export function FormulaBenchView({
                     )}
                   </div>
                   <div className="mt-0.5 font-mono text-lg font-bold text-sky-950 tabular-nums">
-                    {formatPct(scaledSummary.totalHydrationPct)}
+                    {fmtPct(scaledSummary.totalHydrationPct)}
                   </div>
                   <div className="font-mono text-[11px] text-zinc-500 tabular-nums">
-                    {formatW(scaledSummary.scaledTotalWaterGrams)} água /{" "}
-                    {formatW(scaledSummary.scaledTotalFlourGrams)} farinha
+                    {t("waterOverFlour", {
+                      water: formatW(scaledSummary.scaledTotalWaterGrams),
+                      flour: formatW(scaledSummary.scaledTotalFlourGrams),
+                    })}
                   </div>
                 </button>
 
@@ -523,7 +545,7 @@ export function FormulaBenchView({
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-zinc-500">
-                    <span>Hidratação Massa Final</span>
+                    <span>{t("finalDoughHydration")}</span>
                     {activeAuditCard === "finalHydration" ? (
                       <ChevronUp className="h-3.5 w-3.5 shrink-0" />
                     ) : (
@@ -531,7 +553,7 @@ export function FormulaBenchView({
                     )}
                   </div>
                   <div className="mt-0.5 font-mono text-lg font-semibold text-zinc-800 tabular-nums">
-                    {formatPct(scaledSummary.finalDoughHydrationPct)}
+                    {fmtPct(scaledSummary.finalDoughHydrationPct)}
                   </div>
                   <div className="font-mono text-[11px] text-zinc-500 tabular-nums">
                     {formatW(scaledSummary.scaledFinalDoughWaterGrams)} /{" "}
@@ -554,7 +576,7 @@ export function FormulaBenchView({
                 }`}
               >
                 <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-sky-900">
-                  <span>Hidratação</span>
+                  <span>{t("hydrationLabel")}</span>
                   {activeAuditCard === "totalHydration" ? (
                     <ChevronUp className="h-3.5 w-3.5 shrink-0" />
                   ) : (
@@ -562,10 +584,12 @@ export function FormulaBenchView({
                   )}
                 </div>
                 <div className="mt-0.5 font-mono text-lg font-bold text-sky-950 tabular-nums">
-                  {formatPct(scaledSummary.totalHydrationPct)}
+                  {fmtPct(scaledSummary.totalHydrationPct)}
                 </div>
                 <div className="font-mono text-[11px] text-zinc-500 tabular-nums">
-                  {formatW(scaledSummary.scaledTotalWaterGrams)} água
+                  {t("waterOnly", {
+                    water: formatW(scaledSummary.scaledTotalWaterGrams),
+                  })}
                 </div>
               </button>
             )}
@@ -582,7 +606,7 @@ export function FormulaBenchView({
               }`}
             >
               <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-zinc-500">
-                <span>Farinha Total</span>
+                <span>{t("totalFlourLabel")}</span>
                 {activeAuditCard === "flour" ? (
                   <ChevronUp className="h-3.5 w-3.5 shrink-0" />
                 ) : (
@@ -594,12 +618,14 @@ export function FormulaBenchView({
               </div>
               {scaledSummary.hasPreferment ? (
                 <div className="font-mono text-[11px] text-zinc-500 tabular-nums">
-                  {formatW(scaledSummary.scaledFinalDoughFlourGrams)} massa +{" "}
-                  {formatW(scaledSummary.scaledPrefermentFlourGrams)} pré-f.
+                  {t("flourPlusPref", {
+                    dough: formatW(scaledSummary.scaledFinalDoughFlourGrams),
+                    pref: formatW(scaledSummary.scaledPrefermentFlourGrams),
+                  })}
                 </div>
               ) : (
                 <div className="font-mono text-[11px] text-zinc-500">
-                  Base 100% da fórmula
+                  {t("base100Formula")}
                 </div>
               )}
             </button>
@@ -616,7 +642,7 @@ export function FormulaBenchView({
               }`}
             >
               <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-zinc-500">
-                <span>Sal (% Farinha Total)</span>
+                <span>{t("saltTotalFlourLabel")}</span>
                 {activeAuditCard === "salt" ? (
                   <ChevronUp className="h-3.5 w-3.5 shrink-0" />
                 ) : (
@@ -624,19 +650,24 @@ export function FormulaBenchView({
                 )}
               </div>
               <div className="mt-0.5 font-mono text-lg font-semibold text-zinc-900 tabular-nums">
-                {formatPct(scaledSummary.saltTotalFlourPct)}
+                {fmtPct(scaledSummary.saltTotalFlourPct)}
               </div>
               {scaledSummary.totalSaltGrams > 0 ? (
                 <div className="font-mono text-[11px] text-zinc-500 tabular-nums">
                   {formatW(scaledSummary.scaledTotalSaltGrams)}
                   {scaledSummary.hasPreferment &&
                     scaledSummary.saltFinalDoughPct !== null && (
-                      <> · {formatPct(scaledSummary.saltFinalDoughPct)} massa</>
+                      <>
+                        {" "}
+                        {t("massPctShort", {
+                          pct: fmtPct(scaledSummary.saltFinalDoughPct),
+                        })}
+                      </>
                     )}
                 </div>
               ) : (
                 <div className="font-mono text-[11px] text-zinc-400">
-                  Sem sal detectado
+                  {t("noSaltDetected")}
                 </div>
               )}
             </button>
@@ -647,16 +678,25 @@ export function FormulaBenchView({
               <div className="flex items-center justify-between gap-2 border-b border-stone-100 pb-2">
                 <span className="font-semibold text-zinc-900">
                   {activeAuditCard === "totalHydration"
-                    ? `Detalhamento · Hidratação Total (${formatPct(scaledSummary.totalHydrationPct)})`
+                    ? t("auditTotalHydrationTitle", {
+                        pct: fmtPct(scaledSummary.totalHydrationPct),
+                      })
                     : activeAuditCard === "finalHydration"
-                      ? `Detalhamento · Hidratação Massa Final (${formatPct(scaledSummary.finalDoughHydrationPct)})`
+                      ? t("auditFinalHydrationTitle", {
+                          pct: fmtPct(scaledSummary.finalDoughHydrationPct),
+                        })
                       : activeAuditCard === "flour"
-                        ? `Detalhamento · Farinha Total (${formatW(scaledSummary.scaledTotalFlourGrams)})`
-                        : `Detalhamento · Sal (${formatPct(scaledSummary.saltTotalFlourPct)})`}
+                        ? t("auditFlourTitle", {
+                            weight: formatW(scaledSummary.scaledTotalFlourGrams),
+                          })
+                        : t("auditSaltTitle", {
+                            pct: fmtPct(scaledSummary.saltTotalFlourPct),
+                          })}
                 </span>
                 <button
                   type="button"
                   onClick={() => setActiveAuditCard(null)}
+                  aria-label={t("closeAudit")}
                   className="rounded p-1 text-zinc-400 hover:bg-stone-100 hover:text-zinc-700"
                 >
                   <X className="h-3.5 w-3.5" />
@@ -678,21 +718,33 @@ export function FormulaBenchView({
                           {entry.name} {formatW(entry.scaledWeightGrams)}
                           {entry.isPreferment
                             ? entry.hydrationPct !== null
-                              ? ` (pré-f. ${formatPct(entry.hydrationPct)})`
-                              : " (pré-f.)"
+                              ? ` ${t("auditPrefShort", {
+                                  pct: fmtPct(entry.hydrationPct),
+                                })}`
+                              : ` ${t("auditPrefNoPct")}`
                             : entry.hydrationPct !== null
-                              ? ` × ${formatPct(entry.hydrationPct)}`
+                              ? ` × ${fmtPct(entry.hydrationPct)}`
                               : ""}
                         </span>
                         <span className="font-semibold text-sky-900 tabular-nums">
-                          = {formatW(entry.scaledWaterGrams)} de água
+                          {t("auditWaterEquals", {
+                            water: formatW(entry.scaledWaterGrams),
+                          })}
                         </span>
                       </div>
                     ))}
                   <div className="border-t border-stone-100 pt-1.5 font-semibold text-zinc-900">
                     {activeAuditCard === "finalHydration"
-                      ? `Total massa final: ${formatW(scaledSummary.scaledFinalDoughWaterGrams)} ÷ ${formatW(scaledSummary.scaledFinalDoughFlourGrams)} de farinha = ${formatPct(scaledSummary.finalDoughHydrationPct)}`
-                      : `Total: ${formatW(scaledSummary.scaledTotalWaterGrams)} ÷ ${formatW(scaledSummary.scaledTotalFlourGrams)} de farinha = ${formatPct(scaledSummary.totalHydrationPct)}`}
+                      ? t("auditFinalDoughTotal", {
+                          water: formatW(scaledSummary.scaledFinalDoughWaterGrams),
+                          flour: formatW(scaledSummary.scaledFinalDoughFlourGrams),
+                          pct: fmtPct(scaledSummary.finalDoughHydrationPct),
+                        })
+                      : t("auditTotalHydration", {
+                          water: formatW(scaledSummary.scaledTotalWaterGrams),
+                          flour: formatW(scaledSummary.scaledTotalFlourGrams),
+                          pct: fmtPct(scaledSummary.totalHydrationPct),
+                        })}
                   </div>
                 </div>
               )}
@@ -705,25 +757,26 @@ export function FormulaBenchView({
                     >
                       <span>
                         {entry.name}
-                        {entry.isPreferment ? " (do pré-fermento)" : ""}
+                        {entry.isPreferment ? t("auditFromPreferment") : ""}
                       </span>
                       <span className="font-semibold text-zinc-900 tabular-nums">
                         {formatW(entry.scaledFlourGrams)} (
-                        {formatPct(entry.pctOfTotalFlour)})
+                        {fmtPct(entry.pctOfTotalFlour)})
                       </span>
                     </div>
                   ))}
                   <div className="border-t border-stone-100 pt-1.5 font-semibold text-zinc-900">
-                    Soma: {formatW(scaledSummary.scaledTotalFlourGrams)} (100,0%)
+                    {t("auditSum", {
+                      weight: formatW(scaledSummary.scaledTotalFlourGrams),
+                      pct: fmtPct(100),
+                    })}
                   </div>
                 </div>
               )}
               {activeAuditCard === "salt" && (
                 <div className="mt-2 space-y-1 font-mono text-[11px] text-zinc-700">
                   {scaledSummary.saltAudit.length === 0 ? (
-                    <div className="text-zinc-500">
-                      Nenhum ingrediente do tipo Sal na fórmula.
-                    </div>
+                    <div className="text-zinc-500">{t("auditNoSalt")}</div>
                   ) : (
                     <>
                       {scaledSummary.saltAudit.map((entry, idx) => (
@@ -734,14 +787,16 @@ export function FormulaBenchView({
                           <span>{entry.name}</span>
                           <span className="font-semibold text-zinc-900 tabular-nums">
                             {formatW(entry.scaledWeightGrams)} (
-                            {formatPct(entry.pctOfTotalFlour)})
+                            {fmtPct(entry.pctOfTotalFlour)})
                           </span>
                         </div>
                       ))}
                       <div className="border-t border-stone-100 pt-1.5 font-semibold text-zinc-900">
-                        Total: {formatW(scaledSummary.scaledTotalSaltGrams)} ÷{" "}
-                        {formatW(scaledSummary.scaledTotalFlourGrams)} de farinha
-                        total = {formatPct(scaledSummary.saltTotalFlourPct)}
+                        {t("auditSaltTotal", {
+                          salt: formatW(scaledSummary.scaledTotalSaltGrams),
+                          flour: formatW(scaledSummary.scaledTotalFlourGrams),
+                          pct: fmtPct(scaledSummary.saltTotalFlourPct),
+                        })}
                       </div>
                     </>
                   )}
@@ -762,10 +817,12 @@ export function FormulaBenchView({
             </div>
             <div>
               <h3 className="text-sm font-semibold text-zinc-900">
-                Escala de Bancada (Visualização Proporcional)
+                {t("scaleTitle")}
               </h3>
               <p className="text-xs text-zinc-500">
-                Multiplique a receita, defina o peso total{baseYieldUnits !== null ? " ou escolha quantas unidades quer fazer" : ""} sem alterar a versão salva{" "}
+                {baseYieldUnits !== null
+                  ? t("scaleDescWithUnits")
+                  : t("scaleDescBase")}{" "}
                 <span className="font-mono font-semibold text-zinc-700">
                   v{version.versionNumber}
                 </span>
@@ -793,7 +850,7 @@ export function FormulaBenchView({
                         : "text-zinc-700 hover:bg-white"
                     }`}
                   >
-                    {formatMultiplier(preset)}
+                    {fmtMultiplier(preset)}
                   </button>
                 );
               })}
@@ -801,7 +858,7 @@ export function FormulaBenchView({
 
             {/* Custom Multiplier */}
             <label className="flex items-center gap-1.5 text-xs text-zinc-600">
-              <span>Multiplicador:</span>
+              <span>{t("multiplierLabel")}</span>
               <input
                 type="text"
                 inputMode="decimal"
@@ -818,7 +875,7 @@ export function FormulaBenchView({
 
             {/* Target Total Weight */}
             <label className="flex items-center gap-1.5 text-xs text-zinc-600">
-              <span>Peso Total Desejado (g):</span>
+              <span>{t("targetWeightLabel")}</span>
               <input
                 type="text"
                 inputMode="decimal"
@@ -837,7 +894,7 @@ export function FormulaBenchView({
             {/* Target Units (when yieldUnits is set) */}
             {baseYieldUnits !== null && (
               <label className="flex items-center gap-1.5 text-xs text-zinc-600">
-                <span>Quero fazer (unidades):</span>
+                <span>{t("targetUnitsLabel")}</span>
                 <input
                   type="text"
                   inputMode="decimal"
@@ -861,7 +918,7 @@ export function FormulaBenchView({
                 className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-900 hover:bg-amber-100"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                Resetar 1x
+                {t("resetScale")}
               </button>
             )}
           </div>
@@ -880,30 +937,24 @@ export function FormulaBenchView({
         {isScaled && (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
             <span>
-              Exibindo fórmula escalada em{" "}
-              <strong className="font-mono">{formatMultiplier(scaleFactor)}</strong> (de{" "}
-              <span className="font-mono">{formatGrams(baseSummary.totalWeightGrams)}</span>{" "}
-              para{" "}
-              <strong className="font-mono">
-                {formatGrams(scaledSummary.scaledTotalWeightGrams)}
-              </strong>
-              {baseYieldUnits !== null && (
-                <>
-                  {" · "}
-                  <strong className="font-mono">
-                    {formatYieldUnits(baseYieldUnits * scaleFactor)}
-                  </strong>
-                </>
-              )}
-              {hasVisiblePricing && (
-                <>
-                  {" · custo da fornada: "}
-                  <strong className="font-mono">
-                    {formatCurrency(scaledSummary.scaledTotalCost, currency)}
-                  </strong>
-                </>
-              )}
-              ). A porcentagem do padeiro permanece idêntica.
+              {t("scaledBanner", {
+                mult: fmtMultiplier(scaleFactor),
+                orig: formatGrams(baseSummary.totalWeightGrams, {
+                  locale: intlLocale,
+                }),
+                scaled: formatGrams(scaledSummary.scaledTotalWeightGrams, {
+                  locale: intlLocale,
+                }),
+              })}
+              {baseYieldUnits !== null &&
+                t("scaledBannerUnits", {
+                  units: fmtYieldUnits(baseYieldUnits * scaleFactor),
+                })}
+              {hasVisiblePricing &&
+                t("scaledBannerCost", {
+                  cost: fmtCurrency(scaledSummary.scaledTotalCost),
+                })}
+              {t("scaledBannerSuffix")}
             </span>
           </div>
         )}
@@ -916,11 +967,10 @@ export function FormulaBenchView({
             </div>
             <div>
               <h3 className="text-sm font-semibold text-zinc-900">
-                Ferramentas de bancada disponíveis na conta gratuita
+                {t("guestToolsTitle")}
               </h3>
               <p className="mt-0.5 text-xs text-zinc-600">
-                Entre ou crie uma conta para escalar a fórmula, imprimir em PDF
-                A4, consultar o histórico de revisões e fazer fork.
+                {t("guestToolsDesc")}
               </p>
             </div>
           </div>
@@ -928,22 +978,32 @@ export function FormulaBenchView({
             <Link
               href={
                 recipeId
-                  ? `/login?next=${encodeURIComponent(`/recipes/${recipeId}`)}`
+                  ? {
+                      pathname: "/login",
+                      query: {
+                        next: buildLocalizedPath(locale, `/recipes/${recipeId}`),
+                      },
+                    }
                   : "/login"
               }
               className="inline-flex min-h-[44px] items-center rounded-lg border border-stone-300 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-stone-100 sm:min-h-0"
             >
-              Entrar
+              {t("guestLogin")}
             </Link>
             <Link
               href={
                 recipeId
-                  ? `/cadastro?next=${encodeURIComponent(`/recipes/${recipeId}`)}`
+                  ? {
+                      pathname: "/cadastro",
+                      query: {
+                        next: buildLocalizedPath(locale, `/recipes/${recipeId}`),
+                      },
+                    }
                   : "/cadastro"
               }
               className="inline-flex min-h-[44px] items-center rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 sm:min-h-0"
             >
-              Criar conta
+              {t("guestSignup")}
             </Link>
           </div>
         </div>
@@ -960,19 +1020,17 @@ export function FormulaBenchView({
                 <div>
                   <h2 className="text-sm font-semibold text-zinc-900">
                     {percentageBaseMode === "total_weight"
-                      ? "Fórmula (% da Massa Total)"
+                      ? t("formulaTotalWeightTitle")
                       : percentageBaseMode === "custom_base"
-                        ? "Fórmula & Base Selecionada"
-                        : "Fórmula & Porcentagem do Padeiro"}
+                        ? t("formulaCustomBaseTitle")
+                        : t("formulaBakersPctTitle")}
                   </h2>
                   <p className="font-mono text-[10px] text-zinc-500">
-                    Base: {baseModeLabel} ·{" "}
+                    {t("basePrefix", { mode: baseModeLabel })} ·{" "}
                     {scaledSummary.hasGroups
-                      ? `${scaledSummary.groups.length} ${
-                          scaledSummary.groups.length === 1 ? "seção" : "seções"
-                        } · `
+                      ? `${t("sectionsCount", { count: scaledSummary.groups.length })} · `
                       : ""}
-                    {scaledSummary.ingredients.length} itens
+                    {t("itemsCount", { count: scaledSummary.ingredients.length })}
                   </p>
                 </div>
               </div>
@@ -988,7 +1046,7 @@ export function FormulaBenchView({
                         : "border-stone-200 bg-white text-zinc-600 hover:bg-stone-100"
                     }`}
                   >
-                    {preferKg ? "kg" : "g / kg"}
+                    {preferKg ? t("kgToggleKg") : t("kgToggleGKg")}
                   </button>
                 )}
                 {percentageBaseMode !== "total_weight" && (
@@ -1002,7 +1060,7 @@ export function FormulaBenchView({
                         : "border-stone-200 bg-white text-zinc-600 hover:bg-stone-100"
                     }`}
                   >
-                    {showMassPct ? "Ocultar % massa" : "+ % massa"}
+                    {showMassPct ? t("hideMassPct") : t("showMassPct")}
                   </button>
                 )}
               </div>
@@ -1012,14 +1070,14 @@ export function FormulaBenchView({
               <table className="w-full text-left text-sm">
                 <thead>
                   <tr className="border-b border-stone-200 text-[11px] font-semibold tracking-wider text-zinc-500 uppercase">
-                    <th className="px-4 py-2.5">Ingrediente</th>
-                    <th className="px-3 py-2.5 text-right">Peso</th>
+                    <th className="px-4 py-2.5">{t("colIngredient")}</th>
+                    <th className="px-3 py-2.5 text-right">{t("colWeight")}</th>
                     <th className="px-3 py-2.5 text-right">{primaryPctLabel}</th>
                     {showDualMassColumn && (
-                      <th className="px-3 py-2.5 text-right">% Massa</th>
+                      <th className="px-3 py-2.5 text-right">{t("colMassPct")}</th>
                     )}
                     {hasVisiblePricing && (
-                      <th className="px-4 py-2.5 text-right">Custo</th>
+                      <th className="px-4 py-2.5 text-right">{t("colCost")}</th>
                     )}
                   </tr>
                 </thead>
@@ -1043,29 +1101,34 @@ export function FormulaBenchView({
                                     ) : (
                                       <Layers className="h-3.5 w-3.5 text-amber-700" />
                                     )}
-                                    {group.name ?? "Sem grupo"}
+                                    {group.name ?? t("ungrouped")}
                                   </span>
                                   {group.isPrefermentGroup && (
                                     <span className="rounded-full border border-sky-200 bg-white px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-900">
-                                      Pré-fermento
+                                      {t("prefermentBadge")}
                                       {group.prefermentHydrationPct !== null && (
                                         <>
                                           {" "}
-                                          · {formatPct(group.prefermentHydrationPct)}{" "}
-                                          hidr.
+                                          {t("hydrShort", {
+                                            pct: fmtPct(group.prefermentHydrationPct),
+                                          })}
                                         </>
                                       )}
                                       {group.prefermentPffPct !== null && (
-                                        <> · {formatPct(group.prefermentPffPct)} PFF</>
+                                        <>
+                                          {" "}
+                                          {t("pffShort", {
+                                            pct: fmtPct(group.prefermentPffPct),
+                                          })}
+                                        </>
                                       )}
                                     </span>
                                   )}
                                 </div>
                                 <span className="font-mono text-[11px] text-zinc-500">
-                                  {group.ingredients.length}{" "}
-                                  {group.ingredients.length === 1
-                                    ? "item"
-                                    : "itens"}
+                                  {t("itemsCount", {
+                                    count: group.ingredients.length,
+                                  })}
                                 </span>
                               </div>
                             </td>
@@ -1096,16 +1159,16 @@ export function FormulaBenchView({
                                 </span>
                                 {isScaled && (
                                   <div className="text-[11px] text-zinc-400">
-                                    orig: {formatW(ing.weightGrams)}
+                                    {t("origPrefix")} {formatW(ing.weightGrams)}
                                   </div>
                                 )}
                               </td>
                               <td className="px-3 py-3 text-right font-mono text-xs font-medium text-zinc-600 tabular-nums">
-                                {formatPct(ing.bakersPct)}
+                                {fmtPct(ing.bakersPct)}
                               </td>
                               {showDualMassColumn && (
                                 <td className="px-3 py-3 text-right font-mono text-xs text-zinc-500 tabular-nums">
-                                  {formatPct(ing.massPct)}
+                                  {fmtPct(ing.massPct)}
                                 </td>
                               )}
                               {hasVisiblePricing && (
@@ -1119,12 +1182,12 @@ export function FormulaBenchView({
                                             : "text-zinc-800"
                                         }`}
                                       >
-                                        {formatCurrency(ing.scaledCost, currency)}
+                                        {fmtCurrency(ing.scaledCost)}
                                       </span>
                                       {isScaled && (
                                         <div className="text-[11px] text-zinc-400">
-                                          orig:{" "}
-                                          {formatCurrency(ing.cost, currency)}
+                                          {t("origPrefix")}{" "}
+                                          {fmtCurrency(ing.cost)}
                                         </div>
                                       )}
                                     </>
@@ -1137,7 +1200,9 @@ export function FormulaBenchView({
                           ))}
                           <tr className="bg-stone-50/75 text-xs">
                             <td className="px-4 py-2 font-semibold text-zinc-600">
-                              Subtotal · {group.name ?? "Sem grupo"}
+                              {t("subtotalPrefix", {
+                                name: group.name ?? t("ungrouped"),
+                              })}
                             </td>
                             <td className="px-3 py-2 text-right font-mono tabular-nums">
                               <span
@@ -1145,20 +1210,25 @@ export function FormulaBenchView({
                                   isScaled ? "text-amber-900" : "text-zinc-800"
                                 }`}
                               >
-                                {formatGrams(group.scaledSubtotalWeightGrams)}
+                                {formatGrams(group.scaledSubtotalWeightGrams, {
+                                  locale: intlLocale,
+                                })}
                               </span>
                               {isScaled && (
                                 <div className="text-[10px] text-zinc-400">
-                                  orig: {formatGrams(group.subtotalWeightGrams)}
+                                  {t("origPrefix")}{" "}
+                                  {formatGrams(group.subtotalWeightGrams, {
+                                    locale: intlLocale,
+                                  })}
                                 </div>
                               )}
                             </td>
                             <td className="px-3 py-2 text-right font-mono font-semibold text-zinc-600 tabular-nums">
-                              {formatPct(group.subtotalBakersPct)}
+                              {fmtPct(group.subtotalBakersPct)}
                             </td>
                             {showDualMassColumn && (
                               <td className="px-3 py-2 text-right font-mono text-zinc-500 tabular-nums">
-                                {formatPct(group.subtotalMassPct)}
+                                {fmtPct(group.subtotalMassPct)}
                               </td>
                             )}
                             {hasVisiblePricing && (
@@ -1172,18 +1242,12 @@ export function FormulaBenchView({
                                           : "text-zinc-800"
                                       }`}
                                     >
-                                      {formatCurrency(
-                                        group.scaledSubtotalCost,
-                                        currency
-                                      )}
+                                      {fmtCurrency(group.scaledSubtotalCost)}
                                     </span>
                                     {isScaled && (
                                       <div className="text-[10px] text-zinc-400">
-                                        orig:{" "}
-                                        {formatCurrency(
-                                          group.subtotalCost,
-                                          currency
-                                        )}
+                                        {t("origPrefix")}{" "}
+                                        {fmtCurrency(group.subtotalCost)}
                                       </div>
                                     )}
                                   </>
@@ -1221,16 +1285,16 @@ export function FormulaBenchView({
                             </span>
                             {isScaled && (
                               <div className="text-[11px] text-zinc-400">
-                                orig: {formatW(ing.weightGrams)}
+                                {t("origPrefix")} {formatW(ing.weightGrams)}
                               </div>
                             )}
                           </td>
                           <td className="px-3 py-3 text-right font-mono text-xs font-medium text-zinc-600 tabular-nums">
-                            {formatPct(ing.bakersPct)}
+                            {fmtPct(ing.bakersPct)}
                           </td>
                           {showDualMassColumn && (
                             <td className="px-3 py-3 text-right font-mono text-xs text-zinc-500 tabular-nums">
-                              {formatPct(ing.massPct)}
+                              {fmtPct(ing.massPct)}
                             </td>
                           )}
                           {hasVisiblePricing && (
@@ -1244,11 +1308,11 @@ export function FormulaBenchView({
                                         : "text-zinc-800"
                                     }`}
                                   >
-                                    {formatCurrency(ing.scaledCost, currency)}
+                                    {fmtCurrency(ing.scaledCost)}
                                   </span>
                                   {isScaled && (
                                     <div className="text-[11px] text-zinc-400">
-                                      orig: {formatCurrency(ing.cost, currency)}
+                                      {t("origPrefix")} {fmtCurrency(ing.cost)}
                                     </div>
                                   )}
                                 </>
@@ -1270,13 +1334,13 @@ export function FormulaBenchView({
                         {formatW(scaledSummary.scaledBaseWeightGrams)}
                       </td>
                       <td className="px-3 py-2.5 text-right font-mono font-semibold text-amber-800 tabular-nums">
-                        {scaledSummary.hasValidBase ? formatPct(100) : "—"}
+                        {scaledSummary.hasValidBase ? fmtPct(100) : "—"}
                       </td>
                       {showDualMassColumn && (
                         <td className="px-3 py-2.5 text-right font-mono text-zinc-500 tabular-nums">
                           {scaledSummary.totalWeightGrams > 0 &&
                           scaledSummary.baseWeightGrams > 0
-                            ? formatPct(
+                            ? fmtPct(
                                 (scaledSummary.baseWeightGrams /
                                   scaledSummary.totalWeightGrams) *
                                   100
@@ -1289,15 +1353,17 @@ export function FormulaBenchView({
                   )}
                   <tr className="border-t border-stone-200/80">
                     <td className="px-4 py-3 font-semibold text-zinc-900">
-                      Peso Total da Massa
+                      {t("footerTotalDoughWeight")}
                     </td>
                     <td className="px-3 py-3 text-right font-mono text-base font-bold text-zinc-900 tabular-nums">
-                      {formatGrams(scaledSummary.scaledTotalWeightGrams)}
+                      {formatGrams(scaledSummary.scaledTotalWeightGrams, {
+                        locale: intlLocale,
+                      })}
                     </td>
                     <td className="px-3 py-3 text-right font-mono text-xs text-zinc-500 tabular-nums">
                       {scaledSummary.hasValidBase &&
                       scaledSummary.baseWeightGrams > 0
-                        ? formatPct(
+                        ? fmtPct(
                             (scaledSummary.totalWeightGrams /
                               scaledSummary.baseWeightGrams) *
                               100
@@ -1306,7 +1372,7 @@ export function FormulaBenchView({
                     </td>
                     {showDualMassColumn && (
                       <td className="px-3 py-3 text-right font-mono text-xs font-semibold text-zinc-700 tabular-nums">
-                        {scaledSummary.totalWeightGrams > 0 ? formatPct(100) : "—"}
+                        {scaledSummary.totalWeightGrams > 0 ? fmtPct(100) : "—"}
                       </td>
                     )}
                     {hasVisiblePricing && (
@@ -1316,11 +1382,13 @@ export function FormulaBenchView({
                             isScaled ? "text-amber-900" : "text-zinc-900"
                           }`}
                         >
-                          {formatCurrency(scaledSummary.scaledTotalCost, currency)}
+                          {fmtCurrency(scaledSummary.scaledTotalCost)}
                         </div>
                         {costPerUnit !== null && (
                           <div className="text-[11px] font-normal text-zinc-500">
-                            {formatCurrency(costPerUnit, currency)}/un
+                            {t("perUnitSuffix", {
+                              price: fmtCurrency(costPerUnit),
+                            })}
                           </div>
                         )}
                       </td>
@@ -1337,9 +1405,11 @@ export function FormulaBenchView({
           <div className="h-full rounded-xl border border-stone-200 bg-white shadow-sm">
             <div className="flex items-center justify-between border-b border-stone-200 bg-stone-50/80 px-5 py-3">
               <h2 className="text-sm font-semibold text-zinc-900">
-                Modo de Preparo &amp; Notas de Fermentação
+                {t("methodTitle")}
               </h2>
-              <span className="text-xs font-medium text-zinc-500">Passo a passo</span>
+              <span className="text-xs font-medium text-zinc-500">
+                {t("methodSubtitle")}
+              </span>
             </div>
             <div className="p-5 sm:p-6">
               <MarkdownPreview content={version.instructions} />

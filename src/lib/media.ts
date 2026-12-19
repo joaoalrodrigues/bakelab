@@ -5,6 +5,7 @@ export interface ImageValidationOptions {
   maxDataUrlLength?: number;
   maxHttpUrlLength?: number;
   label?: string;
+  locale?: "pt" | "en";
 }
 
 export function validateImageInput(
@@ -17,7 +18,8 @@ export function validateImageInput(
 } {
   const maxDataUrlLength = options.maxDataUrlLength ?? 350_000;
   const maxHttpUrlLength = options.maxHttpUrlLength ?? 500;
-  const label = options.label ?? "da imagem";
+  const isEn = options.locale === "en";
+  const label = options.label ?? (isEn ? "for the image" : "da imagem");
 
   const trimmed = (raw ?? "").trim();
   if (!trimmed) {
@@ -29,15 +31,18 @@ export function validateImageInput(
       return {
         valid: false,
         value: null,
-        error:
-          "A imagem selecionada é muito grande. Escolha uma foto menor ou informe uma URL.",
+        error: isEn
+          ? "The selected image is too large. Choose a smaller photo or enter a URL."
+          : "A imagem selecionada é muito grande. Escolha uma foto menor ou informe uma URL.",
       };
     }
     if (!SAFE_IMAGE_DATA_URL_REGEX.test(trimmed)) {
       return {
         valid: false,
         value: null,
-        error: "Formato de imagem inválido. Use PNG, JPG, WEBP ou GIF.",
+        error: isEn
+          ? "Invalid image format. Use PNG, JPG, WEBP, or GIF."
+          : "Formato de imagem inválido. Use PNG, JPG, WEBP ou GIF.",
       };
     }
     return { valid: true, value: trimmed };
@@ -47,7 +52,9 @@ export function validateImageInput(
     return {
       valid: false,
       value: null,
-      error: `A URL ${label} deve ter no máximo ${maxHttpUrlLength} caracteres.`,
+      error: isEn
+        ? `Image URL ${label} must be at most ${maxHttpUrlLength} characters.`
+        : `A URL ${label} deve ter no máximo ${maxHttpUrlLength} caracteres.`,
     };
   }
 
@@ -57,8 +64,9 @@ export function validateImageInput(
       return {
         valid: false,
         value: null,
-        error:
-          "Informe uma URL de imagem válida iniciando com http:// ou https://.",
+        error: isEn
+          ? "Enter a valid image URL starting with http:// or https://."
+          : "Informe uma URL de imagem válida iniciando com http:// ou https://.",
       };
     }
     return { valid: true, value: trimmed };
@@ -66,8 +74,9 @@ export function validateImageInput(
     return {
       valid: false,
       value: null,
-      error:
-        "Informe uma URL de imagem válida iniciando com http:// ou https://.",
+      error: isEn
+        ? "Enter a valid image URL starting with http:// or https://."
+        : "Informe uma URL de imagem válida iniciando com http:// ou https://.",
     };
   }
 }

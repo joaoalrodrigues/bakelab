@@ -1,11 +1,33 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, setLocalePreferenceCookie } from "@/lib/auth";
 import { toStoredCategory } from "@/lib/categories";
 import { detectRecipeContentLocale } from "@/lib/language-detect";
-import { isAppLocale, type AppLocale } from "@/i18n/routing";
+import {
+  DEFAULT_APP_LOCALE,
+  isAppLocale,
+  LOCALE_COOKIE_NAME,
+  type AppLocale,
+} from "@/i18n/routing";
+
+async function getActionLocale(userLocale?: string | null): Promise<AppLocale> {
+  try {
+    const cookieStore = await cookies();
+    const raw = cookieStore.get(LOCALE_COOKIE_NAME)?.value;
+    if (isAppLocale(raw)) return raw;
+  } catch {
+    // Ignore outside request context (e.g., unit tests).
+  }
+  if (isAppLocale(userLocale)) return userLocale;
+  return DEFAULT_APP_LOCALE;
+}
+
+function tErr(locale: AppLocale, pt: string, en: string): string {
+  return locale === "en" ? en : pt;
+}
 import {
   canUseCostFeatures,
   isDemoPlanSwitcherEnabled,
@@ -67,29 +89,52 @@ export interface ActionResult<T = undefined> {
   data?: T;
 }
 
-function validateRecipePayload(payload: CommitRecipePayload): string | null {
+function validateRecipePayload(
+  payload: CommitRecipePayload,
+  locale: AppLocale = "pt"
+): string | null {
   if (!payload.title || payload.title.trim().length < 2) {
-    return "Informe um título com pelo menos 2 caracteres.";
+    return tErr(
+      locale,
+      "Informe um título com pelo menos 2 caracteres.",
+      "Enter a title with at least 2 characters."
+    );
   }
   if (!payload.category || payload.category.trim().length === 0) {
-    return "Selecione ou informe uma categoria.";
+    return tErr(
+      locale,
+      "Selecione ou informe uma categoria.",
+      "Select or enter a category."
+    );
   }
   if (!payload.commitMessage || payload.commitMessage.trim().length < 3) {
-    return "Descreva a nota da revisão (o que mudou na receita) com pelo menos 3 caracteres.";
+    return tErr(
+      locale,
+      "Descreva a nota da revisão (o que mudou na receita) com pelo menos 3 caracteres.",
+      "Describe the revision note (what changed) with at least 3 characters."
+    );
   }
 
   const validIngredients = payload.ingredients.filter(
     (ing) => ing.name.trim().length > 0
   );
   if (validIngredients.length === 0) {
-    return "Adicione pelo menos um ingrediente à fórmula.";
+    return tErr(
+      locale,
+      "Adicione pelo menos um ingrediente à fórmula.",
+      "Add at least one ingredient to the formula."
+    );
   }
 
   const hasInvalidWeight = validIngredients.some(
     (ing) => !Number.isFinite(ing.weightGrams) || ing.weightGrams <= 0
   );
   if (hasInvalidWeight) {
-    return "Todos os ingredientes devem ter peso maior que 0 g.";
+    return tErr(
+      locale,
+      "Todos os ingredientes devem ter peso maior que 0 g.",
+      "All ingredients must have a weight greater than 0 g."
+    );
   }
 
   const hasInvalidPrice = validIngredients.some(
@@ -99,7 +144,11 @@ function validateRecipePayload(payload: CommitRecipePayload): string | null {
       (!Number.isFinite(ing.pricePerKg) || ing.pricePerKg < 0)
   );
   if (hasInvalidPrice) {
-    return "O preço por kg dos ingredientes não pode ser negativo.";
+    return tErr(
+      locale,
+      "O preço por kg dos ingredientes não pode ser negativo.",
+      "Ingredient price per kg cannot be negative."
+    );
   }
 
   const hasInvalidGroup = validIngredients.some(
@@ -107,7 +156,11 @@ function validateRecipePayload(payload: CommitRecipePayload): string | null {
       typeof ing.groupName === "string" && ing.groupName.trim().length > 60
   );
   if (hasInvalidGroup) {
-    return "O nome da seção/grupo de um ingrediente deve ter no máximo 60 caracteres.";
+    return tErr(
+      locale,
+      "O nome da seção/grupo de um ingrediente deve ter no máximo 60 caracteres.",
+      "Section/group name must be at most 60 characters."
+    );
   }
 
   const hasInvalidHydrationContribution = validIngredients.some(
@@ -119,7 +172,11 @@ function validateRecipePayload(payload: CommitRecipePayload): string | null {
         ing.hydrationContributionPct > 100)
   );
   if (hasInvalidHydrationContribution) {
-    return "A contribuição de água de um ingrediente deve estar entre 0% e 100%.";
+    return tErr(
+      locale,
+      "A contribuição de água de um ingrediente deve estar entre 0% e 100%.",
+      "An ingredient's water contribution must be between 0% and 100%."
+    );
   }
 
   for (const ing of validIngredients) {
@@ -140,10 +197,18 @@ function validateRecipePayload(payload: CommitRecipePayload): string | null {
         flour < 0 ||
         water < 0
       ) {
-        return `Informe valores válidos de farinha e água para o pré-fermento "${ing.name.trim()}".`;
+        return tErr(
+          locale,
+          `Informe valores válidos de farinha e água para o pré-fermento "${ing.name.trim()}".`,
+          `Enter valid flour and water values for preferment "${ing.name.trim()}".`
+        );
       }
       if (flour + water > ing.weightGrams + 0.01) {
-        return `A soma de farinha e água do pré-fermento "${ing.name.trim()}" não pode exceder seu peso total (${ing.weightGrams} g).`;
+        return tErr(
+          locale,
+          `A soma de farinha e água do pré-fermento "${ing.name.trim()}" não pode exceder seu peso total (${ing.weightGrams} g).`,
+          `Flour plus water for preferment "${ing.name.trim()}" cannot exceed its total weight (${ing.weightGrams} g).`
+        );
       }
     } else if (
       ing.prefermentHydrationPct !== undefined &&
@@ -152,7 +217,11 @@ function validateRecipePayload(payload: CommitRecipePayload): string | null {
         ing.prefermentHydrationPct < 0 ||
         ing.prefermentHydrationPct > 1000)
     ) {
-      return `A hidratação do pré-fermento "${ing.name.trim()}" deve ser maior ou igual a 0%.`;
+      return tErr(
+        locale,
+        `A hidratação do pré-fermento "${ing.name.trim()}" deve ser maior ou igual a 0%.`,
+        `Hydration for preferment "${ing.name.trim()}" must be greater than or equal to 0%.`
+      );
     }
   }
 
@@ -167,8 +236,16 @@ function validateRecipePayload(payload: CommitRecipePayload): string | null {
     });
     if (!hasBaseIngredient) {
       return baseMode === "custom_base"
-        ? "Marque pelo menos um ingrediente na Base Selecionada (100%) ou mude o modo para Massa Total."
-        : "Marque pelo menos um ingrediente como Farinha Base (100%) para calcular a Porcentagem do Padeiro.";
+        ? tErr(
+            locale,
+            "Marque pelo menos um ingrediente na Base Selecionada (100%) ou mude o modo para Massa Total.",
+            "Mark at least one ingredient in the Selected Base (100%) or switch to Total Weight mode."
+          )
+        : tErr(
+            locale,
+            "Marque pelo menos um ingrediente como Farinha Base (100%) para calcular a Porcentagem do Padeiro.",
+            "Mark at least one ingredient as Base Flour (100%) to calculate Baker's Percentage."
+          );
     }
   }
 
@@ -178,7 +255,11 @@ function validateRecipePayload(payload: CommitRecipePayload): string | null {
       !Number.isInteger(payload.yieldUnits) ||
       payload.yieldUnits <= 0
     ) {
-      return "O número de unidades/porções deve ser um número inteiro maior que zero.";
+      return tErr(
+        locale,
+        "O número de unidades/porções deve ser um número inteiro maior que zero.",
+        "Number of units/servings must be a whole number greater than zero."
+      );
     }
   }
 
@@ -190,13 +271,21 @@ function validateRecipePayload(payload: CommitRecipePayload): string | null {
       !Number.isFinite(payload.yieldUnitWeightGrams) ||
       payload.yieldUnitWeightGrams <= 0
     ) {
-      return "O peso por unidade deve ser maior que 0 g.";
+      return tErr(
+        locale,
+        "O peso por unidade deve ser maior que 0 g.",
+        "Weight per unit must be greater than 0 g."
+      );
     }
   }
 
   if (payload.yieldPanSize !== undefined && payload.yieldPanSize !== null) {
     if (payload.yieldPanSize.trim().length > 120) {
-      return "O tamanho da forma deve ter no máximo 120 caracteres.";
+      return tErr(
+        locale,
+        "O tamanho da forma deve ter no máximo 120 caracteres.",
+        "Pan size must be at most 120 characters."
+      );
     }
   }
 
@@ -390,14 +479,19 @@ export async function createRecipeAction(
   payload: CommitRecipePayload
 ): Promise<ActionResult<{ recipeId: string; versionNumber: number }>> {
   const user = await getCurrentUser();
+  const locale = await getActionLocale(user?.locale);
   if (!user) {
     return {
       ok: false,
-      error: "Você precisa estar autenticado para criar uma fórmula.",
+      error: tErr(
+        locale,
+        "Você precisa estar autenticado para criar uma fórmula.",
+        "You must be signed in to create a formula."
+      ),
     };
   }
 
-  const validationError = validateRecipePayload(payload);
+  const validationError = validateRecipePayload(payload, locale);
   if (validationError) {
     return { ok: false, error: validationError };
   }
@@ -489,7 +583,11 @@ export async function createRecipeAction(
     if (err instanceof Error && err.message === "FORK_SOURCE_INVALID") {
       return {
         ok: false,
-        error: "A fórmula original selecionada para fork não existe ou é privada.",
+        error: tErr(
+          locale,
+          "A fórmula original selecionada para fork não existe ou é privada.",
+          "The original formula selected for forking does not exist or is private."
+        ),
       };
     }
     console.error("Erro ao criar receita:", err);
@@ -506,14 +604,19 @@ export async function commitNewVersionAction(
   payload: CommitRecipePayload
 ): Promise<ActionResult<{ recipeId: string; versionNumber: number }>> {
   const user = await getCurrentUser();
+  const locale = await getActionLocale(user?.locale);
   if (!user) {
     return {
       ok: false,
-      error: "Você precisa estar autenticado para editar uma fórmula.",
+      error: tErr(
+        locale,
+        "Você precisa estar autenticado para editar uma fórmula.",
+        "You must be signed in to edit a formula."
+      ),
     };
   }
 
-  const validationError = validateRecipePayload(payload);
+  const validationError = validateRecipePayload(payload, locale);
   if (validationError) {
     return { ok: false, error: validationError };
   }
@@ -619,18 +722,29 @@ export async function commitNewVersionAction(
     return { ok: true, data: result };
   } catch (err) {
     if (err instanceof Error && err.message === "RECIPE_NOT_FOUND") {
-      return { ok: false, error: "Receita não encontrada." };
+      return {
+        ok: false,
+        error: tErr(locale, "Receita não encontrada.", "Recipe not found."),
+      };
     }
     if (err instanceof Error && err.message === "FORBIDDEN") {
       return {
         ok: false,
-        error: "Você não tem permissão para alterar a fórmula de outro usuário.",
+        error: tErr(
+          locale,
+          "Você não tem permissão para alterar a fórmula de outro usuário.",
+          "You do not have permission to edit another user's formula."
+        ),
       };
     }
     console.error("Erro ao criar nova versão:", err);
     return {
       ok: false,
-      error: "Erro ao registrar nova versão no banco de dados.",
+      error: tErr(
+        locale,
+        "Erro ao registrar nova versão no banco de dados.",
+        "Error saving the new version to the database."
+      ),
     };
   }
 }
@@ -642,14 +756,19 @@ export async function addBakeLogAction(
   payload: AddBakeLogPayload
 ): Promise<ActionResult<{ id: string }>> {
   const user = await getCurrentUser();
+  const locale = await getActionLocale(user?.locale);
   if (!user) {
     return {
       ok: false,
-      error: "Entre ou crie uma conta para registrar notas no Diário de Fornada.",
+      error: tErr(
+        locale,
+        "Entre ou crie uma conta para registrar notas no Diário de Fornada.",
+        "Sign in or create an account to log entries in the Bake Diary."
+      ),
     };
   }
 
-  const validation = validateBakeLogPayload(payload);
+  const validation = validateBakeLogPayload(payload, locale);
   if (!validation.ok) {
     return { ok: false, error: validation.error };
   }
@@ -663,7 +782,10 @@ export async function addBakeLogAction(
     });
 
     if (!recipe || (!recipe.isPublic && recipe.authorId !== user.id)) {
-      return { ok: false, error: "Receita não encontrada." };
+      return {
+        ok: false,
+        error: tErr(locale, "Receita não encontrada.", "Recipe not found."),
+      };
     }
 
     if (!canWriteBakeLog(recipe, user.id)) {
@@ -749,7 +871,11 @@ export async function addBakeLogAction(
     console.error("Erro ao adicionar diário de fornada:", err);
     return {
       ok: false,
-      error: "Erro ao salvar registro no Diário de Fornada.",
+      error: tErr(
+        locale,
+        "Erro ao salvar registro no Diário de Fornada.",
+        "Error saving entry in the Bake Diary."
+      ),
     };
   }
 }
@@ -759,10 +885,15 @@ export async function deleteBakeLogAction(
   logId: string
 ): Promise<ActionResult> {
   const user = await getCurrentUser();
+  const locale = await getActionLocale(user?.locale);
   if (!user) {
     return {
       ok: false,
-      error: "Faça login para remover registros do diário.",
+      error: tErr(
+        locale,
+        "Faça login para remover registros do diário.",
+        "Sign in to remove diary entries."
+      ),
     };
   }
 
@@ -777,7 +908,14 @@ export async function deleteBakeLogAction(
     });
 
     if (!log) {
-      return { ok: false, error: "Registro de fornada não encontrado." };
+      return {
+        ok: false,
+        error: tErr(
+          locale,
+          "Registro de fornada não encontrado.",
+          "Bake diary entry not found."
+        ),
+      };
     }
 
     if (
@@ -788,7 +926,11 @@ export async function deleteBakeLogAction(
     ) {
       return {
         ok: false,
-        error: "Você só pode remover registros do seu próprio diário.",
+        error: tErr(
+          locale,
+          "Você só pode remover registros do seu próprio diário.",
+          "You can only remove entries from your own diary."
+        ),
       };
     }
 
@@ -800,7 +942,11 @@ export async function deleteBakeLogAction(
     console.error("Erro ao remover nota de fornada:", err);
     return {
       ok: false,
-      error: "Não foi possível remover o registro do diário.",
+      error: tErr(
+        locale,
+        "Não foi possível remover o registro do diário.",
+        "Could not remove the diary entry."
+      ),
     };
   }
 }
@@ -810,14 +956,19 @@ export async function addRecipeCommentAction(
   payload: { body: string }
 ): Promise<ActionResult<{ comment: RecipeCommentEntry }>> {
   const user = await getCurrentUser();
+  const locale = await getActionLocale(user?.locale);
   if (!user) {
     return {
       ok: false,
-      error: "Entre ou crie uma conta para comentar nesta fórmula.",
+      error: tErr(
+        locale,
+        "Entre ou crie uma conta para comentar nesta fórmula.",
+        "Sign in or create an account to comment on this formula."
+      ),
     };
   }
 
-  const bodyCheck = validateRecipeCommentBody(payload?.body);
+  const bodyCheck = validateRecipeCommentBody(payload?.body, locale);
   if (!bodyCheck.ok) {
     return { ok: false, error: bodyCheck.error };
   }
@@ -829,7 +980,10 @@ export async function addRecipeCommentAction(
     });
 
     if (!recipe || !canWriteRecipeComment(recipe, user.id)) {
-      return { ok: false, error: "Receita não encontrada." };
+      return {
+        ok: false,
+        error: tErr(locale, "Receita não encontrada.", "Recipe not found."),
+      };
     }
 
     const recentWindowStart = new Date(Date.now() - 8000);
@@ -846,7 +1000,11 @@ export async function addRecipeCommentAction(
     if (duplicate) {
       return {
         ok: false,
-        error: "Este comentário acabou de ser publicado.",
+        error: tErr(
+          locale,
+          "Este comentário acabou de ser publicado.",
+          "This comment was just posted."
+        ),
       };
     }
 
@@ -887,7 +1045,11 @@ export async function addRecipeCommentAction(
     console.error("Erro ao adicionar comentário na receita:", err);
     return {
       ok: false,
-      error: "Erro ao publicar comentário na fórmula.",
+      error: tErr(
+        locale,
+        "Erro ao publicar comentário na fórmula.",
+        "Error posting comment on the formula."
+      ),
     };
   }
 }
@@ -897,10 +1059,15 @@ export async function deleteRecipeCommentAction(
   commentId: string
 ): Promise<ActionResult> {
   const user = await getCurrentUser();
+  const locale = await getActionLocale(user?.locale);
   if (!user) {
     return {
       ok: false,
-      error: "Faça login para remover comentários.",
+      error: tErr(
+        locale,
+        "Faça login para remover comentários.",
+        "Sign in to delete comments."
+      ),
     };
   }
 
@@ -915,7 +1082,10 @@ export async function deleteRecipeCommentAction(
     });
 
     if (!comment) {
-      return { ok: false, error: "Comentário não encontrado." };
+      return {
+        ok: false,
+        error: tErr(locale, "Comentário não encontrado.", "Comment not found."),
+      };
     }
 
     if (
@@ -929,8 +1099,11 @@ export async function deleteRecipeCommentAction(
     ) {
       return {
         ok: false,
-        error:
+        error: tErr(
+          locale,
           "Você só pode remover seus próprios comentários ou comentários nas suas fórmulas.",
+          "You can only delete your own comments or comments on your formulas."
+        ),
       };
     }
 
@@ -941,7 +1114,11 @@ export async function deleteRecipeCommentAction(
     console.error("Erro ao remover comentário:", err);
     return {
       ok: false,
-      error: "Não foi possível remover o comentário.",
+      error: tErr(
+        locale,
+        "Não foi possível remover o comentário.",
+        "Could not delete comment."
+      ),
     };
   }
 }
@@ -950,10 +1127,15 @@ export async function deleteRecipeAction(
   recipeId: string
 ): Promise<ActionResult> {
   const user = await getCurrentUser();
+  const locale = await getActionLocale(user?.locale);
   if (!user) {
     return {
       ok: false,
-      error: "Você precisa estar autenticado para excluir uma receita.",
+      error: tErr(
+        locale,
+        "Você precisa estar autenticado para excluir uma receita.",
+        "You must be signed in to delete a recipe."
+      ),
     };
   }
 
@@ -964,13 +1146,20 @@ export async function deleteRecipeAction(
     });
 
     if (!existing) {
-      return { ok: false, error: "Receita não encontrada." };
+      return {
+        ok: false,
+        error: tErr(locale, "Receita não encontrada.", "Recipe not found."),
+      };
     }
 
     if (existing.authorId !== user.id) {
       return {
         ok: false,
-        error: "Você não tem permissão para excluir a receita de outro usuário.",
+        error: tErr(
+          locale,
+          "Você não tem permissão para excluir a receita de outro usuário.",
+          "You do not have permission to delete another user's recipe."
+        ),
       };
     }
 
@@ -984,7 +1173,11 @@ export async function deleteRecipeAction(
     console.error("Erro ao excluir receita:", err);
     return {
       ok: false,
-      error: "Não foi possível excluir a receita.",
+      error: tErr(
+        locale,
+        "Não foi possível excluir a receita.",
+        "Could not delete recipe."
+      ),
     };
   }
 }
@@ -1000,10 +1193,15 @@ export async function updateRecipeMetadataAction(
   payload: UpdateRecipeMetadataPayload
 ): Promise<ActionResult<{ title: string; category: string; contentLocale: AppLocale }>> {
   const user = await getCurrentUser();
+  const locale = await getActionLocale(user?.locale);
   if (!user) {
     return {
       ok: false,
-      error: "Você precisa estar autenticado para renomear ou recategorizar.",
+      error: tErr(
+        locale,
+        "Você precisa estar autenticado para renomear ou recategorizar.",
+        "You must be signed in to rename or recategorize."
+      ),
     };
   }
 
@@ -1016,14 +1214,22 @@ export async function updateRecipeMetadataAction(
   if (cleanTitle.length < 2) {
     return {
       ok: false,
-      error: "Informe um título com pelo menos 2 caracteres.",
+      error: tErr(
+        locale,
+        "Informe um título com pelo menos 2 caracteres.",
+        "Enter a title with at least 2 characters."
+      ),
     };
   }
 
   if (cleanCategory.length === 0) {
     return {
       ok: false,
-      error: "Selecione ou informe uma categoria.",
+      error: tErr(
+        locale,
+        "Selecione ou informe uma categoria.",
+        "Select or enter a category."
+      ),
     };
   }
 
@@ -1034,13 +1240,20 @@ export async function updateRecipeMetadataAction(
     });
 
     if (!existing) {
-      return { ok: false, error: "Receita não encontrada." };
+      return {
+        ok: false,
+        error: tErr(locale, "Receita não encontrada.", "Recipe not found."),
+      };
     }
 
     if (existing.authorId !== user.id) {
       return {
         ok: false,
-        error: "Você só pode renomear ou recategorizar receitas criadas por você.",
+        error: tErr(
+          locale,
+          "Você só pode renomear ou recategorizar receitas criadas por você.",
+          "You can only rename or recategorize recipes you created."
+        ),
       };
     }
 
@@ -1076,7 +1289,11 @@ export async function updateRecipeMetadataAction(
     console.error("Erro ao atualizar nome/categoria da receita:", err);
     return {
       ok: false,
-      error: "Não foi possível atualizar o título ou a categoria da receita.",
+      error: tErr(
+        locale,
+        "Não foi possível atualizar o título ou a categoria da receita.",
+        "Could not update recipe title or category."
+      ),
     };
   }
 }
@@ -1085,20 +1302,35 @@ export async function toggleFollowAction(
   targetUserId: string
 ): Promise<ActionResult<{ following: boolean; followersCount: number }>> {
   const user = await getCurrentUser();
+  const locale = await getActionLocale(user?.locale);
   if (!user) {
     return {
       ok: false,
-      error: "Você precisa estar autenticado para seguir outros padeiros.",
+      error: tErr(
+        locale,
+        "Você precisa estar autenticado para seguir outros padeiros.",
+        "You must be signed in to follow other bakers."
+      ),
     };
   }
 
   const cleanTargetId = targetUserId?.trim() ?? "";
   if (!cleanTargetId) {
-    return { ok: false, error: "Usuário inválido." };
+    return {
+      ok: false,
+      error: tErr(locale, "Usuário inválido.", "Invalid user."),
+    };
   }
 
   if (cleanTargetId === user.id) {
-    return { ok: false, error: "Você não pode seguir a si mesmo." };
+    return {
+      ok: false,
+      error: tErr(
+        locale,
+        "Você não pode seguir a si mesmo.",
+        "You cannot follow yourself."
+      ),
+    };
   }
 
   try {
@@ -1108,7 +1340,10 @@ export async function toggleFollowAction(
     });
 
     if (!targetUser) {
-      return { ok: false, error: "Usuário não encontrado." };
+      return {
+        ok: false,
+        error: tErr(locale, "Usuário não encontrado.", "User not found."),
+      };
     }
 
     const result = await prisma.$transaction(async (tx) => {
@@ -1157,7 +1392,11 @@ export async function toggleFollowAction(
     console.error("Erro ao alternar follow de usuário:", err);
     return {
       ok: false,
-      error: "Não foi possível atualizar o status de seguidor.",
+      error: tErr(
+        locale,
+        "Não foi possível atualizar o status de seguidor.",
+        "Could not update follow status."
+      ),
     };
   }
 }
@@ -1166,16 +1405,24 @@ export async function toggleRecipeLikeAction(
   recipeId: string
 ): Promise<ActionResult<{ liked: boolean; likesCount: number }>> {
   const user = await getCurrentUser();
+  const locale = await getActionLocale(user?.locale);
   if (!user) {
     return {
       ok: false,
-      error: "Você precisa estar autenticado para curtir receitas.",
+      error: tErr(
+        locale,
+        "Você precisa estar autenticado para curtir receitas.",
+        "You must be signed in to like recipes."
+      ),
     };
   }
 
   const cleanRecipeId = recipeId?.trim() ?? "";
   if (!cleanRecipeId) {
-    return { ok: false, error: "Receita inválida." };
+    return {
+      ok: false,
+      error: tErr(locale, "Receita inválida.", "Invalid recipe."),
+    };
   }
 
   try {
@@ -1185,7 +1432,10 @@ export async function toggleRecipeLikeAction(
     });
 
     if (!recipe || (!recipe.isPublic && recipe.authorId !== user.id)) {
-      return { ok: false, error: "Receita não encontrada." };
+      return {
+        ok: false,
+        error: tErr(locale, "Receita não encontrada.", "Recipe not found."),
+      };
     }
 
     const result = await prisma.$transaction(async (tx) => {
@@ -1234,7 +1484,11 @@ export async function toggleRecipeLikeAction(
     console.error("Erro ao alternar curtida na receita:", err);
     return {
       ok: false,
-      error: "Não foi possível atualizar a curtida da receita.",
+      error: tErr(
+        locale,
+        "Não foi possível atualizar a curtida da receita.",
+        "Could not update recipe like."
+      ),
     };
   }
 }
@@ -1248,7 +1502,10 @@ const MAX_BIO_LENGTH = 300;
 const MAX_AVATAR_URL_LENGTH = 500;
 const MAX_AVATAR_DATA_URL_LENGTH = 350_000;
 
-function validateAvatarUrl(raw: string): {
+function validateAvatarUrl(
+  raw: string,
+  locale: AppLocale = "pt"
+): {
   valid: boolean;
   value: string | null;
   error?: string;
@@ -1256,7 +1513,8 @@ function validateAvatarUrl(raw: string): {
   return validateImageInput(raw, {
     maxDataUrlLength: MAX_AVATAR_DATA_URL_LENGTH,
     maxHttpUrlLength: MAX_AVATAR_URL_LENGTH,
-    label: "do avatar",
+    label: locale === "en" ? "for the avatar" : "do avatar",
+    locale,
   });
 }
 
@@ -1264,14 +1522,19 @@ export async function updateProfileAction(
   payload: UpdateProfilePayload
 ): Promise<ActionResult<{ avatarUrl: string | null; bio: string | null }>> {
   const user = await getCurrentUser();
+  const locale = await getActionLocale(user?.locale);
   if (!user) {
     return {
       ok: false,
-      error: "Você precisa estar autenticado para atualizar seu perfil.",
+      error: tErr(
+        locale,
+        "Você precisa estar autenticado para atualizar seu perfil.",
+        "You must be signed in to update your profile."
+      ),
     };
   }
 
-  const avatarCheck = validateAvatarUrl(payload.avatarUrl ?? "");
+  const avatarCheck = validateAvatarUrl(payload.avatarUrl ?? "", locale);
   if (!avatarCheck.valid) {
     return { ok: false, error: avatarCheck.error };
   }
@@ -1280,7 +1543,11 @@ export async function updateProfileAction(
   if (cleanBio.length > MAX_BIO_LENGTH) {
     return {
       ok: false,
-      error: `A bio deve ter no máximo ${MAX_BIO_LENGTH} caracteres.`,
+      error: tErr(
+        locale,
+        `A bio deve ter no máximo ${MAX_BIO_LENGTH} caracteres.`,
+        `Bio must be at most ${MAX_BIO_LENGTH} characters.`
+      ),
     };
   }
 
@@ -1304,7 +1571,11 @@ export async function updateProfileAction(
     console.error("Erro ao atualizar perfil do usuário:", err);
     return {
       ok: false,
-      error: "Não foi possível salvar as alterações do perfil.",
+      error: tErr(
+        locale,
+        "Não foi possível salvar as alterações do perfil.",
+        "Could not save profile changes."
+      ),
     };
   }
 }
@@ -1314,10 +1585,15 @@ export async function updateRecipeVisibilityAction(
   isPublic: boolean
 ): Promise<ActionResult<{ isPublic: boolean }>> {
   const user = await getCurrentUser();
+  const locale = await getActionLocale(user?.locale);
   if (!user) {
     return {
       ok: false,
-      error: "Você precisa estar autenticado para alterar a visibilidade.",
+      error: tErr(
+        locale,
+        "Você precisa estar autenticado para alterar a visibilidade.",
+        "You must be signed in to change visibility."
+      ),
     };
   }
 
@@ -1328,13 +1604,20 @@ export async function updateRecipeVisibilityAction(
     });
 
     if (!existing) {
-      return { ok: false, error: "Receita não encontrada." };
+      return {
+        ok: false,
+        error: tErr(locale, "Receita não encontrada.", "Recipe not found."),
+      };
     }
 
     if (existing.authorId !== user.id) {
       return {
         ok: false,
-        error: "Apenas o autor da fórmula pode alterar a visibilidade.",
+        error: tErr(
+          locale,
+          "Apenas o autor da fórmula pode alterar a visibilidade.",
+          "Only the formula author can change visibility."
+        ),
       };
     }
 
@@ -1351,7 +1634,11 @@ export async function updateRecipeVisibilityAction(
     console.error("Erro ao alterar visibilidade da receita:", err);
     return {
       ok: false,
-      error: "Não foi possível alterar a visibilidade da receita.",
+      error: tErr(
+        locale,
+        "Não foi possível alterar a visibilidade da receita.",
+        "Could not update recipe visibility."
+      ),
     };
   }
 }
@@ -1363,8 +1650,16 @@ export async function searchUsersByHandleAction(
     const users = await searchUsersByHandle(rawQuery, 6);
     return { ok: true, data: users };
   } catch (err) {
+    const locale = await getActionLocale();
     console.error("Erro ao buscar usuários por @handle:", err);
-    return { ok: false, error: "Não foi possível buscar padeiros agora." };
+    return {
+      ok: false,
+      error: tErr(
+        locale,
+        "Não foi possível buscar padeiros agora.",
+        "Could not search bakers right now."
+      ),
+    };
   }
 }
 
@@ -1372,10 +1667,15 @@ export async function updateUserCurrencyAction(
   rawCurrency: string
 ): Promise<ActionResult<{ currency: CurrencyCode }>> {
   const user = await getCurrentUser();
+  const locale = await getActionLocale(user?.locale);
   if (!user) {
     return {
       ok: false,
-      error: "Você precisa estar autenticado para alterar sua moeda.",
+      error: tErr(
+        locale,
+        "Você precisa estar autenticado para alterar sua moeda.",
+        "You must be signed in to change your currency."
+      ),
     };
   }
 
@@ -1384,7 +1684,11 @@ export async function updateUserCurrencyAction(
   if (!match) {
     return {
       ok: false,
-      error: "Moeda inválida. Escolha uma das moedas suportadas.",
+      error: tErr(
+        locale,
+        "Moeda inválida. Escolha uma das moedas suportadas.",
+        "Invalid currency. Choose one of the supported currencies."
+      ),
     };
   }
 
@@ -1402,7 +1706,11 @@ export async function updateUserCurrencyAction(
     console.error("Erro ao atualizar moeda do usuário:", err);
     return {
       ok: false,
-      error: "Não foi possível salvar a moeda escolhida.",
+      error: tErr(
+        locale,
+        "Não foi possível salvar a moeda escolhida.",
+        "Could not save selected currency."
+      ),
     };
   }
 }
@@ -1457,25 +1765,37 @@ export async function updateUserOnlyMyLanguageAction(
 export async function updateUserPlanAction(
   rawPlan: string
 ): Promise<ActionResult<{ plan: UserPlan }>> {
+  const user = await getCurrentUser();
+  const locale = await getActionLocale(user?.locale);
   if (!isDemoPlanSwitcherEnabled()) {
     return {
       ok: false,
-      error: "A troca manual de plano está desabilitada neste ambiente.",
+      error: tErr(
+        locale,
+        "A troca manual de plano está desabilitada neste ambiente.",
+        "Manual plan switching is disabled in this environment."
+      ),
     };
   }
 
-  const user = await getCurrentUser();
   if (!user) {
     return {
       ok: false,
-      error: "Você precisa estar autenticado para alterar o plano.",
+      error: tErr(
+        locale,
+        "Você precisa estar autenticado para alterar o plano.",
+        "You must be signed in to change your plan."
+      ),
     };
   }
 
   const upper = (rawPlan ?? "").trim().toUpperCase();
   const match = USER_PLANS.find((p) => p === upper);
   if (!match) {
-    return { ok: false, error: "Plano inválido." };
+    return {
+      ok: false,
+      error: tErr(locale, "Plano inválido.", "Invalid plan."),
+    };
   }
 
   try {
@@ -1492,7 +1812,11 @@ export async function updateUserPlanAction(
     console.error("Erro ao atualizar plano do usuário:", err);
     return {
       ok: false,
-      error: "Não foi possível atualizar o plano da conta.",
+      error: tErr(
+        locale,
+        "Não foi possível atualizar o plano da conta.",
+        "Could not update account plan."
+      ),
     };
   }
 }
@@ -1509,23 +1833,38 @@ export async function updateRecipePricesAction(
   items: UpdateRecipePriceItemInput[]
 ): Promise<ActionResult> {
   const user = await getCurrentUser();
+  const locale = await getActionLocale(user?.locale);
   if (!user) {
     return {
       ok: false,
-      error: "Você precisa estar autenticado para atualizar os preços.",
+      error: tErr(
+        locale,
+        "Você precisa estar autenticado para atualizar os preços.",
+        "You must be signed in to update prices."
+      ),
     };
   }
 
   if (!canUseCostFeatures(user.plan)) {
     return {
       ok: false,
-      error:
+      error: tErr(
+        locale,
         "A precificação e atualização de custos estão disponíveis apenas no plano PRO.",
+        "Pricing and cost updates are available only on the PRO plan."
+      ),
     };
   }
 
   if (!Array.isArray(items) || items.length === 0) {
-    return { ok: false, error: "Nenhum ingrediente informado." };
+    return {
+      ok: false,
+      error: tErr(
+        locale,
+        "Nenhum ingrediente informado.",
+        "No ingredients provided."
+      ),
+    };
   }
 
   for (const item of items) {
@@ -1536,7 +1875,11 @@ export async function updateRecipePricesAction(
     ) {
       return {
         ok: false,
-        error: "O preço por kg dos ingredientes não pode ser negativo.",
+        error: tErr(
+          locale,
+          "O preço por kg dos ingredientes não pode ser negativo.",
+          "Ingredient price per kg cannot be negative."
+        ),
       };
     }
   }
@@ -1642,18 +1985,29 @@ export async function updateRecipePricesAction(
     return { ok: true };
   } catch (err) {
     if (err instanceof Error && err.message === "RECIPE_NOT_FOUND") {
-      return { ok: false, error: "Receita não encontrada." };
+      return {
+        ok: false,
+        error: tErr(locale, "Receita não encontrada.", "Recipe not found."),
+      };
     }
     if (err instanceof Error && err.message === "FORBIDDEN") {
       return {
         ok: false,
-        error: "Apenas o autor da fórmula pode atualizar os preços.",
+        error: tErr(
+          locale,
+          "Apenas o autor da fórmula pode atualizar os preços.",
+          "Only the formula author can update prices."
+        ),
       };
     }
     console.error("Erro ao atualizar preços da receita:", err);
     return {
       ok: false,
-      error: "Não foi possível salvar os preços da receita.",
+      error: tErr(
+        locale,
+        "Não foi possível salvar os preços da receita.",
+        "Could not save recipe prices."
+      ),
     };
   }
 }
@@ -1680,18 +2034,26 @@ export async function upsertCatalogIngredientAction(
   }>
 > {
   const user = await getCurrentUser();
+  const locale = await getActionLocale(user?.locale);
   if (!user) {
     return {
       ok: false,
-      error: "Você precisa estar autenticado para gerenciar seus insumos.",
+      error: tErr(
+        locale,
+        "Você precisa estar autenticado para gerenciar seus insumos.",
+        "You must be signed in to manage your ingredients."
+      ),
     };
   }
 
   if (user.plan !== "PRO") {
     return {
       ok: false,
-      error:
+      error: tErr(
+        locale,
         "O catálogo global de insumos está disponível apenas no plano PRO.",
+        "The global ingredient catalog is available only on the PRO plan."
+      ),
     };
   }
 
@@ -1699,7 +2061,11 @@ export async function upsertCatalogIngredientAction(
   if (cleanName.length < 1 || cleanName.length > 100) {
     return {
       ok: false,
-      error: "Informe o nome do ingrediente (entre 1 e 100 caracteres).",
+      error: tErr(
+        locale,
+        "Informe o nome do ingrediente (entre 1 e 100 caracteres).",
+        "Enter the ingredient name (between 1 and 100 characters)."
+      ),
     };
   }
 
@@ -1710,7 +2076,11 @@ export async function upsertCatalogIngredientAction(
   if (cleanPrice !== null && (!Number.isFinite(cleanPrice) || cleanPrice < 0)) {
     return {
       ok: false,
-      error: "Informe um preço por kg válido (maior ou igual a 0).",
+      error: tErr(
+        locale,
+        "Informe um preço por kg válido (maior ou igual a 0).",
+        "Enter a valid price per kg (0 or greater)."
+      ),
     };
   }
 
@@ -1725,7 +2095,11 @@ export async function upsertCatalogIngredientAction(
   ) {
     return {
       ok: false,
-      error: "A fração de água deve estar entre 0% e 100%.",
+      error: tErr(
+        locale,
+        "A fração de água deve estar entre 0% e 100%.",
+        "Water fraction must be between 0% and 100%."
+      ),
     };
   }
 
@@ -1741,7 +2115,10 @@ export async function upsertCatalogIngredientAction(
       });
 
       if (!existingById || existingById.userId !== user.id) {
-        return { ok: false, error: "Insumo não encontrado." };
+        return {
+          ok: false,
+          error: tErr(locale, "Insumo não encontrado.", "Ingredient not found."),
+        };
       }
 
       const conflict = await prisma.userIngredientPrice.findUnique({
@@ -1757,7 +2134,11 @@ export async function upsertCatalogIngredientAction(
       if (conflict && conflict.id !== payload.id) {
         return {
           ok: false,
-          error: "Já existe outro insumo cadastrado com esse mesmo nome.",
+          error: tErr(
+            locale,
+            "Já existe outro insumo cadastrado com esse mesmo nome.",
+            "Another ingredient with that same name already exists."
+          ),
         };
       }
 
@@ -1836,7 +2217,11 @@ export async function upsertCatalogIngredientAction(
     console.error("Erro ao salvar insumo no catálogo:", err);
     return {
       ok: false,
-      error: "Não foi possível salvar o insumo no catálogo.",
+      error: tErr(
+        locale,
+        "Não foi possível salvar o insumo no catálogo.",
+        "Could not save ingredient to catalog."
+      ),
     };
   }
 }
@@ -1845,18 +2230,26 @@ export async function deleteCatalogIngredientAction(
   id: string
 ): Promise<ActionResult> {
   const user = await getCurrentUser();
+  const locale = await getActionLocale(user?.locale);
   if (!user) {
     return {
       ok: false,
-      error: "Você precisa estar autenticado para remover insumos.",
+      error: tErr(
+        locale,
+        "Você precisa estar autenticado para remover insumos.",
+        "You must be signed in to remove ingredients."
+      ),
     };
   }
 
   if (user.plan !== "PRO") {
     return {
       ok: false,
-      error:
+      error: tErr(
+        locale,
         "O catálogo global de insumos está disponível apenas no plano PRO.",
+        "The global ingredient catalog is available only on the PRO plan."
+      ),
     };
   }
 
@@ -1867,7 +2260,10 @@ export async function deleteCatalogIngredientAction(
     });
 
     if (!existing || existing.userId !== user.id) {
-      return { ok: false, error: "Insumo não encontrado." };
+      return {
+        ok: false,
+        error: tErr(locale, "Insumo não encontrado.", "Ingredient not found."),
+      };
     }
 
     await prisma.userIngredientPrice.delete({ where: { id } });
@@ -1878,7 +2274,11 @@ export async function deleteCatalogIngredientAction(
     console.error("Erro ao excluir insumo do catálogo:", err);
     return {
       ok: false,
-      error: "Não foi possível remover o insumo do catálogo.",
+      error: tErr(
+        locale,
+        "Não foi possível remover o insumo do catálogo.",
+        "Could not remove ingredient from catalog."
+      ),
     };
   }
 }

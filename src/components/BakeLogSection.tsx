@@ -142,6 +142,7 @@ export function BakeLogSection({
         maxDimension: 1200,
         quality: 0.82,
         maxDataUrlLength: 680_000,
+        locale,
       });
       setPhotoUrl(resizedDataUrl);
     } catch (err) {

@@ -1,0 +1,168 @@
+import assert from "node:assert/strict";
+import {
+  buildHreflangAlternates,
+  buildLocalizedPath,
+  detectLocaleFromAcceptLanguage,
+  resolveInternalPath,
+} from "../../i18n/routing";
+import {
+  expandCategoryFilterValues,
+  findMatchingCategoryValues,
+  normalizeCategoryKey,
+} from "../categories";
+import { detectRecipeContentLocale } from "../language-detect";
+import {
+  expandIngredientSearchTerms,
+  matchesIngredientSearchTerms,
+} from "../ingredient-defaults";
+import {
+  formatEditableNumber,
+  formatLocalizedCurrency,
+  formatLocalizedTempC,
+  parseLocaleNumber,
+} from "../locale-format";
+import { formatGrams, formatPct, formatYieldUnits } from "../formula";
+import {
+  buildBetaInviteUrl,
+  buildPasswordResetUrl,
+  buildSignupConfirmationUrl,
+} from "../email";
+
+function run() {
+  // 1. Accept-Language detection
+  assert.equal(detectLocaleFromAcceptLanguage("pt-BR,pt;q=0.9,en;q=0.8"), "pt");
+  assert.equal(detectLocaleFromAcceptLanguage("pt-PT"), "pt");
+  assert.equal(detectLocaleFromAcceptLanguage("en-US,en;q=0.9"), "en");
+  assert.equal(detectLocaleFromAcceptLanguage("sv-SE,sv;q=0.9"), "en");
+  assert.equal(detectLocaleFromAcceptLanguage("fr-FR;q=0.9,pt-BR;q=0.8"), "pt");
+  assert.equal(detectLocaleFromAcceptLanguage("de-DE,de;q=0.9"), "en");
+  assert.equal(detectLocaleFromAcceptLanguage(null), "en");
+
+  // 2. Translated slug routing
+  assert.equal(buildLocalizedPath("pt", "/"), "/pt");
+  assert.equal(buildLocalizedPath("en", "/"), "/en");
+  assert.equal(buildLocalizedPath("pt", "/explorar?q=levain"), "/pt/explorar?q=levain");
+  assert.equal(buildLocalizedPath("en", "/explorar?q=levain"), "/en/explore?q=levain");
+  assert.equal(buildLocalizedPath("pt", "/recipes/abc123?v=2"), "/pt/receitas/abc123?v=2");
+  assert.equal(buildLocalizedPath("en", "/recipes/abc123?v=2"), "/en/recipes/abc123?v=2");
+  assert.equal(buildLocalizedPath("pt", "/recipes/abc123/edit"), "/pt/receitas/abc123/editar");
+  assert.equal(buildLocalizedPath("en", "/recipes/abc123/edit"), "/en/recipes/abc123/edit");
+  assert.equal(buildLocalizedPath("pt", "/recipes/new"), "/pt/receitas/nova");
+  assert.equal(buildLocalizedPath("en", "/recipes/new"), "/en/recipes/new");
+  assert.equal(buildLocalizedPath("pt", "/perfil/clara"), "/pt/perfil/clara");
+  assert.equal(buildLocalizedPath("en", "/perfil/clara"), "/en/profile/clara");
+  assert.equal(buildLocalizedPath("en", "/conta"), "/en/account");
+  assert.equal(buildLocalizedPath("pt", "/insumos"), "/pt/insumos");
+  assert.equal(buildLocalizedPath("en", "/insumos"), "/en/ingredients");
+  assert.equal(buildLocalizedPath("en", "/cadastro"), "/en/signup");
+  assert.equal(buildLocalizedPath("en", "/confirmar-cadastro?token=xyz"), "/en/confirm-signup?token=xyz");
+  assert.equal(buildLocalizedPath("en", "/esqueci-senha"), "/en/forgot-password");
+  assert.equal(buildLocalizedPath("en", "/redefinir-senha?token=xyz"), "/en/reset-password?token=xyz");
+  assert.equal(buildLocalizedPath("en", "/termos"), "/en/terms");
+  assert.equal(buildLocalizedPath("en", "/privacidade"), "/en/privacy");
+  // Trailing slash stripped
+  assert.equal(buildLocalizedPath("pt", "/explorar/"), "/pt/explorar");
+
+  assert.equal(resolveInternalPath("/en/explore"), "/explorar");
+  assert.equal(resolveInternalPath("/pt/receitas/abc123"), "/recipes/abc123");
+  assert.equal(resolveInternalPath("/pt/receitas/abc123/editar"), "/recipes/abc123/edit");
+  assert.equal(resolveInternalPath("/en/profile/clara"), "/perfil/clara");
+  assert.equal(resolveInternalPath("/en/recipes/new"), "/recipes/new");
+
+  const hreflang = buildHreflangAlternates("/explorar");
+  assert.equal(hreflang.languages["pt-BR"], "/pt/explorar");
+  assert.equal(hreflang.languages.en, "/en/explore");
+
+  // 3. Category keys
+  assert.equal(normalizeCategoryKey("Fermentação Natural"), "sourdough");
+  assert.equal(normalizeCategoryKey("Sourdough"), "sourdough");
+  assert.equal(normalizeCategoryKey("Pães"), "breads");
+  assert.equal(normalizeCategoryKey("Breads"), "breads");
+  assert.equal(normalizeCategoryKey("Bolos & Tortas"), "cakes_tarts");
+  assert.ok(expandCategoryFilterValues("sourdough").includes("Fermentação Natural"));
+  assert.ok(findMatchingCategoryValues("sourdough").includes("sourdough"));
+  assert.ok(findMatchingCategoryValues("fermentacao").includes("sourdough"));
+
+  // 4. Content language detection
+  assert.equal(
+    detectRecipeContentLocale({
+      title: "Pão Campagne Rústico (Levain)",
+      instructions: "Misture as farinhas com a água morna e deixe descansar.",
+      ingredientNames: ["Farinha de Trigo", "Água Filtrada", "Sal Marinho"],
+    }),
+    "pt"
+  );
+  assert.equal(
+    detectRecipeContentLocale({
+      title: "Country Sourdough Boule",
+      instructions: "Mix the bread flour and water, autolyse for 45 minutes, fold and bake.",
+      ingredientNames: ["Bread flour", "Water", "Salt", "Levain"],
+    }),
+    "en"
+  );
+
+  // 5. Cross-language ingredient search
+  const butterTerms = expandIngredientSearchTerms("butter");
+  assert.ok(matchesIngredientSearchTerms("Manteiga Extra Sem Sal", butterTerms));
+  const manteigaTerms = expandIngredientSearchTerms("manteiga");
+  assert.ok(matchesIngredientSearchTerms("Unsalted Butter", manteigaTerms));
+  const flourTerms = expandIngredientSearchTerms("wheat flour");
+  assert.ok(matchesIngredientSearchTerms("Farinha de Trigo T65", flourTerms));
+  const yeastTerms = expandIngredientSearchTerms("instant dry yeast");
+  assert.ok(matchesIngredientSearchTerms("Fermento Biológico Seco", yeastTerms));
+
+  // 6. Locale-aware number parsing & formatting
+  assert.equal(parseLocaleNumber("68,5", "pt"), 68.5);
+  assert.equal(parseLocaleNumber("1.250,5", "pt"), 1250.5);
+  assert.equal(parseLocaleNumber("1.250", "pt"), 1250);
+  assert.equal(parseLocaleNumber("68.5", "en"), 68.5);
+  assert.equal(parseLocaleNumber("1,250.5", "en"), 1250.5);
+  assert.equal(parseLocaleNumber("1,250", "en"), 1250);
+  assert.equal(parseLocaleNumber("", "pt"), null);
+
+  assert.equal(formatEditableNumber(68.5, "pt"), "68,5");
+  assert.equal(formatEditableNumber(68.5, "en"), "68.5");
+
+  assert.equal(formatPct(68, "pt-BR"), "68,0%");
+  assert.equal(formatPct(68, "en-US"), "68.0%");
+  assert.equal(formatGrams(1250, { preferKg: false, locale: "pt-BR" }), "1.250 g");
+  assert.equal(formatGrams(1250, { preferKg: false, locale: "en-US" }), "1,250 g");
+  assert.equal(formatLocalizedTempC(24.5, "pt"), "24,5°C");
+  assert.equal(formatLocalizedTempC(24.5, "en"), "24.5°C");
+  assert.equal(formatYieldUnits(1, "pt-BR"), "1 unidade");
+  assert.equal(formatYieldUnits(2, "pt-BR"), "2 unidades");
+  assert.equal(formatYieldUnits(1, "en-US"), "1 unit");
+  assert.equal(formatYieldUnits(2, "en-US"), "2 units");
+
+  // Currency formatting respects route locale without converting value
+  const ptBrl = formatLocalizedCurrency(42.5, "BRL", "pt");
+  const enBrl = formatLocalizedCurrency(42.5, "BRL", "en");
+  assert.ok(ptBrl.includes("42,50"));
+  assert.ok(enBrl.includes("42.50"));
+
+  // 7. Localized email URLs
+  assert.equal(
+    buildPasswordResetUrl("https://fornolab.app", "tok123", "en"),
+    "https://fornolab.app/en/reset-password?token=tok123"
+  );
+  assert.equal(
+    buildPasswordResetUrl("https://fornolab.app", "tok123", "pt"),
+    "https://fornolab.app/pt/redefinir-senha?token=tok123"
+  );
+  assert.equal(
+    buildSignupConfirmationUrl("https://fornolab.app", "tok456", "en"),
+    "https://fornolab.app/en/confirm-signup?token=tok456"
+  );
+  assert.equal(
+    buildBetaInviteUrl("https://fornolab.app", { locale: "en", inviteCode: "BETA1" }),
+    "https://fornolab.app/en/signup?invite=BETA1"
+  );
+  assert.equal(
+    buildBetaInviteUrl("https://fornolab.app", { locale: "pt", inviteCode: "BETA1" }),
+    "https://fornolab.app/pt/cadastro?invite=BETA1"
+  );
+
+  console.log("i18n.test.ts: ALL PASSED");
+}
+
+run();

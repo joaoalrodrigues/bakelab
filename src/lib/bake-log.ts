@@ -1,5 +1,6 @@
-import { BAKE_OUTCOMES, type BakeOutcome } from "./constants";
+import { BAKE_OUTCOMES, DEFAULT_LOCALE, type BakeOutcome } from "./constants";
 import { validateImageInput } from "./media";
+import { formatLocalizedTempC, parseLocaleNumber } from "./locale-format";
 
 export interface BakeLogEntry {
   id: string;
@@ -120,12 +121,9 @@ function parseOptionalNumber(
   }
 
   if (typeof raw === "string") {
-    const trimmed = raw.trim().replace(",", ".");
-    if (!trimmed) {
-      return { ok: true, value: null };
-    }
-    const parsed = Number(trimmed);
-    if (!Number.isFinite(parsed)) {
+    const parsed = parseLocaleNumber(raw, "pt-BR");
+    if (parsed === null) {
+      if (!raw.trim()) return { ok: true, value: null };
       return { ok: false, error: `${fieldLabel} inválido.` };
     }
     return validateNumberRange(parsed, fieldLabel, min, max, integerOnly);
@@ -314,11 +312,8 @@ export function validateRecipeCommentBody(
   return { ok: true, body: cleanBody };
 }
 
-export function formatTempC(value: number): string {
-  const formatted = Number.isInteger(value)
-    ? String(value)
-    : value.toFixed(1).replace(".", ",");
-  return `${formatted}°C`;
+export function formatTempC(value: number, locale = DEFAULT_LOCALE): string {
+  return formatLocalizedTempC(value, locale);
 }
 
 export function formatBakeMinutes(minutes: number): string {

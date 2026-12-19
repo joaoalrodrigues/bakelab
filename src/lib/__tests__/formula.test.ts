@@ -77,7 +77,8 @@ assert.equal(formatGrams(0.25), "0,25 g");
 assert.equal(formatGrams(1000), "1 kg");
 assert.equal(formatGrams(1186), "1,186 kg");
 assert.equal(formatGrams(1250, { preferKg: true }), "1,25 kg");
-assert.equal(formatGrams(1250, { preferKg: false }), "1250 g");
+assert.equal(formatGrams(1250, { preferKg: false }), "1.250 g");
+assert.equal(formatGrams(1250, { preferKg: false, locale: "en-US" }), "1,250 g");
 assert.equal(formatGrams(1500), "1,5 kg");
 assert.equal(formatGrams(11860), "11,86 kg");
 assert.equal(formatPct(75), "75,0%");
@@ -247,8 +248,12 @@ assert.equal(normalizeCurrency(undefined), DEFAULT_CURRENCY);
 assert.equal(normalizeCurrency("sek"), "SEK");
 assert.equal(normalizeCurrency("BRL"), "BRL");
 assert.equal(normalizeCurrency("INVALID"), "SEK");
-assert.ok(formatCurrency(42.5, "SEK").includes("kr"));
-assert.ok(formatCurrency(42.5, "BRL").includes("R$"));
+assert.ok(
+  formatCurrency(42.5, "SEK").includes("SEK") ||
+    formatCurrency(42.5, "SEK").includes("kr")
+);
+assert.ok(formatCurrency(42.5, "BRL", "pt-BR").includes("R$"));
+assert.ok(formatCurrency(42.5, "BRL", "en-US").includes("42.50"));
 assert.equal(formatCurrency(null, "SEK"), "—");
 assert.ok(formatCurrencyDelta(10, "SEK").startsWith("+"));
 assert.ok(formatCurrencyDelta(-5, "SEK").startsWith("-"));

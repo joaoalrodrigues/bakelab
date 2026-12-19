@@ -1,15 +1,26 @@
 import type { Metadata } from "next";
 import { KeyRound } from "lucide-react";
+import { getTranslations } from "next-intl/server";
 import { prisma } from "@/lib/prisma";
 import { hashSessionToken } from "@/lib/password";
+import { buildHreflangAlternates, type AppLocale } from "@/i18n/routing";
 import { ResetPasswordForm } from "@/components/PasswordResetForms";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Redefinir senha",
-  description: "Crie uma nova senha para sua conta no FornoLab.",
-};
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: AppLocale }>;
+}): Promise<Metadata> {
+  const { locale } = await params;
+  const t = await getTranslations({ locale, namespace: "auth" });
+  return {
+    title: t("resetMetaTitle"),
+    description: t("resetMetaDescription"),
+    alternates: buildHreflangAlternates("/redefinir-senha"),
+  };
+}
 
 interface ResetPasswordPageProps {
   searchParams: Promise<{ token?: string }>;
@@ -18,15 +29,17 @@ interface ResetPasswordPageProps {
 export default async function ResetPasswordPage({
   searchParams,
 }: ResetPasswordPageProps) {
-  const { token: rawToken } = await searchParams;
+  const [{ token: rawToken }, t] = await Promise.all([
+    searchParams,
+    getTranslations("auth"),
+  ]);
   const cleanToken = rawToken?.trim() ?? "";
 
   let isTokenValid = false;
   let invalidReason: string | undefined;
 
   if (!cleanToken) {
-    invalidReason =
-      "Nenhum código de redefinição foi encontrado na URL. Abra o link recebido por e-mail ou solicite um novo.";
+    invalidReason = t("resetInvalidMissing");
   } else {
     try {
       const tokenHash = hashSessionToken(cleanToken);
@@ -39,20 +52,16 @@ export default async function ResetPasswordPage({
       });
 
       if (!record) {
-        invalidReason =
-          "Este link de redefinição é inválido ou já foi substituído por um mais recente.";
+        invalidReason = t("resetInvalidReplaced");
       } else if (record.usedAt !== null) {
-        invalidReason =
-          "Este link de redefinição já foi utilizado. Caso precise trocar novamente, solicite um novo link.";
+        invalidReason = t("resetInvalidUsed");
       } else if (record.expiresAt.getTime() <= Date.now()) {
-        invalidReason =
-          "Este link de redefinição expirou (validade de 1 hora). Solicite um novo link para continuar.";
+        invalidReason = t("resetInvalidExpired");
       } else {
         isTokenValid = true;
       }
     } catch {
-      invalidReason =
-        "Não foi possível validar o link de redefinição agora. Tente novamente em instantes.";
+      invalidReason = t("resetValidateError");
     }
   }
 
@@ -64,12 +73,9 @@ export default async function ResetPasswordPage({
             <KeyRound className="h-5 w-5" />
           </div>
           <h1 className="mt-3 text-xl font-bold tracking-tight text-zinc-900">
-            Criar nova senha
+            {t("resetTitle")}
           </h1>
-          <p className="mt-1 text-sm text-zinc-500">
-            Escolha uma senha forte para voltar a acessar seu caderno no
-            FornoLab.
-          </p>
+          <p className="mt-1 text-sm text-zinc-500">{t("resetSubtitle")}</p>
         </div>
 
         <ResetPasswordForm

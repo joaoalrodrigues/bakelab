@@ -1,29 +1,51 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Wheat } from "lucide-react";
+import { getTranslations } from "next-intl/server";
 import { getCurrentUser } from "@/lib/auth";
 import { sanitizeNextPath } from "@/lib/password";
+import {
+  buildHreflangAlternates,
+  buildLocalizedPath,
+  type AppLocale,
+} from "@/i18n/routing";
 import { SignupForm } from "@/components/AuthForms";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Criar conta",
-  description:
-    "Crie sua conta gratuita no FornoLab para salvar fórmulas, versões e diários de fornada.",
-};
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: AppLocale }>;
+}): Promise<Metadata> {
+  const { locale } = await params;
+  const t = await getTranslations({ locale, namespace: "auth" });
+  return {
+    title: t("signupMetaTitle"),
+    description: t("signupMetaDescription"),
+    alternates: buildHreflangAlternates("/cadastro"),
+  };
+}
 
 interface SignupPageProps {
+  params: Promise<{ locale: AppLocale }>;
   searchParams: Promise<{ next?: string }>;
 }
 
-export default async function SignupPage({ searchParams }: SignupPageProps) {
-  const user = await getCurrentUser();
-  const { next } = await searchParams;
+export default async function SignupPage({
+  params,
+  searchParams,
+}: SignupPageProps) {
+  const [{ locale }, user, { next }, t] = await Promise.all([
+    params,
+    getCurrentUser(),
+    searchParams,
+    getTranslations("auth"),
+  ]);
   const safeNext = sanitizeNextPath(next);
 
   if (user) {
-    redirect(safeNext);
+    redirect(buildLocalizedPath(locale, safeNext));
   }
 
   return (
@@ -34,11 +56,9 @@ export default async function SignupPage({ searchParams }: SignupPageProps) {
             <Wheat className="h-5 w-5" />
           </div>
           <h1 className="mt-3 text-xl font-bold tracking-tight text-zinc-900">
-            Criar sua conta no FornoLab
+            {t("signupTitle")}
           </h1>
-          <p className="mt-1 text-sm text-zinc-500">
-            Comece a organizar suas receitas, porcentagens e revisões em segundos.
-          </p>
+          <p className="mt-1 text-sm text-zinc-500">{t("signupSubtitle")}</p>
         </div>
 
         <SignupForm nextPath={safeNext} />

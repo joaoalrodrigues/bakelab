@@ -1,8 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -13,6 +11,9 @@ import {
   Lock,
   Mail,
 } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+import { Link } from "@/i18n/navigation";
+import type { AppLocale } from "@/i18n/routing";
 import {
   requestPasswordResetAction,
   resetPasswordAction,
@@ -29,6 +30,8 @@ interface ForgotPasswordFormProps {
 export function ForgotPasswordForm({
   isEmailConfigured,
 }: ForgotPasswordFormProps) {
+  const t = useTranslations("auth");
+  const locale = useLocale() as AppLocale;
   const [isPending, startTransition] = useTransition();
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -44,13 +47,9 @@ export function ForgotPasswordForm({
           <div className="flex items-start gap-2.5">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
             <div className="space-y-1.5">
-              <p className="font-semibold">
-                Recuperação de senha temporariamente indisponível
-              </p>
+              <p className="font-semibold">{t("forgotUnavailableTitle")}</p>
               <p className="text-xs leading-relaxed text-amber-900/90">
-                O serviço de envio de e-mails ainda não está ativado neste
-                ambiente, então não é possível enviar links de redefinição no
-                momento.
+                {t("forgotUnavailableBody")}
               </p>
             </div>
           </div>
@@ -61,7 +60,7 @@ export function ForgotPasswordForm({
           className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-stone-300 bg-white px-4 py-2.5 text-sm font-semibold text-zinc-800 transition-colors hover:bg-stone-50"
         >
           <ArrowLeft className="h-4 w-4" />
-          Voltar para o login
+          {t("forgotBackLogin")}
         </Link>
       </div>
     );
@@ -77,13 +76,12 @@ export function ForgotPasswordForm({
           <div className="flex items-start gap-2.5">
             <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" />
             <div className="space-y-1.5">
-              <p className="font-semibold">Verifique sua caixa de entrada</p>
+              <p className="font-semibold">{t("forgotSentTitle")}</p>
               <p className="text-xs leading-relaxed text-emerald-900/90">
                 {submittedMessage}
               </p>
               <p className="text-xs text-emerald-900/80">
-                Confira também a pasta de spam ou promoções caso não encontre o
-                e-mail em alguns minutos.
+                {t("forgotSpamNote")}
               </p>
             </div>
           </div>
@@ -95,7 +93,7 @@ export function ForgotPasswordForm({
             className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-zinc-800"
           >
             <ArrowLeft className="h-4 w-4" />
-            Voltar para o login
+            {t("forgotBackLogin")}
           </Link>
           <button
             type="button"
@@ -105,7 +103,7 @@ export function ForgotPasswordForm({
             }}
             className="inline-flex min-h-[44px] w-full items-center justify-center rounded-lg border border-stone-200 bg-white px-4 py-2 text-xs font-medium text-zinc-600 transition-colors hover:bg-stone-50 hover:text-zinc-900"
           >
-            Tentar outro e-mail
+            {t("forgotTryAnother")}
           </button>
         </div>
       </div>
@@ -117,11 +115,9 @@ export function ForgotPasswordForm({
     setError(null);
 
     startTransition(async () => {
-      const res = await requestPasswordResetAction({ email });
+      const res = await requestPasswordResetAction({ email, locale });
       if (!res.ok || !res.data) {
-        setError(
-          res.error ?? "Não foi possível enviar o link de redefinição agora."
-        );
+        setError(res.error ?? t("forgotErrorFallback"));
         return;
       }
 
@@ -136,7 +132,7 @@ export function ForgotPasswordForm({
           htmlFor="forgot-email"
           className="block text-xs font-semibold text-zinc-700"
         >
-          E-mail cadastrado
+          {t("forgotEmailLabel")}
         </label>
         <div className="mt-1 flex items-center rounded-lg border border-stone-200 bg-stone-50/50 focus-within:border-amber-600 focus-within:bg-white">
           <Mail className="ml-3 h-4 w-4 shrink-0 text-zinc-400" />
@@ -147,7 +143,7 @@ export function ForgotPasswordForm({
             autoComplete="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="voce@exemplo.com"
+            placeholder={t("forgotEmailPlaceholder")}
             className="min-w-0 flex-1 bg-transparent py-2.5 pr-3 pl-2 text-base text-zinc-900 placeholder:text-zinc-400 focus:outline-none sm:py-2 sm:text-sm"
           />
         </div>
@@ -167,19 +163,17 @@ export function ForgotPasswordForm({
         disabled={isPending}
         className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-zinc-800 disabled:opacity-50"
       >
-        <span>
-          {isPending ? "Enviando link..." : "Enviar link de redefinição"}
-        </span>
+        <span>{isPending ? t("forgotSubmitting") : t("forgotSubmit")}</span>
         <ArrowRight className="h-4 w-4" />
       </button>
 
       <p className="text-center text-xs text-zinc-500">
-        Lembrou da senha?{" "}
+        {t("forgotRemembered")}{" "}
         <Link
           href="/login"
           className="font-semibold text-amber-800 hover:underline"
         >
-          Voltar ao login
+          {t("forgotBackLogin")}
         </Link>
       </p>
     </form>
@@ -197,7 +191,8 @@ export function ResetPasswordForm({
   isTokenValid,
   invalidReason,
 }: ResetPasswordFormProps) {
-  const router = useRouter();
+  const t = useTranslations("auth");
+  const locale = useLocale() as AppLocale;
   const [isPending, startTransition] = useTransition();
 
   const [password, setPassword] = useState("");
@@ -216,10 +211,9 @@ export function ResetPasswordForm({
           <div className="flex items-start gap-2.5">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
             <div className="space-y-1">
-              <p className="font-semibold">Link inválido ou expirado</p>
+              <p className="font-semibold">{t("resetInvalidHeading")}</p>
               <p className="text-xs leading-relaxed text-rose-900/90">
-                {invalidReason ??
-                  "Este link de redefinição não é mais válido. Os links expiram após 1 hora e só podem ser usados uma vez."}
+                {invalidReason ?? t("resetInvalidDefault")}
               </p>
             </div>
           </div>
@@ -230,7 +224,7 @@ export function ResetPasswordForm({
             href="/esqueci-senha"
             className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-zinc-800"
           >
-            Solicitar novo link
+            {t("resetRequestNew")}
             <ArrowRight className="h-4 w-4" />
           </Link>
           <Link
@@ -238,7 +232,7 @@ export function ResetPasswordForm({
             className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-stone-300 bg-white px-4 py-2.5 text-sm font-medium text-zinc-700 transition-colors hover:bg-stone-50"
           >
             <ArrowLeft className="h-4 w-4" />
-            Voltar ao login
+            {t("forgotBackLogin")}
           </Link>
         </div>
       </div>
@@ -252,14 +246,14 @@ export function ResetPasswordForm({
     e.preventDefault();
     setError(null);
 
-    const passwordError = validatePasswordStrength(password);
+    const passwordError = validatePasswordStrength(password, locale);
     if (passwordError) {
       setError(passwordError);
       return;
     }
 
     if (password !== confirmPassword) {
-      setError("As senhas informadas não conferem.");
+      setError(t("signupPasswordsMismatch"));
       return;
     }
 
@@ -268,15 +262,15 @@ export function ResetPasswordForm({
         token,
         password,
         confirmPassword,
+        locale,
       });
 
       if (!res.ok || !res.data) {
-        setError(res.error ?? "Não foi possível redefinir sua senha.");
+        setError(res.error ?? t("resetErrorFallback"));
         return;
       }
 
-      router.push(res.data.redirectTo);
-      router.refresh();
+      window.location.assign(res.data.redirectTo);
     });
   };
 
@@ -287,7 +281,7 @@ export function ResetPasswordForm({
           htmlFor="reset-password"
           className="block text-xs font-semibold text-zinc-700"
         >
-          Nova senha
+          {t("resetNewPasswordLabel")}
         </label>
         <div className="mt-1 flex items-center rounded-lg border border-stone-200 bg-stone-50/50 focus-within:border-amber-600 focus-within:bg-white">
           <Lock className="ml-3 h-4 w-4 shrink-0 text-zinc-400" />
@@ -299,14 +293,18 @@ export function ResetPasswordForm({
             autoComplete="new-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder={`Mínimo de ${PASSWORD_MIN_LENGTH} caracteres (letras e números)`}
+            placeholder={t("resetNewPasswordPlaceholder")}
             className="min-w-0 flex-1 bg-transparent py-2.5 pr-1 pl-2 text-base text-zinc-900 placeholder:text-zinc-400 focus:outline-none sm:py-2 sm:text-sm"
           />
           <button
             type="button"
             onClick={() => setShowPassword((prev) => !prev)}
-            aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
-            title={showPassword ? "Ocultar senha" : "Mostrar senha"}
+            aria-label={
+              showPassword ? t("togglePasswordHide") : t("togglePasswordShow")
+            }
+            title={
+              showPassword ? t("togglePasswordHide") : t("togglePasswordShow")
+            }
             className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-r-lg text-zinc-500 transition-colors hover:text-zinc-800 sm:min-h-0 sm:min-w-0 sm:px-3 sm:py-2"
           >
             {showPassword ? (
@@ -317,7 +315,7 @@ export function ResetPasswordForm({
           </button>
         </div>
         <p className="mt-1 text-[11px] text-zinc-500">
-          Use ao menos {PASSWORD_MIN_LENGTH} caracteres com letras e números.
+          {t("signupPasswordHint", { min: PASSWORD_MIN_LENGTH })}
         </p>
       </div>
 
@@ -326,7 +324,7 @@ export function ResetPasswordForm({
           htmlFor="reset-confirm-password"
           className="block text-xs font-semibold text-zinc-700"
         >
-          Confirmar nova senha
+          {t("resetConfirmPasswordLabel")}
         </label>
         <div
           className={`mt-1 flex items-center rounded-lg border bg-stone-50/50 focus-within:bg-white ${
@@ -344,7 +342,7 @@ export function ResetPasswordForm({
             autoComplete="new-password"
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
-            placeholder="Repita sua nova senha"
+            placeholder={t("resetConfirmPasswordPlaceholder")}
             aria-invalid={passwordsMismatch}
             className="min-w-0 flex-1 bg-transparent py-2.5 pr-1 pl-2 text-base text-zinc-900 placeholder:text-zinc-400 focus:outline-none sm:py-2 sm:text-sm"
           />
@@ -353,13 +351,13 @@ export function ResetPasswordForm({
             onClick={() => setShowConfirmPassword((prev) => !prev)}
             aria-label={
               showConfirmPassword
-                ? "Ocultar confirmação de senha"
-                : "Mostrar confirmação de senha"
+                ? t("toggleConfirmPasswordHide")
+                : t("toggleConfirmPasswordShow")
             }
             title={
               showConfirmPassword
-                ? "Ocultar confirmação de senha"
-                : "Mostrar confirmação de senha"
+                ? t("toggleConfirmPasswordHide")
+                : t("toggleConfirmPasswordShow")
             }
             className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-r-lg text-zinc-500 transition-colors hover:text-zinc-800 sm:min-h-0 sm:min-w-0 sm:px-3 sm:py-2"
           >
@@ -372,7 +370,7 @@ export function ResetPasswordForm({
         </div>
         {passwordsMismatch && (
           <p className="mt-1 text-[11px] font-medium text-rose-700">
-            As senhas não conferem.
+            {t("signupPasswordsMismatch")}
           </p>
         )}
       </div>
@@ -391,13 +389,12 @@ export function ResetPasswordForm({
         disabled={isPending}
         className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-zinc-800 disabled:opacity-50"
       >
-        <span>{isPending ? "Salvando nova senha..." : "Salvar nova senha"}</span>
+        <span>{isPending ? t("resetSubmitting") : t("resetSubmit")}</span>
         <ArrowRight className="h-4 w-4" />
       </button>
 
       <p className="text-center text-[11px] text-zinc-500">
-        Por segurança, sessões abertas em outros dispositivos serão encerradas
-        após a troca da senha.
+        {t("resetSecurityNote")}
       </p>
     </form>
   );

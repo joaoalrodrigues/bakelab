@@ -1,16 +1,26 @@
 import type { Metadata } from "next";
 import { MailCheck } from "lucide-react";
+import { getTranslations } from "next-intl/server";
 import { prisma } from "@/lib/prisma";
 import { hashSessionToken } from "@/lib/password";
+import { buildHreflangAlternates, type AppLocale } from "@/i18n/routing";
 import { ConfirmSignupCard } from "@/components/ConfirmSignupCard";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Confirmar cadastro",
-  description:
-    "Confirme seu e-mail para ativar sua conta no FornoLab.",
-};
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: AppLocale }>;
+}): Promise<Metadata> {
+  const { locale } = await params;
+  const t = await getTranslations({ locale, namespace: "auth" });
+  return {
+    title: t("confirmMetaTitle"),
+    description: t("confirmMetaDescription"),
+    alternates: buildHreflangAlternates("/confirmar-cadastro"),
+  };
+}
 
 interface ConfirmSignupPageProps {
   searchParams: Promise<{ token?: string }>;
@@ -19,7 +29,10 @@ interface ConfirmSignupPageProps {
 export default async function ConfirmSignupPage({
   searchParams,
 }: ConfirmSignupPageProps) {
-  const { token: rawToken } = await searchParams;
+  const [{ token: rawToken }, t] = await Promise.all([
+    searchParams,
+    getTranslations("auth"),
+  ]);
   const cleanToken = rawToken?.trim() ?? "";
 
   let isValid = false;
@@ -29,8 +42,7 @@ export default async function ConfirmSignupPage({
     | undefined;
 
   if (!cleanToken) {
-    invalidReason =
-      "Nenhum código de confirmação foi encontrado na URL. Abra o link recebido no seu e-mail ou faça um novo cadastro.";
+    invalidReason = t("confirmMissingToken");
   } else {
     try {
       const tokenHash = hashSessionToken(cleanToken);
@@ -45,11 +57,9 @@ export default async function ConfirmSignupPage({
       });
 
       if (!record) {
-        invalidReason =
-          "Este link de confirmação é inválido, já foi utilizado ou foi substituído por um cadastro mais recente.";
+        invalidReason = t("confirmInvalidUsed");
       } else if (record.expiresAt.getTime() <= Date.now()) {
-        invalidReason =
-          "Este link de confirmação expirou (validade de 24 horas). Preencha o cadastro novamente para receber um novo link.";
+        invalidReason = t("confirmInvalidExpired");
       } else {
         isValid = true;
         pendingAccount = {
@@ -59,8 +69,7 @@ export default async function ConfirmSignupPage({
         };
       }
     } catch {
-      invalidReason =
-        "Não foi possível validar o link de confirmação agora. Tente novamente em instantes.";
+      invalidReason = t("confirmValidateError");
     }
   }
 
@@ -72,11 +81,9 @@ export default async function ConfirmSignupPage({
             <MailCheck className="h-5 w-5" />
           </div>
           <h1 className="mt-3 text-xl font-bold tracking-tight text-zinc-900">
-            Confirmar cadastro
+            {t("confirmTitle")}
           </h1>
-          <p className="mt-1 text-sm text-zinc-500">
-            Ative sua conta confirmando que este e-mail pertence a você.
-          </p>
+          <p className="mt-1 text-sm text-zinc-500">{t("confirmSubtitle")}</p>
         </div>
 
         <ConfirmSignupCard

@@ -8,8 +8,7 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from "react";
-import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname as useRawPathname } from "next/navigation";
 import {
   BookOpen,
   Calendar,
@@ -26,6 +25,9 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+import { Link, useRouter } from "@/i18n/navigation";
+import { getIntlLocale, type AppLocale } from "@/i18n/routing";
 import type { ProfileUserData } from "@/lib/profile-data";
 import { toggleFollowAction, updateProfileAction } from "@/app/actions";
 import { resizeImageFileToDataUrl } from "@/lib/client-image";
@@ -52,8 +54,8 @@ function getInitials(name: string, username: string): string {
   return username.slice(0, 2).toUpperCase();
 }
 
-function formatMemberSincePt(iso: string): string {
-  return new Intl.DateTimeFormat("pt-BR", {
+function formatMemberSince(iso: string, intlLocale: string): string {
+  return new Intl.DateTimeFormat(intlLocale, {
     month: "long",
     year: "numeric",
     timeZone: "UTC",
@@ -66,7 +68,11 @@ export function ProfileSidebar({
   isAuthenticated,
 }: ProfileSidebarProps) {
   const router = useRouter();
-  const pathname = usePathname();
+  const rawPathname = useRawPathname();
+  const locale = useLocale() as AppLocale;
+  const intlLocale = getIntlLocale(locale);
+  const t = useTranslations("profile");
+  const tCommon = useTranslations("common");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [avatarUrl, setAvatarUrl] = useState<string | null>(profile.avatarUrl);
@@ -127,12 +133,12 @@ export function ProfileSidebar({
     if (!file) return;
 
     if (!file.type.startsWith("image/")) {
-      setEditError("Selecione um arquivo de imagem válido (PNG, JPG, WEBP ou GIF).");
+      setEditError(t("avatarInvalidType"));
       return;
     }
 
     if (file.size > 5 * 1024 * 1024) {
-      setEditError("A imagem selecionada excede 5 MB. Escolha um arquivo menor.");
+      setEditError(t("avatarTooLarge"));
       return;
     }
 
@@ -147,7 +153,7 @@ export function ProfileSidebar({
       setPreviewError(false);
     } catch (err) {
       setEditError(
-        err instanceof Error ? err.message : "Não foi possível processar a imagem."
+        err instanceof Error ? err.message : t("avatarProcessError")
       );
     } finally {
       if (fileInputRef.current) {
@@ -168,7 +174,7 @@ export function ProfileSidebar({
       });
 
       if (!res.ok || !res.data) {
-        setEditError(res.error ?? "Não foi possível atualizar seu perfil.");
+        setEditError(res.error ?? t("profileSaveError"));
         return;
       }
 
@@ -176,7 +182,7 @@ export function ProfileSidebar({
       setBio(res.data.bio);
       setImgError(false);
       setIsEditing(false);
-      setSaveFeedback("Perfil atualizado com sucesso.");
+      setSaveFeedback(t("profileSaved"));
       router.refresh();
     });
   };
@@ -186,8 +192,8 @@ export function ProfileSidebar({
     setFollowError(null);
 
     if (!isAuthenticated) {
-      const next = pathname || `/perfil/${profile.username}`;
-      router.push(`/login?next=${encodeURIComponent(next)}`);
+      const next = rawPathname || `/perfil/${profile.username}`;
+      router.push({ pathname: "/login", query: { next } });
       return;
     }
 
@@ -212,12 +218,12 @@ export function ProfileSidebar({
       } else {
         setIsFollowing(prevFollowing);
         setFollowersCount(prevFollowersCount);
-        setFollowError(res.error ?? "Não foi possível atualizar o status.");
+        setFollowError(res.error ?? t("followError"));
       }
     } catch {
       setIsFollowing(prevFollowing);
       setFollowersCount(prevFollowersCount);
-      setFollowError("Não foi possível atualizar o status.");
+      setFollowError(t("followError"));
     } finally {
       setIsFollowBusy(false);
     }
@@ -234,7 +240,7 @@ export function ProfileSidebar({
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={activeAvatarSrc}
-              alt={`Foto de perfil de ${profile.name}`}
+              alt={t("avatarAlt", { name: profile.name })}
               onError={() => {
                 if (isEditing) {
                   setPreviewError(true);
@@ -246,7 +252,7 @@ export function ProfileSidebar({
             />
           ) : (
             <div
-              aria-label={`Iniciais de ${profile.name}`}
+              aria-label={t("initialsAlt", { name: profile.name })}
               className="flex h-full w-full items-center justify-center rounded-full border-2 border-stone-200 bg-gradient-to-br from-zinc-900 via-zinc-800 to-amber-900 font-semibold text-amber-200 shadow-sm"
             >
               <span className="text-2xl tracking-tight lg:text-6xl">
@@ -259,11 +265,11 @@ export function ProfileSidebar({
             <button
               type="button"
               onClick={openEditor}
-              title="Alterar foto ou bio"
+              title={t("changePhotoTitle")}
               className="absolute right-0 bottom-0 flex h-8 w-8 items-center justify-center rounded-full border border-stone-200 bg-white text-zinc-700 shadow-sm transition-colors hover:border-amber-300 hover:bg-amber-50 hover:text-amber-800 lg:right-3 lg:bottom-3 lg:h-10 lg:w-10"
             >
               <Camera className="h-4 w-4" />
-              <span className="sr-only">Alterar foto de perfil</span>
+              <span className="sr-only">{t("changePhotoSr")}</span>
             </button>
           )}
         </div>
@@ -286,13 +292,13 @@ export function ProfileSidebar({
         >
           <div className="flex items-center justify-between">
             <h2 className="text-xs font-semibold uppercase tracking-wide text-zinc-700">
-              Editar perfil
+              {t("editProfile")}
             </h2>
             <button
               type="button"
               onClick={cancelEditor}
               className="rounded-md p-1 text-zinc-400 hover:bg-stone-100 hover:text-zinc-700"
-              aria-label="Fechar edição"
+              aria-label={t("closeEditAria")}
             >
               <X className="h-4 w-4" />
             </button>
@@ -303,7 +309,7 @@ export function ProfileSidebar({
               htmlFor="profile-avatar-url"
               className="block text-xs font-medium text-zinc-700"
             >
-              URL ou foto do avatar
+              {t("avatarLabel")}
             </label>
             <input
               id="profile-avatar-url"
@@ -314,11 +320,9 @@ export function ProfileSidebar({
                 setPreviewError(false);
               }}
               placeholder={
-                isDataUrlDraft
-                  ? "Foto local carregada (digite uma URL para substituir)"
-                  : "https://exemplo.com/minha-foto.jpg"
+                isDataUrlDraft ? t("avatarLocalLoaded") : t("avatarPlaceholder")
               }
-              className="w-full rounded-lg border border-stone-200 bg-stone-50/70 px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:bg-white focus:outline-none"
+              className="w-full rounded-lg border border-stone-200 bg-stone-50/70 px-3 py-2 text-base text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:bg-white focus:outline-none sm:text-xs"
             />
             <div className="flex flex-wrap items-center gap-2 pt-0.5">
               <input
@@ -331,10 +335,10 @@ export function ProfileSidebar({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 sm:min-h-0"
               >
                 <ImageIcon className="h-3.5 w-3.5 text-amber-700" />
-                Escolher foto
+                {t("avatarUpload")}
               </button>
               {avatarDraft.trim().length > 0 && (
                 <button
@@ -343,17 +347,16 @@ export function ProfileSidebar({
                     setAvatarDraft("");
                     setPreviewError(false);
                   }}
-                  className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-rose-700 transition-colors hover:border-rose-200 hover:bg-rose-50"
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-rose-700 transition-colors hover:border-rose-200 hover:bg-rose-50 sm:min-h-0"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                  Remover
+                  {t("avatarRemove")}
                 </button>
               )}
             </div>
             {previewError && (
               <p className="text-[11px] text-amber-700">
-                Não foi possível carregar a prévia dessa URL. Verifique o link
-                da imagem.
+                {t("avatarPreviewError")}
               </p>
             )}
           </div>
@@ -364,7 +367,7 @@ export function ProfileSidebar({
                 htmlFor="profile-bio"
                 className="block text-xs font-medium text-zinc-700"
               >
-                Bio
+                {t("bioLabel")}
               </label>
               <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
                 {bioDraft.length}/{MAX_BIO_LENGTH}
@@ -376,8 +379,8 @@ export function ProfileSidebar({
               maxLength={MAX_BIO_LENGTH}
               value={bioDraft}
               onChange={(e) => setBioDraft(e.target.value)}
-              placeholder="Conte sobre sua trajetória na panificação, estilo de fermentação ou especialidade..."
-              className="w-full resize-none rounded-lg border border-stone-200 bg-stone-50/70 px-3 py-2 text-xs leading-relaxed text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:bg-white focus:outline-none"
+              placeholder={t("bioPlaceholder")}
+              className="w-full resize-none rounded-lg border border-stone-200 bg-stone-50/70 px-3 py-2 text-base leading-relaxed text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:bg-white focus:outline-none sm:text-xs"
             />
           </div>
 
@@ -391,18 +394,18 @@ export function ProfileSidebar({
             <button
               type="submit"
               disabled={isSavePending}
-              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-2 text-xs font-medium text-white shadow-sm transition-colors hover:bg-zinc-800 disabled:opacity-60"
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-2 text-xs font-medium text-white shadow-sm transition-colors hover:bg-zinc-800 disabled:opacity-60 sm:min-h-0"
             >
               <Check className="h-3.5 w-3.5" />
-              {isSavePending ? "Salvando..." : "Salvar alterações"}
+              {isSavePending ? tCommon("saving") : t("saveChanges")}
             </button>
             <button
               type="button"
               onClick={cancelEditor}
               disabled={isSavePending}
-              className="rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 disabled:opacity-60"
+              className="min-h-[44px] rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 disabled:opacity-60 sm:min-h-0"
             >
-              Cancelar
+              {tCommon("cancel")}
             </button>
           </div>
         </form>
@@ -413,10 +416,7 @@ export function ProfileSidebar({
               {bio}
             </p>
           ) : isOwner ? (
-            <p className="text-xs italic text-zinc-400">
-              Adicione uma bio para contar sua história e especialidades na
-              panificação.
-            </p>
+            <p className="text-xs italic text-zinc-400">{t("bioEmptyOwner")}</p>
           ) : null}
 
           {saveFeedback && (
@@ -429,10 +429,10 @@ export function ProfileSidebar({
             <button
               type="button"
               onClick={openEditor}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-zinc-800 shadow-sm transition-colors hover:border-stone-400 hover:bg-stone-50"
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-zinc-800 shadow-sm transition-colors hover:border-stone-400 hover:bg-stone-50 sm:min-h-0"
             >
               <Pencil className="h-3.5 w-3.5 text-amber-700" />
-              Editar perfil
+              {t("editProfile")}
             </button>
           ) : isAuthenticated ? (
             <div className="space-y-1.5">
@@ -440,18 +440,20 @@ export function ProfileSidebar({
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800">
                     <UserCheck className="h-4 w-4 shrink-0" />
-                    <span>Seguindo</span>
+                    <span>{t("following")}</span>
                   </span>
                   <button
                     type="button"
                     onClick={handleToggleFollow}
                     disabled={isFollowBusy}
-                    aria-label={`Deixar de seguir @${profile.username}`}
+                    aria-label={t("unfollowAria", {
+                      username: profile.username,
+                    })}
                     className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm font-medium text-zinc-700 shadow-sm transition-colors hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-60"
                   >
                     <UserMinus className="h-4 w-4 shrink-0" />
                     <span>
-                      {isFollowBusy ? "Atualizando..." : "Deixar de seguir"}
+                      {isFollowBusy ? t("followLoading") : t("unfollow")}
                     </span>
                   </button>
                 </div>
@@ -460,11 +462,11 @@ export function ProfileSidebar({
                   type="button"
                   onClick={handleToggleFollow}
                   disabled={isFollowBusy}
-                  aria-label={`Seguir @${profile.username}`}
+                  aria-label={t("followAria", { username: profile.username })}
                   className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-zinc-800 disabled:opacity-60"
                 >
                   <UserPlus className="h-4 w-4 shrink-0" />
-                  <span>{isFollowBusy ? "Atualizando..." : "Seguir"}</span>
+                  <span>{isFollowBusy ? t("followLoading") : t("follow")}</span>
                 </button>
               )}
               {followError && (
@@ -484,7 +486,7 @@ export function ProfileSidebar({
           <strong className="font-semibold text-zinc-900">
             {followersCount}
           </strong>{" "}
-          {followersCount === 1 ? "seguidor" : "seguidores"}
+          {t("followersLabel", { count: followersCount })}
         </span>
         <span aria-hidden="true" className="text-zinc-300">
           ·
@@ -493,7 +495,7 @@ export function ProfileSidebar({
           <strong className="font-semibold text-zinc-900">
             {profile.followingCount}
           </strong>{" "}
-          seguindo
+          {t("followingLabel")}
         </span>
       </div>
 
@@ -505,9 +507,7 @@ export function ProfileSidebar({
             <strong className="font-medium text-zinc-800">
               {profile.recipesCount}
             </strong>{" "}
-            {profile.recipesCount === 1
-              ? "fórmula pública"
-              : "fórmulas públicas"}
+            {t("publicFormulasLabel", { count: profile.recipesCount })}
           </span>
         </div>
 
@@ -517,15 +517,17 @@ export function ProfileSidebar({
             <strong className="font-medium text-zinc-800">
               {profile.totalLikesReceived}
             </strong>{" "}
-            {profile.totalLikesReceived === 1
-              ? "curtida recebida"
-              : "curtidas recebidas"}
+            {t("likesReceivedLabel", { count: profile.totalLikesReceived })}
           </span>
         </div>
 
         <div className="flex items-center gap-2.5">
           <Calendar className="h-4 w-4 shrink-0 text-zinc-400" />
-          <span>No FornoLab desde {formatMemberSincePt(profile.createdAt)}</span>
+          <span>
+            {t("memberSince", {
+              date: formatMemberSince(profile.createdAt, intlLocale),
+            })}
+          </span>
         </div>
 
         {isOwner && (
@@ -535,7 +537,7 @@ export function ProfileSidebar({
               className="inline-flex items-center gap-2 text-xs font-medium text-zinc-600 transition-colors hover:text-amber-800 hover:underline"
             >
               <Settings className="h-3.5 w-3.5 text-amber-700" />
-              Configurações da conta e privacidade
+              {t("accountSettings")}
             </Link>
           </div>
         )}

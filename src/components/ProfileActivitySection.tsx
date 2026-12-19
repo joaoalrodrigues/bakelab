@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
 import {
   BookPlus,
   Clock,
@@ -9,6 +8,11 @@ import {
   GitCommitHorizontal,
   X,
 } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+import { Link } from "@/i18n/navigation";
+import { getIntlLocale, type AppLocale } from "@/i18n/routing";
+import { normalizeCategoryKey } from "@/lib/categories";
+import { formatShortMonthDate } from "@/lib/locale-format";
 import type {
   ContributionHeatmapData,
   ProfileActivityItem,
@@ -23,49 +27,29 @@ interface ProfileActivitySectionProps {
 
 type ActivityFilter = "all" | ProfileActivityType;
 
-const OUTCOME_BADGE: Record<string, { label: string; className: string }> = {
-  excelente: {
-    label: "Excelente",
-    className: "bg-emerald-50 text-emerald-800 border-emerald-200",
-  },
-  sucesso: {
-    label: "Bom resultado",
-    className: "bg-sky-50 text-sky-800 border-sky-200",
-  },
-  ajuste: {
-    label: "Precisa ajuste",
-    className: "bg-amber-50 text-amber-800 border-amber-200",
-  },
-  falha: {
-    label: "Não deu certo",
-    className: "bg-rose-50 text-rose-800 border-rose-200",
-  },
+const OUTCOME_CLASS: Record<string, string> = {
+  excelente: "bg-emerald-50 text-emerald-800 border-emerald-200",
+  sucesso: "bg-sky-50 text-sky-800 border-sky-200",
+  ajuste: "bg-amber-50 text-amber-800 border-amber-200",
+  falha: "bg-rose-50 text-rose-800 border-rose-200",
 };
 
-function formatActivityDatePtUtc(iso: string): string {
-  return new Intl.DateTimeFormat("pt-BR", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(new Date(iso));
-}
-
-function formatDateKeyLabelPt(dateKey: string): string {
+function formatDateKeyLabel(dateKey: string, intlLocale: string): string {
   const [year, month, day] = dateKey.split("-").map(Number);
   const date = new Date(Date.UTC(year, (month || 1) - 1, day || 1));
-  return new Intl.DateTimeFormat("pt-BR", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(date);
+  return formatShortMonthDate(date, intlLocale, "UTC");
 }
 
 export function ProfileActivitySection({
   heatmap,
   recentActivities,
 }: ProfileActivitySectionProps) {
+  const locale = useLocale() as AppLocale;
+  const intlLocale = getIntlLocale(locale);
+  const t = useTranslations("profile");
+  const tCat = useTranslations("categories");
+  const tOutcomes = useTranslations("outcomes");
+
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
   const [typeFilter, setTypeFilter] = useState<ActivityFilter>("all");
   const [showAll, setShowAll] = useState(false);
@@ -88,10 +72,10 @@ export function ProfileActivitySection({
   const hasMore = filteredActivities.length > 8;
 
   const filterButtons: Array<{ value: ActivityFilter; label: string }> = [
-    { value: "all", label: "Todas" },
-    { value: "recipe_created", label: "Receitas" },
-    { value: "version_commit", label: "Versões" },
-    { value: "bake_log", label: "Fornadas" },
+    { value: "all", label: t("activityFilterAll") },
+    { value: "recipe_created", label: t("activityFilterRecipes") },
+    { value: "version_commit", label: t("activityFilterVersions") },
+    { value: "bake_log", label: t("activityFilterBakes") },
   ];
 
   return (
@@ -114,7 +98,7 @@ export function ProfileActivitySection({
               id="atividades-recentes-heading"
               className="text-base font-semibold tracking-tight text-zinc-900"
             >
-              Atividades recentes
+              {t("activityTitle")}
             </h2>
             {selectedDateKey && (
               <button
@@ -122,7 +106,11 @@ export function ProfileActivitySection({
                 onClick={() => setSelectedDateKey(null)}
                 className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100"
               >
-                <span>Dia {formatDateKeyLabelPt(selectedDateKey)}</span>
+                <span>
+                  {t("activitySelectedDay", {
+                    date: formatDateKeyLabel(selectedDateKey, intlLocale),
+                  })}
+                </span>
                 <X className="h-3 w-3" />
               </button>
             )}
@@ -130,7 +118,7 @@ export function ProfileActivitySection({
 
           <div
             role="group"
-            aria-label="Filtrar tipo de atividade"
+            aria-label={t("activityFilterAria")}
             className="inline-flex flex-wrap gap-1"
           >
             {filterButtons.map((btn) => {
@@ -161,31 +149,33 @@ export function ProfileActivitySection({
             {selectedDateKey ? (
               <div className="space-y-2">
                 <p>
-                  Nenhuma atividade registrada na lista recente para{" "}
-                  <strong className="font-medium text-zinc-700">
-                    {formatDateKeyLabelPt(selectedDateKey)}
-                  </strong>
-                  .
+                  {t("activityEmptyDay", {
+                    date: formatDateKeyLabel(selectedDateKey, intlLocale),
+                  })}
                 </p>
                 <button
                   type="button"
                   onClick={() => setSelectedDateKey(null)}
-                  className="inline-flex items-center rounded-lg border border-stone-300 bg-white px-3 py-1 text-xs font-medium text-zinc-700 hover:bg-stone-50"
+                  className="inline-flex min-h-[44px] items-center rounded-lg border border-stone-300 bg-white px-3 py-1 text-xs font-medium text-zinc-700 hover:bg-stone-50 sm:min-h-0"
                 >
-                  Mostrar todas as atividades recentes
+                  {t("activityShowAllRecent")}
                 </button>
               </div>
             ) : (
-              <p>Nenhuma atividade encontrada para o filtro selecionado.</p>
+              <p>{t("activityEmptyFiltered")}</p>
             )}
           </div>
         ) : (
           <div className="rounded-xl border border-stone-200 bg-white p-5 shadow-sm">
             <ol className="relative space-y-5 border-l border-stone-200 pl-6">
               {visibleActivities.map((activity) => {
-                const outcomeInfo = activity.outcome
-                  ? OUTCOME_BADGE[activity.outcome]
+                const outcomeClass = activity.outcome
+                  ? OUTCOME_CLASS[activity.outcome]
                   : null;
+                const catKey = normalizeCategoryKey(activity.recipeCategory);
+                const catLabel = catKey
+                  ? tCat(catKey)
+                  : activity.recipeCategory;
 
                 return (
                   <li key={activity.id} className="relative">
@@ -215,28 +205,34 @@ export function ProfileActivitySection({
                       <div className="text-sm text-zinc-700">
                         {activity.type === "recipe_created" && (
                           <>
-                            Criou a receita{" "}
+                            {t("activityCreated")}{" "}
                             <Link
-                              href={`/recipes/${activity.recipeId}`}
+                              href={{
+                                pathname: "/recipes/[id]",
+                                params: { id: activity.recipeId },
+                              }}
                               className="font-semibold text-zinc-900 hover:text-amber-800 hover:underline"
                             >
                               {activity.recipeTitle}
                             </Link>
                             <span className="ml-2 inline-block rounded-md border border-stone-200 bg-stone-50 px-1.5 py-0.5 text-[11px] font-medium text-zinc-600">
-                              {activity.recipeCategory}
+                              {catLabel}
                             </span>
                           </>
                         )}
 
                         {activity.type === "version_commit" && (
                           <>
-                            Registrou{" "}
+                            {t("activityCommittedPrefix")}{" "}
                             <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 font-mono text-xs font-semibold text-amber-900">
                               v{activity.versionNumber}
                             </span>{" "}
-                            em{" "}
+                            {t("activityCommittedIn")}{" "}
                             <Link
-                              href={`/recipes/${activity.recipeId}`}
+                              href={{
+                                pathname: "/recipes/[id]",
+                                params: { id: activity.recipeId },
+                              }}
                               className="font-semibold text-zinc-900 hover:text-amber-800 hover:underline"
                             >
                               {activity.recipeTitle}
@@ -246,9 +242,12 @@ export function ProfileActivitySection({
 
                         {activity.type === "bake_log" && (
                           <>
-                            Registrou uma fornada em{" "}
+                            {t("activityBaked")}{" "}
                             <Link
-                              href={`/recipes/${activity.recipeId}`}
+                              href={{
+                                pathname: "/recipes/[id]",
+                                params: { id: activity.recipeId },
+                              }}
                               className="font-semibold text-zinc-900 hover:text-amber-800 hover:underline"
                             >
                               {activity.recipeTitle}
@@ -258,11 +257,17 @@ export function ProfileActivitySection({
                                 (v{activity.versionNumber})
                               </span>
                             )}
-                            {outcomeInfo && (
+                            {outcomeClass && activity.outcome && (
                               <span
-                                className={`ml-2 inline-block rounded-md border px-1.5 py-0.5 text-[11px] font-medium ${outcomeInfo.className}`}
+                                className={`ml-2 inline-block rounded-md border px-1.5 py-0.5 text-[11px] font-medium ${outcomeClass}`}
                               >
-                                {outcomeInfo.label}
+                                {tOutcomes(
+                                  activity.outcome as
+                                    | "excelente"
+                                    | "sucesso"
+                                    | "ajuste"
+                                    | "falha"
+                                )}
                               </span>
                             )}
                           </>
@@ -273,7 +278,7 @@ export function ProfileActivitySection({
                         dateTime={activity.date}
                         className="shrink-0 text-xs text-zinc-400 tabular-nums"
                       >
-                        {formatActivityDatePtUtc(activity.date)}
+                        {formatShortMonthDate(activity.date, intlLocale, "UTC")}
                       </time>
                     </div>
 
@@ -299,11 +304,13 @@ export function ProfileActivitySection({
                 <button
                   type="button"
                   onClick={() => setShowAll((prev) => !prev)}
-                  className="rounded-lg border border-stone-200 bg-stone-50 px-4 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-100"
+                  className="min-h-[44px] rounded-lg border border-stone-200 bg-stone-50 px-4 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-100 sm:min-h-0"
                 >
                   {showAll
-                    ? "Mostrar menos atividades"
-                    : `Ver mais (${filteredActivities.length - 8} restantes)`}
+                    ? t("activityShowLess")
+                    : t("activityShowMore", {
+                        count: filteredActivities.length - 8,
+                      })}
                 </button>
               </div>
             )}

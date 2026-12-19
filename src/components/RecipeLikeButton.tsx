@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname as useRawPathname } from "next/navigation";
 import { Heart } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { useRouter } from "@/i18n/navigation";
 import { toggleRecipeLikeAction } from "@/app/actions";
 
 interface RecipeLikeButtonProps {
@@ -19,7 +21,9 @@ export function RecipeLikeButton({
   isAuthenticated,
 }: RecipeLikeButtonProps) {
   const router = useRouter();
-  const pathname = usePathname();
+  const rawPathname = useRawPathname();
+  const t = useTranslations("recipe");
+  const tCommon = useTranslations("common");
   const [liked, setLiked] = useState(initialLiked);
   const [likesCount, setLikesCount] = useState(initialCount);
   const [isPending, startTransition] = useTransition();
@@ -37,8 +41,8 @@ export function RecipeLikeButton({
     e.stopPropagation();
 
     if (!isAuthenticated) {
-      const next = pathname || "/explorar";
-      router.push(`/login?next=${encodeURIComponent(next)}`);
+      const next = rawPathname || "/explorar";
+      router.push({ pathname: "/login", query: { next } });
       return;
     }
 
@@ -63,10 +67,11 @@ export function RecipeLikeButton({
   };
 
   if (!isAuthenticated) {
+    const label = tCommon("likesCount", { count: likesCount });
     return (
       <span
-        aria-label={`${likesCount} ${likesCount === 1 ? "curtida" : "curtidas"}`}
-        title={`${likesCount} ${likesCount === 1 ? "curtida" : "curtidas"}`}
+        aria-label={label}
+        title={label}
         className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-stone-50/80 px-2 py-0.5 text-xs font-medium text-zinc-500 tabular-nums"
       >
         <Heart className="h-3.5 w-3.5" />
@@ -81,14 +86,8 @@ export function RecipeLikeButton({
       onClick={handleToggle}
       disabled={isPending}
       aria-pressed={liked}
-      aria-label={liked ? "Descurtir receita" : "Curtir receita"}
-      title={
-        isAuthenticated
-          ? liked
-            ? "Remover curtida"
-            : "Curtir receita"
-          : "Entre para curtir esta receita"
-      }
+      aria-label={liked ? t("unlikeRecipe") : t("likeRecipe")}
+      title={liked ? t("removeLike") : t("likeRecipe")}
       className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium tabular-nums transition-colors disabled:opacity-70 ${
         liked
           ? "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"

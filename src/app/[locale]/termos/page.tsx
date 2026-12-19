@@ -1,13 +1,26 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { ArrowLeft, FileText, Shield } from "lucide-react";
+import { getTranslations } from "next-intl/server";
+import { Link } from "@/i18n/navigation";
+import { buildHreflangAlternates, type AppLocale } from "@/i18n/routing";
 
-export const metadata: Metadata = {
-  title: "Termos de Uso",
-  description: "Termos de uso provisórios da plataforma FornoLab.",
-};
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: AppLocale }>;
+}): Promise<Metadata> {
+  const { locale } = await params;
+  const t = await getTranslations({ locale, namespace: "legal" });
+  return {
+    title: t("termsMetaTitle"),
+    description: t("termsMetaDescription"),
+    alternates: buildHreflangAlternates("/termos"),
+  };
+}
 
-export default function TermosPage() {
+export default async function TermosPage() {
+  const t = await getTranslations("legal");
+
   return (
     <div className="mx-auto max-w-3xl py-4 sm:py-6">
       <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-8">
@@ -18,12 +31,9 @@ export default function TermosPage() {
             </span>
             <div>
               <h1 className="text-xl font-bold tracking-tight text-zinc-900 sm:text-2xl">
-                Termos de Uso
+                {t("termsTitle")}
               </h1>
-              <p className="text-xs text-zinc-500">
-                Versão provisória · sujeita a atualização antes do lançamento
-                definitivo
-              </p>
+              <p className="text-xs text-zinc-500">{t("termsSubtitle")}</p>
             </div>
           </div>
 
@@ -32,71 +42,48 @@ export default function TermosPage() {
             className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-stone-100"
           >
             <Shield className="h-3.5 w-3.5 text-amber-700" />
-            Política de Privacidade
+            {t("privacyTitle")}
           </Link>
         </div>
 
         <div className="mt-6 space-y-5 text-sm leading-relaxed text-zinc-700">
           <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-950">
-            Este documento é uma versão provisória criada para dar transparência
-            durante a fase de testes do FornoLab.
+            {t("termsNotice")}
           </div>
 
           <section className="space-y-1.5">
             <h2 className="text-base font-semibold text-zinc-900">
-              1. Uso da plataforma
+              {t("termsS1Title")}
             </h2>
-            <p>
-              O FornoLab é um caderno digital para registrar, versionar e
-              escalar fórmulas de panificação e confeitaria, além de manter
-              diários de fornada e compartilhar receitas com a comunidade.
-            </p>
+            <p>{t("termsS1Body")}</p>
           </section>
 
           <section className="space-y-1.5">
             <h2 className="text-base font-semibold text-zinc-900">
-              2. Sua conta e responsabilidade
+              {t("termsS2Title")}
             </h2>
-            <p>
-              Você é responsável por manter a confidencialidade da sua senha e
-              pelas fórmulas, comentários e anotações publicados sob o seu{" "}
-              <span className="font-mono">@usuario</span>.
-            </p>
+            <p>{t("termsS2Body")}</p>
           </section>
 
           <section className="space-y-1.5">
             <h2 className="text-base font-semibold text-zinc-900">
-              3. Conteúdo público e privado
+              {t("termsS3Title")}
             </h2>
-            <p>
-              Novas fórmulas são criadas como privadas por padrão. Ao tornar uma
-              fórmula pública, você autoriza que outros usuários visualizem,
-              curtam e façam cópias (<em>forks</em>) mantendo o crédito de
-              origem. Você continua titular do conteúdo que cria e pode tornar
-              fórmulas privadas ou excluí-las quando desejar.
-            </p>
+            <p>{t("termsS3Body")}</p>
           </section>
 
           <section className="space-y-1.5">
             <h2 className="text-base font-semibold text-zinc-900">
-              4. Conduta na comunidade
+              {t("termsS4Title")}
             </h2>
-            <p>
-              Não publique conteúdo ilícito, ofensivo, spam ou material que
-              viole direitos de terceiros. Contas que violem estas regras podem
-              ter o conteúdo removido ou o acesso suspenso.
-            </p>
+            <p>{t("termsS4Body")}</p>
           </section>
 
           <section className="space-y-1.5">
             <h2 className="text-base font-semibold text-zinc-900">
-              5. Disponibilidade e alterações
+              {t("termsS5Title")}
             </h2>
-            <p>
-              A plataforma está em evolução contínua e pode passar por ajustes
-              técnicos ou atualizações destes termos. Sempre que houver mudanças
-              relevantes, esta página será atualizada.
-            </p>
+            <p>{t("termsS5Body")}</p>
           </section>
         </div>
 
@@ -106,13 +93,13 @@ export default function TermosPage() {
             className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800"
           >
             <ArrowLeft className="h-4 w-4" />
-            Voltar ao cadastro
+            {t("backToSignup")}
           </Link>
           <Link
             href="/"
             className="inline-flex min-h-[44px] items-center rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-stone-50"
           >
-            Página inicial
+            {t("homePage")}
           </Link>
         </div>
       </div>

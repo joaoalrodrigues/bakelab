@@ -1,7 +1,11 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
+import { useLocale, useTranslations } from "next-intl";
+import { Link } from "@/i18n/navigation";
+import { LOCALE_META, type AppLocale } from "@/i18n/routing";
+import { formatDateTime } from "@/lib/locale-format";
+import { getCategoryDisplayLabel } from "@/lib/categories";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -13,8 +17,6 @@ import {
 } from "lucide-react";
 import {
   DEFAULT_CURRENCY,
-  getIngredientTypeLabel,
-  PERCENTAGE_BASE_MODES,
   type CurrencyCode,
 } from "@/lib/constants";
 import {
@@ -38,16 +40,6 @@ interface VersionHistoryDiffProps {
   showCosts?: boolean;
   isOwner?: boolean;
   onSelectVersionToView: (versionNumber: number) => void;
-}
-
-function formatDatePt(iso: Date | string): string {
-  return new Intl.DateTimeFormat("pt-BR", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(iso));
 }
 
 const DIFF_MARKDOWN_COMPONENTS: Components = {
@@ -113,6 +105,23 @@ export function VersionHistoryDiff({
   isOwner = false,
   onSelectVersionToView,
 }: VersionHistoryDiffProps) {
+  const locale = useLocale() as AppLocale;
+  const intlLocale = LOCALE_META[locale].intlLocale;
+  const t = useTranslations("versionHistory");
+  const tBaseModes = useTranslations("baseModes");
+  const tIngTypes = useTranslations("ingredientTypes");
+
+  const fmtG = (g: number) => formatGrams(g, { locale: intlLocale });
+  const fmtPct = (p: number | null) => formatPct(p, intlLocale);
+  const fmtDelta = (v: number | null, unit: "g" | "%") =>
+    formatDelta(v, unit, intlLocale);
+  const fmtCurrency = (a: number | null | undefined) =>
+    formatCurrency(a, currency, intlLocale);
+  const fmtCurrencyDelta = (d: number | null | undefined) =>
+    formatCurrencyDelta(d, currency, intlLocale);
+  const fmtYieldUnits = (u: number) => formatYieldUnits(u, intlLocale);
+  const fmtCategory = (cat: string) => getCategoryDisplayLabel(cat, locale);
+
   // versions arrives sorted desc (vLatest first)
   const latestVersion = versions[0];
   const previousVersion = versions[1] ?? versions[0];
@@ -169,11 +178,11 @@ export function VersionHistoryDiff({
           <div className="flex items-center gap-2">
             <GitCommitHorizontal className="h-4 w-4 text-amber-700" />
             <h2 className="text-sm font-semibold text-zinc-900">
-              Histórico de Revisões da Fórmula
+              {t("title")}
             </h2>
           </div>
           <span className="font-mono text-xs text-zinc-500">
-            {versions.length} {versions.length === 1 ? "versão" : "versões"}
+            {t("versionsCount", { count: versions.length })}
           </span>
         </div>
 
@@ -184,13 +193,16 @@ export function VersionHistoryDiff({
               showHydration: ver.showHydration,
               prefermentGroups: ver.prefermentGroups,
             });
-            const yieldSummary = formatYieldSummary(ver);
+            const yieldSummary = formatYieldSummary(ver, 1, intlLocale);
             const costPerUnit = computeCostPerUnit(
               summary.totalCost,
               ver.yieldUnits
             );
             const prevVer = versions[index + 1];
             const isViewing = ver.versionNumber === activeViewVersionNumber;
+            const namedGroupCount = summary.groups.filter(
+              (g) => g.name !== null
+            ).length;
 
             return (
               <div
@@ -204,7 +216,7 @@ export function VersionHistoryDiff({
                     </span>
                     {index === 0 && (
                       <span className="rounded-full bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold text-white uppercase">
-                        Atual
+                        {t("currentBadge")}
                       </span>
                     )}
                     <span className="text-sm font-semibold text-zinc-900">
@@ -212,17 +224,23 @@ export function VersionHistoryDiff({
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500 tabular-nums">
-                    <span>{formatDatePt(ver.createdAt)}</span>
+                    <span>{formatDateTime(ver.createdAt, intlLocale)}</span>
                     <span>•</span>
-                    <span>Total: {formatGrams(summary.totalWeightGrams)}</span>
+                    <span>
+                      {t("totalLabel", { weight: fmtG(summary.totalWeightGrams) })}
+                    </span>
                     <span>•</span>
-                    <span>{ver.ingredients.length} ingredientes</span>
+                    <span>
+                      {t("ingredientsCount", { count: ver.ingredients.length })}
+                    </span>
                     {summary.shouldShowHydration &&
                       summary.totalHydrationPct !== null && (
                         <>
                           <span>•</span>
                           <span className="font-mono text-sky-800">
-                            Hidratação: {formatPct(summary.totalHydrationPct)}
+                            {t("hydrationLabel", {
+                              pct: fmtPct(summary.totalHydrationPct),
+                            })}
                           </span>
                         </>
                       )}
@@ -230,15 +248,13 @@ export function VersionHistoryDiff({
                       <>
                         <span>•</span>
                         <span className="text-zinc-600">
-                          {summary.groups.filter((g) => g.name !== null).length}{" "}
-                          {summary.groups.filter((g) => g.name !== null).length === 1
-                            ? "seção"
-                            : "seções"}
-                          :{" "}
-                          {summary.groups
-                            .map((g) => g.name)
-                            .filter((n): n is string => n !== null)
-                            .join(", ")}
+                          {t("sectionsLabel", {
+                            count: namedGroupCount,
+                            names: summary.groups
+                              .map((g) => g.name)
+                              .filter((n): n is string => n !== null)
+                              .join(", "),
+                          })}
                         </span>
                       </>
                     )}
@@ -246,7 +262,7 @@ export function VersionHistoryDiff({
                       <>
                         <span>•</span>
                         <span className="text-zinc-600">
-                          Rendimento: {yieldSummary}
+                          {t("yieldLabel", { yield: yieldSummary })}
                         </span>
                       </>
                     )}
@@ -254,9 +270,16 @@ export function VersionHistoryDiff({
                       <>
                         <span>•</span>
                         <span className="font-mono text-zinc-700">
-                          Custo: {formatCurrency(summary.totalCost, currency)}
+                          {t("costLabel", {
+                            cost: fmtCurrency(summary.totalCost),
+                          })}
                           {costPerUnit !== null && (
-                            <> ({formatCurrency(costPerUnit, currency)}/un)</>
+                            <>
+                              {" "}
+                              {t("perUnitSuffix", {
+                                price: fmtCurrency(costPerUnit),
+                              })}
+                            </>
                           )}
                         </span>
                       </>
@@ -266,7 +289,11 @@ export function VersionHistoryDiff({
 
                 <div className="flex flex-wrap items-center gap-2">
                   <Link
-                    href={`/recipes/${recipeId}?v=${ver.versionNumber}`}
+                    href={{
+                      pathname: "/recipes/[id]",
+                      params: { id: recipeId },
+                      query: { v: String(ver.versionNumber) },
+                    }}
                     onClick={(e) => {
                       e.preventDefault();
                       onSelectVersionToView(ver.versionNumber);
@@ -278,7 +305,7 @@ export function VersionHistoryDiff({
                     }`}
                   >
                     <Eye className="h-3.5 w-3.5" />
-                    {isViewing ? "Em exibição" : "Abrir fórmula"}
+                    {isViewing ? t("viewing") : t("openFormula")}
                   </Link>
 
                   {prevVer && (
@@ -290,17 +317,24 @@ export function VersionHistoryDiff({
                       className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-stone-100"
                     >
                       <GitCompare className="h-3.5 w-3.5 text-amber-700" />
-                      Comparar v{prevVer.versionNumber} → v{ver.versionNumber}
+                      {t("comparePair", {
+                        from: prevVer.versionNumber,
+                        to: ver.versionNumber,
+                      })}
                     </button>
                   )}
 
                   {isOwner && (
                     <Link
-                      href={`/recipes/${recipeId}/edit?fromVersion=${ver.versionNumber}`}
+                      href={{
+                        pathname: "/recipes/[id]/edit",
+                        params: { id: recipeId },
+                        query: { fromVersion: String(ver.versionNumber) },
+                      }}
                       className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-stone-100"
                     >
                       <Pencil className="h-3.5 w-3.5" />
-                      Editar a partir desta
+                      {t("editFromThis")}
                     </Link>
                   )}
                 </div>
@@ -317,17 +351,15 @@ export function VersionHistoryDiff({
             <GitCompare className="h-4 w-4 text-amber-700" />
             <div>
               <h2 className="text-sm font-semibold text-zinc-900">
-                Comparação Lado a Lado de Fórmulas
+                {t("comparatorTitle")}
               </h2>
-              <p className="text-xs text-zinc-500">
-                Selecione duas versões para comparar ingredientes (g e %) e modo de preparo
-              </p>
+              <p className="text-xs text-zinc-500">{t("comparatorDesc")}</p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <label className="flex items-center gap-1.5 text-xs font-medium text-zinc-600">
-              <span>Base:</span>
+              <span>{t("baseLabel")}</span>
               <select
                 value={leftVersionNum}
                 onChange={(e) => setLeftVersionNum(Number(e.target.value))}
@@ -345,14 +377,15 @@ export function VersionHistoryDiff({
             <button
               type="button"
               onClick={handleSwap}
-              title="Inverter versões"
+              title={t("swapTitle")}
+              aria-label={t("swapTitle")}
               className="rounded-lg border border-stone-200 bg-white p-1.5 text-zinc-600 hover:bg-stone-100"
             >
               <ArrowLeftRight className="h-3.5 w-3.5" />
             </button>
 
             <label className="flex items-center gap-1.5 text-xs font-medium text-zinc-600">
-              <span>Comparada:</span>
+              <span>{t("comparedLabel")}</span>
               <select
                 value={rightVersionNum}
                 onChange={(e) => setRightVersionNum(Number(e.target.value))}
@@ -371,8 +404,10 @@ export function VersionHistoryDiff({
 
         {versions.length < 2 && (
           <div className="border-b border-amber-200 bg-amber-50/70 px-5 py-3 text-xs text-amber-900">
-            Esta receita possui apenas a versão inicial <strong className="font-mono">v1</strong>.
-            Ao editar a fórmula e salvar uma nova revisão (<strong className="font-mono">v2</strong>), você poderá comparar todas as alterações aqui.
+            {t.rich("singleVersionBanner", {
+              v1: (chunks) => <strong className="font-mono">{chunks}</strong>,
+              v2: (chunks) => <strong className="font-mono">{chunks}</strong>,
+            })}
           </div>
         )}
 
@@ -383,87 +418,80 @@ export function VersionHistoryDiff({
               <div className="flex flex-wrap items-center gap-2.5 font-mono">
                 {diff.ingredientStats.added > 0 && (
                   <span className="rounded bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-800">
-                    +{diff.ingredientStats.added}{" "}
-                    {diff.ingredientStats.added === 1
-                      ? "adicionado"
-                      : "adicionados"}
+                    {t("addedCount", { count: diff.ingredientStats.added })}
                   </span>
                 )}
                 {diff.ingredientStats.removed > 0 && (
                   <span className="rounded bg-rose-100 px-2 py-0.5 font-semibold text-rose-800">
-                    -{diff.ingredientStats.removed}{" "}
-                    {diff.ingredientStats.removed === 1
-                      ? "removido"
-                      : "removidos"}
+                    {t("removedCount", { count: diff.ingredientStats.removed })}
                   </span>
                 )}
                 {diff.ingredientStats.modified > 0 && (
                   <span className="rounded bg-amber-100 px-2 py-0.5 font-semibold text-amber-900">
-                    ~{diff.ingredientStats.modified}{" "}
-                    {diff.ingredientStats.modified === 1
-                      ? "alterado"
-                      : "alterados"}
+                    {t("modifiedCount", { count: diff.ingredientStats.modified })}
                   </span>
                 )}
                 {diff.ingredientStats.added === 0 &&
                   diff.ingredientStats.removed === 0 &&
                   diff.ingredientStats.modified === 0 && (
                     <span className="rounded bg-stone-200/80 px-2 py-0.5 font-sans font-medium text-zinc-700">
-                      Sem alterações nos ingredientes
+                      {t("noIngredientChanges")}
                     </span>
                   )}
                 {diff.yieldDiff.changed && (
                   <span className="rounded bg-amber-100 px-2 py-0.5 font-semibold text-amber-900">
-                    ~ rendimento alterado
+                    {t("yieldChangedPill")}
                   </span>
                 )}
                 {showCosts && diff.costChanged && (
                   <span className="rounded bg-amber-100 px-2 py-0.5 font-semibold text-amber-900">
-                    ~ custo alterado
+                    {t("costChangedPill")}
                   </span>
                 )}
                 {diff.groupsChanged && (
                   <span className="rounded bg-amber-100 px-2 py-0.5 font-semibold text-amber-900">
-                    ~ grupos alterados
+                    {t("groupsChangedPill")}
                   </span>
                 )}
                 {diff.prefermentChanged && (
                   <span className="rounded bg-sky-100 px-2 py-0.5 font-semibold text-sky-900">
-                    ~ pré-fermento alterado
+                    {t("prefermentChangedPill")}
                   </span>
                 )}
                 {diff.percentageBaseModeChanged && (
                   <span className="rounded bg-amber-100 px-2 py-0.5 font-semibold text-amber-900">
-                    ~ base:{" "}
-                    {PERCENTAGE_BASE_MODES.find(
-                      (m) => m.value === diff.percentageBaseModeLeft
-                    )?.shortLabel ?? diff.percentageBaseModeLeft}{" "}
-                    →{" "}
-                    {PERCENTAGE_BASE_MODES.find(
-                      (m) => m.value === diff.percentageBaseModeRight
-                    )?.shortLabel ?? diff.percentageBaseModeRight}
+                    {t("baseModePill", {
+                      left: tBaseModes(`${diff.percentageBaseModeLeft}.shortLabel`),
+                      right: tBaseModes(`${diff.percentageBaseModeRight}.shortLabel`),
+                    })}
                   </span>
                 )}
                 <span className="text-zinc-500 tabular-nums">
-                  Peso total: {formatGrams(diff.totalWeightLeft)} →{" "}
-                  {formatGrams(diff.totalWeightRight)} (
-                  {formatDelta(diff.totalWeightDelta, "g")})
+                  {t("totalWeightDiff", {
+                    left: fmtG(diff.totalWeightLeft),
+                    right: fmtG(diff.totalWeightRight),
+                    delta: fmtDelta(diff.totalWeightDelta, "g"),
+                  })}
                 </span>
                 {(diff.totalHydrationLeft !== null ||
                   diff.totalHydrationRight !== null) && (
                   <span className="text-sky-800 tabular-nums">
-                    Hidratação total: {formatPct(diff.totalHydrationLeft)} →{" "}
-                    {formatPct(diff.totalHydrationRight)}
+                    {t("totalHydrationDiff", {
+                      left: fmtPct(diff.totalHydrationLeft),
+                      right: fmtPct(diff.totalHydrationRight),
+                    })}
                     {diff.totalHydrationDelta !== null && (
-                      <> ({formatDelta(diff.totalHydrationDelta, "%")})</>
+                      <> ({fmtDelta(diff.totalHydrationDelta, "%")})</>
                     )}
                   </span>
                 )}
                 {showCosts && diff.hasAnyCost && (
                   <span className="text-zinc-600 tabular-nums">
-                    Custo total: {formatCurrency(diff.totalCostLeft, currency)} →{" "}
-                    {formatCurrency(diff.totalCostRight, currency)} (
-                    {formatCurrencyDelta(diff.totalCostDelta, currency)})
+                    {t("totalCostDiff", {
+                      left: fmtCurrency(diff.totalCostLeft),
+                      right: fmtCurrency(diff.totalCostRight),
+                      delta: fmtCurrencyDelta(diff.totalCostDelta),
+                    })}
                   </span>
                 )}
               </div>
@@ -475,7 +503,7 @@ export function VersionHistoryDiff({
                   onChange={(e) => setHideUnchanged(e.target.checked)}
                   className="rounded border-stone-300 text-zinc-900"
                 />
-                Ocultar itens sem alteração
+                {t("hideUnchanged")}
               </label>
             </div>
 
@@ -484,20 +512,24 @@ export function VersionHistoryDiff({
               <div className="grid gap-3 rounded-lg border border-stone-200 bg-stone-50/50 p-3 text-xs sm:grid-cols-2">
                 <div>
                   <div className="font-mono font-semibold text-zinc-500">
-                    v{diff.leftVersion.versionNumber} (Base)
+                    {t("versionBase", {
+                      version: diff.leftVersion.versionNumber,
+                    })}
                   </div>
                   <div className="mt-1 text-zinc-800">
                     <strong>{diff.leftVersion.title}</strong> •{" "}
-                    {diff.leftVersion.category}
+                    {fmtCategory(diff.leftVersion.category)}
                   </div>
                 </div>
                 <div>
                   <div className="font-mono font-semibold text-zinc-500">
-                    v{diff.rightVersion.versionNumber} (Comparada)
+                    {t("versionCompared", {
+                      version: diff.rightVersion.versionNumber,
+                    })}
                   </div>
                   <div className="mt-1 text-zinc-800">
                     <strong>{diff.rightVersion.title}</strong> •{" "}
-                    {diff.rightVersion.category}
+                    {fmtCategory(diff.rightVersion.category)}
                   </div>
                 </div>
               </div>
@@ -507,21 +539,25 @@ export function VersionHistoryDiff({
             {diff.yieldDiff.changed && (
               <div className="overflow-hidden rounded-lg border border-stone-200">
                 <div className="border-b border-stone-200 bg-stone-50 px-4 py-2.5 text-xs font-semibold text-zinc-700">
-                  Alterações de Rendimento
+                  {t("yieldChangesTitle")}
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs sm:text-sm">
                     <thead>
                       <tr className="border-b border-stone-200 bg-stone-50/50 text-[11px] font-semibold text-zinc-500 uppercase">
-                        <th className="px-4 py-2">Campo</th>
+                        <th className="px-4 py-2">{t("colField")}</th>
                         <th className="border-l border-stone-200 px-3 py-2">
-                          v{diff.leftVersion.versionNumber} (Base)
+                          {t("versionBase", {
+                            version: diff.leftVersion.versionNumber,
+                          })}
                         </th>
                         <th className="border-l border-stone-200 px-3 py-2">
-                          v{diff.rightVersion.versionNumber} (Comparada)
+                          {t("versionCompared", {
+                            version: diff.rightVersion.versionNumber,
+                          })}
                         </th>
                         <th className="border-l border-stone-200 px-4 py-2 text-right">
-                          Diferença
+                          {t("colDiff")}
                         </th>
                       </tr>
                     </thead>
@@ -529,16 +565,16 @@ export function VersionHistoryDiff({
                       {diff.yieldDiff.unitsChanged && (
                         <tr className="bg-amber-50/45">
                           <td className="px-4 py-2.5 font-medium text-zinc-900">
-                            Unidades / Porções
+                            {t("yieldUnitsRow")}
                           </td>
                           <td className="border-l border-stone-200/80 px-3 py-2.5 font-mono text-zinc-700 tabular-nums">
                             {diff.yieldDiff.left.yieldUnits !== null
-                              ? formatYieldUnits(diff.yieldDiff.left.yieldUnits)
+                              ? fmtYieldUnits(diff.yieldDiff.left.yieldUnits)
                               : "—"}
                           </td>
                           <td className="border-l border-stone-200/80 px-3 py-2.5 font-mono font-medium text-zinc-900 tabular-nums">
                             {diff.yieldDiff.right.yieldUnits !== null
-                              ? formatYieldUnits(diff.yieldDiff.right.yieldUnits)
+                              ? fmtYieldUnits(diff.yieldDiff.right.yieldUnits)
                               : "—"}
                           </td>
                           <td className="border-l border-stone-200/80 px-4 py-2.5 text-right font-mono text-xs font-semibold tabular-nums">
@@ -554,9 +590,13 @@ export function VersionHistoryDiff({
                                 {diff.yieldDiff.deltaUnits}
                               </span>
                             ) : diff.yieldDiff.right.yieldUnits !== null ? (
-                              <span className="text-emerald-700">definido</span>
+                              <span className="text-emerald-700">
+                                {t("statusSet")}
+                              </span>
                             ) : (
-                              <span className="text-rose-700">removido</span>
+                              <span className="text-rose-700">
+                                {t("statusRemoved")}
+                              </span>
                             )}
                           </td>
                         </tr>
@@ -565,20 +605,16 @@ export function VersionHistoryDiff({
                       {diff.yieldDiff.unitWeightChanged && (
                         <tr className="bg-amber-50/45">
                           <td className="px-4 py-2.5 font-medium text-zinc-900">
-                            Peso por unidade
+                            {t("yieldUnitWeightRow")}
                           </td>
                           <td className="border-l border-stone-200/80 px-3 py-2.5 font-mono text-zinc-700 tabular-nums">
                             {diff.yieldDiff.left.yieldUnitWeightGrams !== null
-                              ? formatGrams(
-                                  diff.yieldDiff.left.yieldUnitWeightGrams
-                                )
+                              ? fmtG(diff.yieldDiff.left.yieldUnitWeightGrams)
                               : "—"}
                           </td>
                           <td className="border-l border-stone-200/80 px-3 py-2.5 font-mono font-medium text-zinc-900 tabular-nums">
                             {diff.yieldDiff.right.yieldUnitWeightGrams !== null
-                              ? formatGrams(
-                                  diff.yieldDiff.right.yieldUnitWeightGrams
-                                )
+                              ? fmtG(diff.yieldDiff.right.yieldUnitWeightGrams)
                               : "—"}
                           </td>
                           <td className="border-l border-stone-200/80 px-4 py-2.5 text-right font-mono text-xs font-semibold tabular-nums">
@@ -590,16 +626,20 @@ export function VersionHistoryDiff({
                                     : "text-rose-700"
                                 }
                               >
-                                {formatDelta(
+                                {fmtDelta(
                                   diff.yieldDiff.deltaUnitWeightGrams,
                                   "g"
                                 )}
                               </span>
                             ) : diff.yieldDiff.right.yieldUnitWeightGrams !==
                               null ? (
-                              <span className="text-emerald-700">definido</span>
+                              <span className="text-emerald-700">
+                                {t("statusSet")}
+                              </span>
                             ) : (
-                              <span className="text-rose-700">removido</span>
+                              <span className="text-rose-700">
+                                {t("statusRemoved")}
+                              </span>
                             )}
                           </td>
                         </tr>
@@ -608,7 +648,7 @@ export function VersionHistoryDiff({
                       {diff.yieldDiff.panSizeChanged && (
                         <tr className="bg-amber-50/45">
                           <td className="px-4 py-2.5 font-medium text-zinc-900">
-                            Tamanho de forma
+                            {t("yieldPanSizeRow")}
                           </td>
                           <td className="border-l border-stone-200/80 px-3 py-2.5 text-zinc-700">
                             {diff.yieldDiff.left.yieldPanSize ?? "—"}
@@ -618,11 +658,17 @@ export function VersionHistoryDiff({
                           </td>
                           <td className="border-l border-stone-200/80 px-4 py-2.5 text-right font-mono text-xs font-semibold">
                             {diff.yieldDiff.left.yieldPanSize === null ? (
-                              <span className="text-emerald-700">definido</span>
+                              <span className="text-emerald-700">
+                                {t("statusSet")}
+                              </span>
                             ) : diff.yieldDiff.right.yieldPanSize === null ? (
-                              <span className="text-rose-700">removido</span>
+                              <span className="text-rose-700">
+                                {t("statusRemoved")}
+                              </span>
                             ) : (
-                              <span className="text-amber-800">alterado</span>
+                              <span className="text-amber-800">
+                                {t("statusChanged")}
+                              </span>
                             )}
                           </td>
                         </tr>
@@ -637,34 +683,38 @@ export function VersionHistoryDiff({
             {showCosts && diff.costChanged && (
               <div className="overflow-hidden rounded-lg border border-stone-200">
                 <div className="border-b border-stone-200 bg-stone-50 px-4 py-2.5 text-xs font-semibold text-zinc-700">
-                  Alterações de Custo
+                  {t("costChangesTitle")}
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs sm:text-sm">
                     <thead>
                       <tr className="border-b border-stone-200 bg-stone-50/50 text-[11px] font-semibold text-zinc-500 uppercase">
-                        <th className="px-4 py-2">Métrica</th>
+                        <th className="px-4 py-2">{t("colMetric")}</th>
                         <th className="border-l border-stone-200 px-3 py-2 text-right">
-                          v{diff.leftVersion.versionNumber} (Base)
+                          {t("versionBase", {
+                            version: diff.leftVersion.versionNumber,
+                          })}
                         </th>
                         <th className="border-l border-stone-200 px-3 py-2 text-right">
-                          v{diff.rightVersion.versionNumber} (Comparada)
+                          {t("versionCompared", {
+                            version: diff.rightVersion.versionNumber,
+                          })}
                         </th>
                         <th className="border-l border-stone-200 px-4 py-2 text-right">
-                          Diferença
+                          {t("colDiff")}
                         </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-stone-100">
                       <tr className="bg-amber-50/45">
                         <td className="px-4 py-2.5 font-medium text-zinc-900">
-                          Custo total da fórmula
+                          {t("totalCostRow")}
                         </td>
                         <td className="border-l border-stone-200/80 px-3 py-2.5 text-right font-mono text-zinc-700 tabular-nums">
-                          {formatCurrency(diff.totalCostLeft, currency)}
+                          {fmtCurrency(diff.totalCostLeft)}
                         </td>
                         <td className="border-l border-stone-200/80 px-3 py-2.5 text-right font-mono font-medium text-zinc-900 tabular-nums">
-                          {formatCurrency(diff.totalCostRight, currency)}
+                          {fmtCurrency(diff.totalCostRight)}
                         </td>
                         <td className="border-l border-stone-200/80 px-4 py-2.5 text-right font-mono text-xs font-semibold tabular-nums">
                           <span
@@ -676,7 +726,7 @@ export function VersionHistoryDiff({
                                   : "text-zinc-500"
                             }
                           >
-                            {formatCurrencyDelta(diff.totalCostDelta, currency)}
+                            {fmtCurrencyDelta(diff.totalCostDelta)}
                           </span>
                         </td>
                       </tr>
@@ -685,13 +735,13 @@ export function VersionHistoryDiff({
                         diff.costPerUnitRight !== null) && (
                         <tr className="bg-amber-50/45">
                           <td className="px-4 py-2.5 font-medium text-zinc-900">
-                            Custo por unidade
+                            {t("costPerUnitRow")}
                           </td>
                           <td className="border-l border-stone-200/80 px-3 py-2.5 text-right font-mono text-zinc-700 tabular-nums">
-                            {formatCurrency(diff.costPerUnitLeft, currency)}
+                            {fmtCurrency(diff.costPerUnitLeft)}
                           </td>
                           <td className="border-l border-stone-200/80 px-3 py-2.5 text-right font-mono font-medium text-zinc-900 tabular-nums">
-                            {formatCurrency(diff.costPerUnitRight, currency)}
+                            {fmtCurrency(diff.costPerUnitRight)}
                           </td>
                           <td className="border-l border-stone-200/80 px-4 py-2.5 text-right font-mono text-xs font-semibold tabular-nums">
                             {diff.costPerUnitDelta !== null ? (
@@ -704,15 +754,16 @@ export function VersionHistoryDiff({
                                       : "text-zinc-500"
                                 }
                               >
-                                {formatCurrencyDelta(
-                                  diff.costPerUnitDelta,
-                                  currency
-                                )}
+                                {fmtCurrencyDelta(diff.costPerUnitDelta)}
                               </span>
                             ) : diff.costPerUnitRight !== null ? (
-                              <span className="text-emerald-700">definido</span>
+                              <span className="text-emerald-700">
+                                {t("statusSet")}
+                              </span>
                             ) : (
-                              <span className="text-rose-700">removido</span>
+                              <span className="text-rose-700">
+                                {t("statusRemoved")}
+                              </span>
                             )}
                           </td>
                         </tr>
@@ -727,12 +778,14 @@ export function VersionHistoryDiff({
             {diff.groupsChanged && (
               <div className="overflow-hidden rounded-lg border border-stone-200">
                 <div className="border-b border-stone-200 bg-stone-50 px-4 py-2.5 text-xs font-semibold text-zinc-700">
-                  Alterações de Seções / Grupos
+                  {t("groupChangesTitle")}
                 </div>
                 <div className="grid gap-3 bg-amber-50/30 p-3.5 text-xs sm:grid-cols-2">
                   <div>
                     <div className="font-mono font-semibold text-zinc-500">
-                      v{diff.leftVersion.versionNumber} (Base)
+                      {t("versionBase", {
+                        version: diff.leftVersion.versionNumber,
+                      })}
                     </div>
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
                       {diff.leftGroups.length > 0 ? (
@@ -746,14 +799,16 @@ export function VersionHistoryDiff({
                         ))
                       ) : (
                         <span className="text-zinc-400">
-                          Sem seções (lista plana)
+                          {t("noSectionsFlat")}
                         </span>
                       )}
                     </div>
                   </div>
                   <div>
                     <div className="font-mono font-semibold text-zinc-500">
-                      v{diff.rightVersion.versionNumber} (Comparada)
+                      {t("versionCompared", {
+                        version: diff.rightVersion.versionNumber,
+                      })}
                     </div>
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
                       {diff.rightGroups.length > 0 ? (
@@ -767,7 +822,7 @@ export function VersionHistoryDiff({
                         ))
                       ) : (
                         <span className="text-zinc-400">
-                          Sem seções (lista plana)
+                          {t("noSectionsFlat")}
                         </span>
                       )}
                     </div>
@@ -779,21 +834,25 @@ export function VersionHistoryDiff({
             {/* Side-by-Side Ingredients Diff Table */}
             <div className="overflow-hidden rounded-lg border border-stone-200">
               <div className="border-b border-stone-200 bg-stone-50 px-4 py-2.5 text-xs font-semibold text-zinc-700">
-                Ingredientes (Gramas e Porcentagem do Padeiro)
+                {t("ingredientsDiffTitle")}
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs sm:text-sm">
                   <thead>
                     <tr className="border-b border-stone-200 bg-stone-50/50 text-[11px] font-semibold text-zinc-500 uppercase">
-                      <th className="px-4 py-2">Ingrediente</th>
+                      <th className="px-4 py-2">{t("colIngredient")}</th>
                       <th className="border-l border-stone-200 px-3 py-2 text-right">
-                        v{diff.leftVersion.versionNumber} (Peso / %)
+                        {t("colVersionWeightPct", {
+                          version: diff.leftVersion.versionNumber,
+                        })}
                       </th>
                       <th className="border-l border-stone-200 px-3 py-2 text-right">
-                        v{diff.rightVersion.versionNumber} (Peso / %)
+                        {t("colVersionWeightPct", {
+                          version: diff.rightVersion.versionNumber,
+                        })}
                       </th>
                       <th className="border-l border-stone-200 px-4 py-2 text-right">
-                        Diferença (Δ)
+                        {t("colDelta")}
                       </th>
                     </tr>
                   </thead>
@@ -804,9 +863,10 @@ export function VersionHistoryDiff({
                           colSpan={4}
                           className="px-4 py-6 text-center text-xs text-zinc-500"
                         >
-                          Nenhuma alteração nos ingredientes entre v
-                          {diff.leftVersion.versionNumber} e v
-                          {diff.rightVersion.versionNumber}.
+                          {t("noIngredientChangesBetween", {
+                            left: diff.leftVersion.versionNumber,
+                            right: diff.rightVersion.versionNumber,
+                          })}
                         </td>
                       </tr>
                     ) : (
@@ -851,34 +911,38 @@ export function VersionHistoryDiff({
                                 </span>
                                 {row.baseFlourChanged && (
                                   <span className="rounded border border-amber-300 bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] text-amber-900">
-                                    Base alterada
+                                    {t("badgeBaseChanged")}
                                   </span>
                                 )}
                                 {showCosts && row.priceChanged && row.status === "modified" && (
                                   <span className="rounded border border-amber-300 bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] text-amber-900">
-                                    Preço alterado
+                                    {t("badgePriceChanged")}
                                   </span>
                                 )}
                                 {row.groupChanged && row.status === "modified" && (
                                   <span className="rounded border border-amber-300 bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] text-amber-900">
-                                    Grupo alterado
+                                    {t("badgeGroupChanged")}
                                   </span>
                                 )}
                                 {row.typeChanged && row.status === "modified" && row.left && row.right && (
                                   <span className="rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 font-mono text-[10px] text-sky-900">
-                                    tipo: {getIngredientTypeLabel(row.left.ingredientType)} →{" "}
-                                    {getIngredientTypeLabel(row.right.ingredientType)}
+                                    {t("badgeTypeChanged", {
+                                      left: tIngTypes(row.left.ingredientType),
+                                      right: tIngTypes(row.right.ingredientType),
+                                    })}
                                   </span>
                                 )}
                                 {row.hydrationChanged && row.status === "modified" && row.left && row.right && (
                                   <span className="rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 font-mono text-[10px] text-sky-900">
-                                    água: {formatPct(row.left.effectiveHydrationContributionPct)} →{" "}
-                                    {formatPct(row.right.effectiveHydrationContributionPct)}
+                                    {t("badgeWaterChanged", {
+                                      left: fmtPct(row.left.effectiveHydrationContributionPct),
+                                      right: fmtPct(row.right.effectiveHydrationContributionPct),
+                                    })}
                                   </span>
                                 )}
                                 {row.prefermentCostModeChanged && row.status === "modified" && (
                                   <span className="rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 font-mono text-[10px] text-sky-900">
-                                    custo: calculado pela composição
+                                    {t("badgePrefermentCostMode")}
                                   </span>
                                 )}
                               </div>
@@ -886,21 +950,21 @@ export function VersionHistoryDiff({
                                 <div className="mt-1 text-[11px] text-zinc-500">
                                   {row.status === "modified" && row.groupChanged ? (
                                     <span>
-                                      Seção:{" "}
+                                      {t("sectionPrefix")}{" "}
                                       <span className="font-medium text-zinc-600">
-                                        {row.left?.groupName ?? "Sem grupo"}
+                                        {row.left?.groupName ?? t("ungrouped")}
                                       </span>{" "}
                                       →{" "}
                                       <span className="font-semibold text-amber-900">
-                                        {row.right?.groupName ?? "Sem grupo"}
+                                        {row.right?.groupName ?? t("ungrouped")}
                                       </span>
                                     </span>
                                   ) : (
                                     <span>
-                                      Seção:{" "}
+                                      {t("sectionPrefix")}{" "}
                                       <span className="font-medium text-zinc-600">
                                         {(row.right ?? row.left)?.groupName ??
-                                          "Sem grupo"}
+                                          t("ungrouped")}
                                       </span>
                                     </span>
                                   )}
@@ -920,25 +984,21 @@ export function VersionHistoryDiff({
                                           : "text-zinc-800"
                                       }
                                     >
-                                      {formatGrams(row.left.weightGrams)}
+                                      {fmtG(row.left.weightGrams)}
                                     </span>
                                     <span className="ml-2 text-xs text-zinc-500">
-                                      {formatPct(row.left.bakersPct)}
+                                      {fmtPct(row.left.bakersPct)}
                                     </span>
                                   </div>
                                   {showCosts &&
                                     diff.hasAnyCost &&
                                     row.left.cost !== null && (
                                       <div className="mt-0.5 text-[11px] text-zinc-500">
-                                        {formatCurrency(row.left.cost, currency)}
+                                        {fmtCurrency(row.left.cost)}
                                         {row.left.pricePerKg !== null && (
                                           <span className="text-zinc-400">
                                             {" "}
-                                            (
-                                            {formatCurrency(
-                                              row.left.pricePerKg,
-                                              currency
-                                            )}
+                                            ({fmtCurrency(row.left.pricePerKg)}
                                             /kg)
                                           </span>
                                         )}
@@ -962,28 +1022,21 @@ export function VersionHistoryDiff({
                                           : "font-medium text-zinc-900"
                                       }
                                     >
-                                      {formatGrams(row.right.weightGrams)}
+                                      {fmtG(row.right.weightGrams)}
                                     </span>
                                     <span className="ml-2 text-xs text-zinc-500">
-                                      {formatPct(row.right.bakersPct)}
+                                      {fmtPct(row.right.bakersPct)}
                                     </span>
                                   </div>
                                   {showCosts &&
                                     diff.hasAnyCost &&
                                     row.right.cost !== null && (
                                       <div className="mt-0.5 text-[11px] text-zinc-500">
-                                        {formatCurrency(
-                                          row.right.cost,
-                                          currency
-                                        )}
+                                        {fmtCurrency(row.right.cost)}
                                         {row.right.pricePerKg !== null && (
                                           <span className="text-zinc-400">
                                             {" "}
-                                            (
-                                            {formatCurrency(
-                                              row.right.pricePerKg,
-                                              currency
-                                            )}
+                                            ({fmtCurrency(row.right.pricePerKg)}
                                             /kg)
                                           </span>
                                         )}
@@ -999,7 +1052,7 @@ export function VersionHistoryDiff({
                             <td className="border-l border-stone-200/80 px-4 py-2.5 text-right font-mono text-xs font-semibold tabular-nums">
                               {row.status === "unchanged" ? (
                                 <span className="font-normal text-zinc-400">
-                                  sem alteração
+                                  {t("unchangedLabel")}
                                 </span>
                               ) : (
                                 <div className="space-y-0.5">
@@ -1012,11 +1065,11 @@ export function VersionHistoryDiff({
                                           : "text-zinc-500"
                                     }
                                   >
-                                    {formatDelta(row.deltaGrams, "g")}
+                                    {fmtDelta(row.deltaGrams, "g")}
                                   </div>
                                   {row.deltaPct !== null && (
                                     <div className="text-[11px] font-normal text-zinc-500">
-                                      {formatDelta(row.deltaPct, "%")}
+                                      {fmtDelta(row.deltaPct, "%")}
                                     </div>
                                   )}
                                   {showCosts &&
@@ -1031,10 +1084,7 @@ export function VersionHistoryDiff({
                                               : "text-zinc-400"
                                         }`}
                                       >
-                                        {formatCurrencyDelta(
-                                          row.deltaCost,
-                                          currency
-                                        )}
+                                        {fmtCurrencyDelta(row.deltaCost)}
                                       </div>
                                     )}
                                 </div>
@@ -1053,31 +1103,29 @@ export function VersionHistoryDiff({
             <div className="overflow-hidden rounded-lg border border-stone-200">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 bg-stone-50 px-4 py-2.5 text-xs">
                 <span className="font-semibold text-zinc-700">
-                  Modo de Preparo &amp; Notas de Fermentação (Lado a Lado)
+                  {t("instructionsDiffTitle")}
                 </span>
                 <div className="flex flex-wrap items-center gap-3">
                   <div className="flex items-center gap-2 font-mono">
                     {diff.instructionStats.removedLines === 0 &&
                     diff.instructionStats.addedLines === 0 ? (
                       <span className="font-sans text-zinc-500">
-                        Sem alterações no preparo
+                        {t("noInstructionChanges")}
                       </span>
                     ) : (
                       <>
                         {diff.instructionStats.removedLines > 0 && (
                           <span className="text-rose-700">
-                            -{diff.instructionStats.removedLines}{" "}
-                            {diff.instructionStats.removedLines === 1
-                              ? "linha removida"
-                              : "linhas removidas"}
+                            {t("removedLinesCount", {
+                              count: diff.instructionStats.removedLines,
+                            })}
                           </span>
                         )}
                         {diff.instructionStats.addedLines > 0 && (
                           <span className="text-emerald-700">
-                            +{diff.instructionStats.addedLines}{" "}
-                            {diff.instructionStats.addedLines === 1
-                              ? "linha adicionada"
-                              : "linhas adicionadas"}
+                            {t("addedLinesCount", {
+                              count: diff.instructionStats.addedLines,
+                            })}
                           </span>
                         )}
                       </>
@@ -1086,7 +1134,7 @@ export function VersionHistoryDiff({
 
                   <div
                     role="group"
-                    aria-label="Modo de visualização do preparo"
+                    aria-label={t("instructionViewModeAria")}
                     className="inline-flex rounded-md border border-stone-200 bg-white p-0.5 text-[11px]"
                   >
                     <button
@@ -1098,7 +1146,7 @@ export function VersionHistoryDiff({
                           : "text-zinc-600 hover:text-zinc-900"
                       }`}
                     >
-                      Formatado
+                      {t("modeFormatted")}
                     </button>
                     <button
                       type="button"
@@ -1109,7 +1157,7 @@ export function VersionHistoryDiff({
                           : "text-zinc-600 hover:text-zinc-900"
                       }`}
                     >
-                      Markdown
+                      {t("modeMarkdown")}
                     </button>
                   </div>
                 </div>

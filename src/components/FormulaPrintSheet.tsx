@@ -8,6 +8,7 @@ import {
   computeFormulaSummary,
   formatCurrency,
   formatGrams,
+  formatMultiplier,
   formatPct,
   formatYieldUnits,
   type ComputedIngredient,
@@ -56,12 +57,7 @@ function formatAuthorLabel(
 }
 
 function formatScaleLabel(scaleFactor: number): string {
-  if (!Number.isFinite(scaleFactor) || scaleFactor <= 0) return "1x";
-  const roundedInt = Math.round(scaleFactor);
-  if (Math.abs(scaleFactor - roundedInt) < 0.005) {
-    return `${roundedInt}x`;
-  }
-  return `${Number(scaleFactor.toFixed(2))}x`;
+  return formatMultiplier(scaleFactor);
 }
 
 /**
@@ -355,7 +351,7 @@ export function FormulaPrintSheet({
                 {formatGrams(scaledSummary.scaledBaseFlourGrams)}
               </td>
               <td className="py-1.5 px-2 text-right font-mono font-semibold tabular-nums text-zinc-800">
-                {scaledSummary.hasBaseFlour ? "100.0%" : "—"}
+                {scaledSummary.hasBaseFlour ? formatPct(100) : "—"}
               </td>
               {hasVisiblePricing && <td className="py-1.5" />}
             </tr>

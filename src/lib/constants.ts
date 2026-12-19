@@ -1,3 +1,7 @@
+export const APP_NAME = "FornoLab";
+export const APP_TAGLINE =
+  "Caderno de Fórmulas de Panificação e Confeitaria";
+
 export const RECIPE_CATEGORIES = [
   "Pães",
   "Fermentação Natural",

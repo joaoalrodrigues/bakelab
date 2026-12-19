@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ShieldAlert } from "lucide-react";
@@ -7,6 +8,11 @@ import { getRecipeById } from "@/lib/recipes-data";
 import { FormulaEditor } from "@/components/FormulaEditor";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Editar fórmula",
+  description: "Crie uma nova revisão da sua fórmula no FornoLab.",
+};
 
 interface EditRecipePageProps {
   params: Promise<{ id: string }>;

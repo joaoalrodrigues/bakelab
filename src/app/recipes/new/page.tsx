@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
@@ -6,6 +7,11 @@ import { getRecipeById } from "@/lib/recipes-data";
 import { FormulaEditor } from "@/components/FormulaEditor";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Nova fórmula",
+  description: "Crie uma nova fórmula de panificação ou confeitaria no FornoLab.",
+};
 
 interface NewRecipePageProps {
   searchParams: Promise<{ forkFrom?: string; version?: string }>;

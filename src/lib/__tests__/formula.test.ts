@@ -9,7 +9,9 @@ import {
   scaleFactorFromTargetUnits,
   formatCurrency,
   formatCurrencyDelta,
+  formatDelta,
   formatGrams,
+  formatMultiplier,
   formatPct,
   formatYieldUnits,
   formatYieldSummary,
@@ -67,12 +69,29 @@ assert.equal(scaled.scaledTotalWeightGrams, 1970);
 assert.equal(scaled.ingredients[2].scaledWeightGrams, 750);
 assert.equal(scaled.ingredients[2].bakersPct, 75);
 
-// 3. Formatting helpers (Intl pt-BR)
+// 3. Formatting helpers (pt-BR comma decimal + automatic kg conversion)
 assert.equal(formatGrams(500), "500 g");
+assert.equal(formatGrams(741.5), "741,5 g");
 assert.equal(formatGrams(12.34), "12,3 g");
+assert.equal(formatGrams(0.25), "0,25 g");
+assert.equal(formatGrams(1000), "1 kg");
+assert.equal(formatGrams(1186), "1,186 kg");
 assert.equal(formatGrams(1250, { preferKg: true }), "1,25 kg");
+assert.equal(formatGrams(1250, { preferKg: false }), "1250 g");
+assert.equal(formatGrams(1500), "1,5 kg");
+assert.equal(formatGrams(11860), "11,86 kg");
 assert.equal(formatPct(75), "75,0%");
+assert.equal(formatPct(100), "100,0%");
 assert.equal(formatPct(null), "—");
+assert.equal(formatMultiplier(0.5), "0,5x");
+assert.equal(formatMultiplier(1), "1x");
+assert.equal(formatMultiplier(1.5), "1,5x");
+assert.equal(formatMultiplier(1.25), "1,25x");
+assert.equal(formatDelta(45, "g"), "+45 g");
+assert.equal(formatDelta(-12.5, "g"), "-12,5 g");
+assert.equal(formatDelta(1500, "g"), "+1,5 kg");
+assert.equal(formatDelta(5, "%"), "+5,0%");
+assert.equal(formatDelta(0, "%"), "0,0%");
 
 // 4. Version diff engine
 const v1: VersionSnapshot = {
@@ -138,7 +157,7 @@ assert.equal(hasYieldInfo({ yieldPanSize: "forma de bolo inglês 22 cm" }), true
 
 assert.equal(formatYieldUnits(1), "1 unidade");
 assert.equal(formatYieldUnits(12), "12 unidades");
-assert.equal(formatYieldUnits(1.5), "1.5 unidades");
+assert.equal(formatYieldUnits(1.5), "1,5 unidades");
 
 assert.equal(
   formatYieldSummary({

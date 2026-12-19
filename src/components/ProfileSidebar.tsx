@@ -21,6 +21,7 @@ import {
   Settings,
   Trash2,
   UserCheck,
+  UserMinus,
   UserPlus,
   Users,
   X,
@@ -74,9 +75,8 @@ export function ProfileSidebar({
 
   const [isFollowing, setIsFollowing] = useState(profile.isFollowing);
   const [followersCount, setFollowersCount] = useState(profile.followersCount);
-  const [isHoveringFollow, setIsHoveringFollow] = useState(false);
   const [followError, setFollowError] = useState<string | null>(null);
-  const [isFollowPending, startFollowTransition] = useTransition();
+  const [isFollowBusy, setIsFollowBusy] = useState(false);
 
   const [isEditing, setIsEditing] = useState(false);
   const [avatarDraft, setAvatarDraft] = useState(profile.avatarUrl ?? "");
@@ -181,7 +181,8 @@ export function ProfileSidebar({
     });
   };
 
-  const handleToggleFollow = () => {
+  const handleToggleFollow = async () => {
+    if (isFollowBusy) return;
     setFollowError(null);
 
     if (!isAuthenticated) {
@@ -200,8 +201,9 @@ export function ProfileSidebar({
 
     setIsFollowing(nextFollowing);
     setFollowersCount(nextFollowersCount);
+    setIsFollowBusy(true);
 
-    startFollowTransition(async () => {
+    try {
       const res = await toggleFollowAction(profile.id);
       if (res.ok && res.data) {
         setIsFollowing(res.data.following);
@@ -212,7 +214,13 @@ export function ProfileSidebar({
         setFollowersCount(prevFollowersCount);
         setFollowError(res.error ?? "Não foi possível atualizar o status.");
       }
-    });
+    } catch {
+      setIsFollowing(prevFollowing);
+      setFollowersCount(prevFollowersCount);
+      setFollowError("Não foi possível atualizar o status.");
+    } finally {
+      setIsFollowBusy(false);
+    }
   };
 
   const isDataUrlDraft = avatarDraft.trim().startsWith("data:image/");
@@ -428,37 +436,41 @@ export function ProfileSidebar({
             </button>
           ) : isAuthenticated ? (
             <div className="space-y-1.5">
-              <button
-                type="button"
-                onClick={handleToggleFollow}
-                disabled={isFollowPending}
-                aria-pressed={isFollowing}
-                onMouseEnter={() => setIsHoveringFollow(true)}
-                onMouseLeave={() => setIsHoveringFollow(false)}
-                className={`inline-flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium shadow-sm transition-colors disabled:opacity-70 ${
-                  isFollowing
-                    ? isHoveringFollow
-                      ? "border border-rose-200 bg-rose-50 text-rose-700"
-                      : "border border-stone-300 bg-stone-100 text-zinc-900"
-                    : "bg-zinc-900 text-white hover:bg-zinc-800"
-                }`}
-              >
-                {isFollowing ? (
-                  <>
-                    <UserCheck className="h-4 w-4" />
+              {isFollowing ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800">
+                    <UserCheck className="h-4 w-4 shrink-0" />
+                    <span>Seguindo</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleToggleFollow}
+                    disabled={isFollowBusy}
+                    aria-label={`Deixar de seguir @${profile.username}`}
+                    className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm font-medium text-zinc-700 shadow-sm transition-colors hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-60"
+                  >
+                    <UserMinus className="h-4 w-4 shrink-0" />
                     <span>
-                      {isHoveringFollow ? "Deixar de seguir" : "Seguindo"}
+                      {isFollowBusy ? "Atualizando..." : "Deixar de seguir"}
                     </span>
-                  </>
-                ) : (
-                  <>
-                    <UserPlus className="h-4 w-4" />
-                    <span>Seguir</span>
-                  </>
-                )}
-              </button>
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleToggleFollow}
+                  disabled={isFollowBusy}
+                  aria-label={`Seguir @${profile.username}`}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-zinc-800 disabled:opacity-60"
+                >
+                  <UserPlus className="h-4 w-4 shrink-0" />
+                  <span>{isFollowBusy ? "Atualizando..." : "Seguir"}</span>
+                </button>
+              )}
               {followError && (
-                <p className="text-xs text-rose-600">{followError}</p>
+                <p role="alert" className="text-xs text-rose-600">
+                  {followError}
+                </p>
               )}
             </div>
           ) : null}

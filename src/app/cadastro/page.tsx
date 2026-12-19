@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Wheat } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
@@ -5,6 +6,12 @@ import { sanitizeNextPath } from "@/lib/password";
 import { SignupForm } from "@/components/AuthForms";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Criar conta",
+  description:
+    "Crie sua conta gratuita no FornoLab para salvar fórmulas, versões e diários de fornada.",
+};
 
 interface SignupPageProps {
   searchParams: Promise<{ next?: string }>;

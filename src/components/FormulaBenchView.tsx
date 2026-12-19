@@ -3,6 +3,7 @@
 import { Fragment, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  AlertCircle,
   Coins,
   ChevronDown,
   ChevronUp,
@@ -27,6 +28,8 @@ import {
   computeFormulaSummary,
   formatCurrency,
   formatGrams,
+  formatMultiplier,
+  formatNumberPt,
   formatPct,
   formatYieldUnits,
   hasYieldInfo,
@@ -89,12 +92,17 @@ export function FormulaBenchView({
     setInternalScaleFactor(nextFactor);
     onScaleFactorChange?.(nextFactor);
   };
+  const [multiplierInput, setMultiplierInput] = useState<string>("1");
   const [targetWeightInput, setTargetWeightInput] = useState<string>("");
   const [targetUnitsInput, setTargetUnitsInput] = useState<string>("");
+  const [scaleError, setScaleError] = useState<{
+    field: "multiplier" | "weight" | "units";
+    message: string;
+  } | null>(null);
   const [showMassPct, setShowMassPct] = useState<boolean>(
     () => baseSummary.percentageBaseMode === "custom_base"
   );
-  const [preferKg, setPreferKg] = useState<boolean>(false);
+  const [preferKg, setPreferKg] = useState<boolean>(true);
   const [activeAuditCard, setActiveAuditCard] = useState<
     "totalHydration" | "finalHydration" | "flour" | "salt" | null
   >(null);
@@ -237,41 +245,105 @@ export function FormulaBenchView({
 
   const isScaled = Math.abs(scaleFactor - 1) > 0.001;
 
-  const handleMultiplierChange = (value: number) => {
+  const handleMultiplierPreset = (value: number) => {
     if (!Number.isFinite(value) || value <= 0) return;
     setScaleFactor(value);
+    setMultiplierInput(formatNumberPt(value, 0, 2));
     setTargetWeightInput("");
     setTargetUnitsInput("");
+    setScaleError(null);
+  };
+
+  const handleMultiplierInputChange = (raw: string) => {
+    setMultiplierInput(raw);
+    setTargetWeightInput("");
+    setTargetUnitsInput("");
+
+    const trimmed = raw.trim();
+    if (trimmed === "") {
+      setScaleError({
+        field: "multiplier",
+        message: "Informe um multiplicador maior que zero (ex.: 0,5 ou 2).",
+      });
+      return;
+    }
+
+    const normalized = trimmed.replace(",", ".");
+    const parsed = Number(normalized);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      setScaleError({
+        field: "multiplier",
+        message:
+          "Multiplicador inválido: informe um número maior que zero (ex.: 0,5 ou 2).",
+      });
+      return;
+    }
+
+    setScaleError(null);
+    setScaleFactor(parsed);
   };
 
   const handleTargetWeightChange = (raw: string) => {
     setTargetWeightInput(raw);
     setTargetUnitsInput("");
-    const parsed = parseFloat(raw.replace(",", "."));
-    if (Number.isFinite(parsed) && parsed > 0 && baseSummary.totalWeightGrams > 0) {
-      setScaleFactor(
-        scaleFactorFromTargetWeight(baseSummary.totalWeightGrams, parsed)
-      );
-    } else if (raw.trim() === "") {
+    const trimmed = raw.trim();
+    if (trimmed === "") {
+      setScaleError(null);
       setScaleFactor(1);
+      setMultiplierInput("1");
+      return;
+    }
+    const parsed = Number(trimmed.replace(",", "."));
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      setScaleError({
+        field: "weight",
+        message: "O peso total desejado deve ser maior que zero.",
+      });
+      return;
+    }
+    setScaleError(null);
+    if (baseSummary.totalWeightGrams > 0) {
+      const nextFactor = scaleFactorFromTargetWeight(
+        baseSummary.totalWeightGrams,
+        parsed
+      );
+      setScaleFactor(nextFactor);
+      setMultiplierInput(formatNumberPt(nextFactor, 0, 2));
     }
   };
 
   const handleTargetUnitsChange = (raw: string) => {
     setTargetUnitsInput(raw);
     setTargetWeightInput("");
-    const parsed = parseFloat(raw.replace(",", "."));
-    if (Number.isFinite(parsed) && parsed > 0 && baseYieldUnits !== null) {
-      setScaleFactor(scaleFactorFromTargetUnits(baseYieldUnits, parsed));
-    } else if (raw.trim() === "") {
+    const trimmed = raw.trim();
+    if (trimmed === "") {
+      setScaleError(null);
       setScaleFactor(1);
+      setMultiplierInput("1");
+      return;
+    }
+    const parsed = Number(trimmed.replace(",", "."));
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      setScaleError({
+        field: "units",
+        message: "A quantidade de unidades deve ser maior que zero.",
+      });
+      return;
+    }
+    setScaleError(null);
+    if (baseYieldUnits !== null) {
+      const nextFactor = scaleFactorFromTargetUnits(baseYieldUnits, parsed);
+      setScaleFactor(nextFactor);
+      setMultiplierInput(formatNumberPt(nextFactor, 0, 2));
     }
   };
 
   const resetScale = () => {
     setScaleFactor(1);
+    setMultiplierInput("1");
     setTargetWeightInput("");
     setTargetUnitsInput("");
+    setScaleError(null);
   };
 
   return (
@@ -714,14 +786,14 @@ export function FormulaBenchView({
                   <button
                     key={preset}
                     type="button"
-                    onClick={() => handleMultiplierChange(preset)}
+                    onClick={() => handleMultiplierPreset(preset)}
                     className={`rounded-md px-2.5 py-1 font-mono text-xs font-medium transition-colors ${
                       active
                         ? "bg-zinc-900 text-white shadow-sm"
                         : "text-zinc-700 hover:bg-white"
                     }`}
                   >
-                    {preset}x
+                    {formatMultiplier(preset)}
                   </button>
                 );
               })}
@@ -731,17 +803,16 @@ export function FormulaBenchView({
             <label className="flex items-center gap-1.5 text-xs text-zinc-600">
               <span>Multiplicador:</span>
               <input
-                type="number"
-                step="0.1"
-                min="0.1"
-                value={Number(scaleFactor.toFixed(2))}
-                onChange={(e) => {
-                  const val = parseFloat(e.target.value);
-                  if (Number.isFinite(val) && val > 0) {
-                    handleMultiplierChange(val);
-                  }
-                }}
-                className="w-20 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 font-mono text-xs font-medium text-zinc-900 tabular-nums focus:border-amber-600 focus:outline-none"
+                type="text"
+                inputMode="decimal"
+                value={multiplierInput}
+                onChange={(e) => handleMultiplierInputChange(e.target.value)}
+                aria-invalid={scaleError?.field === "multiplier"}
+                className={`w-20 rounded-lg border bg-white px-2.5 py-1.5 font-mono text-base font-medium text-zinc-900 tabular-nums focus:outline-none sm:text-xs ${
+                  scaleError?.field === "multiplier"
+                    ? "border-rose-400 bg-rose-50/40 focus:border-rose-500"
+                    : "border-stone-200 focus:border-amber-600"
+                }`}
               />
             </label>
 
@@ -749,13 +820,17 @@ export function FormulaBenchView({
             <label className="flex items-center gap-1.5 text-xs text-zinc-600">
               <span>Peso Total Desejado (g):</span>
               <input
-                type="number"
-                step="10"
-                min="1"
+                type="text"
+                inputMode="decimal"
                 placeholder={String(Math.round(baseSummary.totalWeightGrams))}
                 value={targetWeightInput}
                 onChange={(e) => handleTargetWeightChange(e.target.value)}
-                className="w-28 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 font-mono text-xs font-medium text-zinc-900 tabular-nums placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none"
+                aria-invalid={scaleError?.field === "weight"}
+                className={`w-28 rounded-lg border bg-white px-2.5 py-1.5 font-mono text-base font-medium text-zinc-900 tabular-nums placeholder:text-zinc-400 focus:outline-none sm:text-xs ${
+                  scaleError?.field === "weight"
+                    ? "border-rose-400 bg-rose-50/40 focus:border-rose-500"
+                    : "border-stone-200 focus:border-amber-600"
+                }`}
               />
             </label>
 
@@ -764,18 +839,22 @@ export function FormulaBenchView({
               <label className="flex items-center gap-1.5 text-xs text-zinc-600">
                 <span>Quero fazer (unidades):</span>
                 <input
-                  type="number"
-                  step="1"
-                  min="1"
+                  type="text"
+                  inputMode="decimal"
                   placeholder={String(baseYieldUnits)}
                   value={targetUnitsInput}
                   onChange={(e) => handleTargetUnitsChange(e.target.value)}
-                  className="w-24 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 font-mono text-xs font-medium text-zinc-900 tabular-nums placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none"
+                  aria-invalid={scaleError?.field === "units"}
+                  className={`w-24 rounded-lg border bg-white px-2.5 py-1.5 font-mono text-base font-medium text-zinc-900 tabular-nums placeholder:text-zinc-400 focus:outline-none sm:text-xs ${
+                    scaleError?.field === "units"
+                      ? "border-rose-400 bg-rose-50/40 focus:border-rose-500"
+                      : "border-stone-200 focus:border-amber-600"
+                  }`}
                 />
               </label>
             )}
 
-            {isScaled && (
+            {(isScaled || scaleError !== null) && (
               <button
                 type="button"
                 onClick={resetScale}
@@ -788,11 +867,21 @@ export function FormulaBenchView({
           </div>
         </div>
 
+        {scaleError && (
+          <div
+            role="alert"
+            className="mt-3 flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800"
+          >
+            <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
+            <span>{scaleError.message}</span>
+          </div>
+        )}
+
         {isScaled && (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
             <span>
               Exibindo fórmula escalada em{" "}
-              <strong className="font-mono">{scaleFactor.toFixed(2)}x</strong> (de{" "}
+              <strong className="font-mono">{formatMultiplier(scaleFactor)}</strong> (de{" "}
               <span className="font-mono">{formatGrams(baseSummary.totalWeightGrams)}</span>{" "}
               para{" "}
               <strong className="font-mono">
@@ -1178,10 +1267,10 @@ export function FormulaBenchView({
                         {footerBaseLabel}
                       </td>
                       <td className="px-3 py-2.5 text-right font-mono font-semibold text-zinc-800 tabular-nums">
-                        {formatGrams(scaledSummary.scaledBaseWeightGrams)}
+                        {formatW(scaledSummary.scaledBaseWeightGrams)}
                       </td>
                       <td className="px-3 py-2.5 text-right font-mono font-semibold text-amber-800 tabular-nums">
-                        {scaledSummary.hasValidBase ? "100.0%" : "—"}
+                        {scaledSummary.hasValidBase ? formatPct(100) : "—"}
                       </td>
                       {showDualMassColumn && (
                         <td className="px-3 py-2.5 text-right font-mono text-zinc-500 tabular-nums">
@@ -1217,7 +1306,7 @@ export function FormulaBenchView({
                     </td>
                     {showDualMassColumn && (
                       <td className="px-3 py-3 text-right font-mono text-xs font-semibold text-zinc-700 tabular-nums">
-                        {scaledSummary.totalWeightGrams > 0 ? "100.0%" : "—"}
+                        {scaledSummary.totalWeightGrams > 0 ? formatPct(100) : "—"}
                       </td>
                     )}
                     {hasVisiblePricing && (

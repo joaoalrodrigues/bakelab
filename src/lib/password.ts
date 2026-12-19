@@ -1,5 +1,11 @@
 import crypto from "node:crypto";
 import { promisify } from "node:util";
+import {
+  PASSWORD_MIN_LENGTH,
+  validatePasswordStrength,
+} from "./password-policy";
+
+export { PASSWORD_MIN_LENGTH, validatePasswordStrength };
 
 const scryptAsync = promisify(crypto.scrypt);
 const KEY_LENGTH = 64;
@@ -50,6 +56,8 @@ export function validateSignupInput(input: {
   username: string;
   email: string;
   password: string;
+  confirmPassword?: string;
+  acceptTerms?: boolean;
 }): string | null {
   const name = input.name.trim();
   const username = normalizeUsername(input.username);
@@ -68,8 +76,20 @@ export function validateSignupInput(input: {
     return "Informe um e-mail válido.";
   }
 
-  if (password.length < 6 || password.length > 128) {
-    return "A senha deve ter pelo menos 6 caracteres.";
+  const passwordError = validatePasswordStrength(password);
+  if (passwordError) {
+    return passwordError;
+  }
+
+  if (
+    input.confirmPassword !== undefined &&
+    password !== input.confirmPassword
+  ) {
+    return "As senhas informadas não conferem.";
+  }
+
+  if (input.acceptTerms === false) {
+    return "Você precisa concordar com os Termos de Uso e a Política de Privacidade.";
   }
 
   return null;

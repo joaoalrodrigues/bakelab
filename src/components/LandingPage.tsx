@@ -4,6 +4,7 @@ import {
   BookOpen,
   Compass,
   Flame,
+  GitCommitHorizontal,
   History,
   Percent,
   Scale,
@@ -162,8 +163,17 @@ export function LandingPage({ featuredRecipes }: LandingPageProps) {
                       <span className="rounded-md border border-stone-200 bg-stone-50 px-2 py-0.5 text-[11px] font-medium text-zinc-700">
                         {recipe.category}
                       </span>
-                      <span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-900">
-                        v{recipe.currentVersionNumber}
+                      <span
+                        title={`Versão atual da fórmula: v${recipe.currentVersionNumber}`}
+                        className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900"
+                      >
+                        <GitCommitHorizontal className="h-3 w-3 text-amber-700" />
+                        <span>
+                          Versão{" "}
+                          <span className="font-mono">
+                            v{recipe.currentVersionNumber}
+                          </span>
+                        </span>
                       </span>
                     </div>
 
@@ -205,7 +215,8 @@ export function LandingPage({ featuredRecipes }: LandingPageProps) {
                   </span>
                   <span className="inline-flex items-center gap-1">
                     <Flame className="h-3.5 w-3.5 text-zinc-400" />
-                    {recipe.bakeLogsCount}
+                    {recipe.bakeLogsCount}{" "}
+                    {recipe.bakeLogsCount === 1 ? "fornada" : "fornadas"}
                   </span>
                 </Link>
               </article>

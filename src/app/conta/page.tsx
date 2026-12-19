@@ -22,7 +22,7 @@ import { PlanSettingsForm } from "@/components/PlanSettingsForm";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Configurações da Conta · FornoLab",
+  title: "Configurações da Conta",
   description:
     "Gerencie os dados privados da sua conta e acompanhe a privacidade das suas fórmulas no FornoLab.",
 };

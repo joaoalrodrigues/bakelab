@@ -7,6 +7,12 @@ expand(dotenv.config());
 
 const prisma = new PrismaClient();
 
+function daysAgo(days: number, hourUtc = 10, minuteUtc = 0): Date {
+  const date = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+  date.setUTCHours(hourUtc, minuteUtc, 0, 0);
+  return date;
+}
+
 async function main() {
   console.log("Semeando caderno de fórmulas FornoLab...");
 
@@ -18,6 +24,10 @@ async function main() {
 
   const demoPasswordHash = await hashPassword("fornolab123");
 
+  // Datas de criação de conta sempre anteriores às receitas, versões e diários
+  const claraCreatedAt = daysAgo(45, 9, 0);
+  const lucasCreatedAt = daysAgo(38, 11, 0);
+
   const clara = await prisma.user.upsert({
     where: { email: "clara@fornolab.app" },
     update: {},
@@ -26,6 +36,8 @@ async function main() {
       username: "clara_levain",
       email: "clara@fornolab.app",
       passwordHash: demoPasswordHash,
+      createdAt: claraCreatedAt,
+      updatedAt: claraCreatedAt,
     },
   });
 
@@ -37,10 +49,19 @@ async function main() {
       username: "lucas_confeitaria",
       email: "lucas@fornolab.app",
       passwordHash: demoPasswordHash,
+      createdAt: lucasCreatedAt,
+      updatedAt: lucasCreatedAt,
     },
   });
 
   // 1. Pão Campagne de Fermentação Natural (v1 -> v2 -> v3)
+  const campagneV1At = daysAgo(32, 9, 0);
+  const campagneLog1At = daysAgo(30, 10, 30);
+  const campagneV2At = daysAgo(22, 14, 30);
+  const campagneLog2At = daysAgo(20, 8, 45);
+  const campagneV3At = daysAgo(12, 11, 15);
+  const campagneLog3At = daysAgo(10, 9, 15);
+
   const campagne = await prisma.recipe.create({
     data: {
       authorId: clara.id,
@@ -48,6 +69,8 @@ async function main() {
       category: "Fermentação Natural",
       isPublic: true,
       currentVersionNumber: 3,
+      createdAt: campagneV1At,
+      updatedAt: campagneV3At,
     },
   });
 
@@ -58,7 +81,10 @@ async function main() {
       title: "Pão Campagne Rústico (Levain)",
       category: "Fermentação Natural",
       commitMessage: "Fórmula base inicial com 70% de hidratação",
-      createdAt: new Date("2026-11-10T09:00:00Z"),
+      yieldUnits: 1,
+      yieldUnitWeightGrams: 960,
+      yieldPanSize: "Panela de ferro 24 cm",
+      createdAt: campagneV1At,
       instructions: `### Autólise e Mistura
 1. Misture as farinhas com a água a **26°C** e deixe descansar por **45 min**.
 2. Incorpore o levain maduro e o sal; sove em velocidade baixa por 4 minutos.
@@ -67,6 +93,7 @@ async function main() {
 - Temperatura alvo da massa: **25°C**.
 - 3 séries de dobras (*coil folds*) a cada 35 minutos.
 - Fermentação total em bancada: ~4h até crescer 40%.
+- Modele **1 pão de 960 g** em banneton enfarinhado.
 
 ### Cocção
 - Pré-aquecer panela de ferro a **250°C** por 45 minutos.
@@ -90,7 +117,10 @@ async function main() {
       title: "Pão Campagne Rústico (Levain)",
       category: "Fermentação Natural",
       commitMessage: "Aumento de integral para 20% e hidratação para 75%",
-      createdAt: new Date("2026-11-18T14:30:00Z"),
+      yieldUnits: 1,
+      yieldUnitWeightGrams: 985,
+      yieldPanSize: "Panela de ferro 24 cm",
+      createdAt: campagneV2At,
       instructions: `### Autólise e Mistura
 1. Misture as farinhas com **350 g** de água (guarde 25 g para o bassinage) e deixe em autólise por **60 min**.
 2. Incorpore o levain maduro, o sal e adicione os **25 g restantes de água** aos poucos.
@@ -99,7 +129,7 @@ async function main() {
 - Temperatura alvo da massa: **25°C**.
 - 4 séries de dobras (*coil folds*) a cada 30 minutos.
 - Fermentação em bancada: ~4h30 até crescer 50%.
-- Retardo a frio: **14h a 4°C** em banneton enfarinhado.
+- Modele **1 pão de 985 g** e leve ao retardo a frio por **14h a 4°C** em banneton enfarinhado.
 
 ### Cocção
 - Pré-aquecer panela de ferro a **250°C** por 45 minutos.
@@ -123,7 +153,10 @@ async function main() {
       title: "Pão Campagne Rústico (Levain)",
       category: "Fermentação Natural",
       commitMessage: "Toque de centeio (10%), 77% hidratação e mel de florada",
-      createdAt: new Date("2026-11-28T11:15:00Z"),
+      yieldUnits: 1,
+      yieldUnitWeightGrams: 1005.5,
+      yieldPanSize: "Panela de ferro 24 cm",
+      createdAt: campagneV3At,
       instructions: `### Autólise e Mistura
 1. Misture as farinhas (T65, Integral e Centeio) com **360 g** de água (guarde 25 g para o bassinage) por **60 min**.
 2. Incorpore o levain maduro, o mel, o sal e adicione os **25 g restantes de água** aos poucos até massa lisa.
@@ -132,7 +165,7 @@ async function main() {
 - Temperatura alvo da massa: **24,5°C – 25,5°C**.
 - 4 séries de dobras (*coil folds*) a cada 30 minutos.
 - Fermentação em bancada: ~4h15 até bolhas laterais visíveis e +45% de volume.
-- Retardo a frio: **16h a 4°C** em banneton com mistura 50/50 de farinha de arroz e trigo.
+- Modele **1 pão de ~1 kg** e leve ao retardo a frio por **16h a 4°C** em banneton com mistura 50/50 de farinha de arroz e trigo.
 
 ### Cocção
 - Pré-aquecer panela de ferro a **255°C** por 50 minutos.
@@ -161,7 +194,7 @@ async function main() {
         versionNumber: 1,
         outcome: "ajuste",
         notes: "Miolo uniforme, mas um pouco fechado e casca pálida. Faltou hidratação e mais tempo destampado no forno.",
-        bakedAt: new Date("2026-11-12T10:30:00Z"),
+        bakedAt: campagneLog1At,
       },
       {
         recipeId: campagne.id,
@@ -170,7 +203,7 @@ async function main() {
         versionNumber: 2,
         outcome: "sucesso",
         notes: "Salto de forno muito melhor! Alvéolos abertos nas bordas e acidez equilibrada com 14h de geladeira.",
-        bakedAt: new Date("2026-11-20T08:45:00Z"),
+        bakedAt: campagneLog2At,
       },
       {
         recipeId: campagne.id,
@@ -179,12 +212,17 @@ async function main() {
         versionNumber: 3,
         outcome: "excelente",
         notes: "Melhor fornada até agora. O centeio + mel deu uma cor âmbar incrível na casca e aroma complexo. Pestana abriu limpa.",
-        bakedAt: new Date("2026-11-30T09:15:00Z"),
+        bakedAt: campagneLog3At,
       },
     ],
   });
 
   // 2. Brioche Nanterre Tradicional (v1 -> v2)
+  const briocheV1At = daysAgo(27, 16, 0);
+  const briocheLog1At = daysAgo(26, 15, 0);
+  const briocheV2At = daysAgo(15, 10, 0);
+  const briocheLog2At = daysAgo(14, 17, 20);
+
   const brioche = await prisma.recipe.create({
     data: {
       authorId: clara.id,
@@ -192,42 +230,52 @@ async function main() {
       category: "Viennoiserie",
       isPublic: true,
       currentVersionNumber: 2,
+      createdAt: briocheV1At,
+      updatedAt: briocheV2At,
     },
   });
 
+  // Massa v1 = 500 + 250 + 64 + 250 + 60 + 6 + 10 = 1140 g (2 formas de 570 g = 12 bolas de 95 g)
+  // Finalização v1 = 50 g (ovo batido para pincelar)
   const bV1 = await prisma.recipeVersion.create({
     data: {
       recipeId: brioche.id,
       versionNumber: 1,
       title: "Brioche Nanterre de Manteiga",
       category: "Viennoiserie",
-      commitMessage: "Receita clássica 50% manteiga",
-      createdAt: new Date("2026-11-15T16:00:00Z"),
+      commitMessage: "Receita clássica 50% manteiga (rendimento de 2 formas)",
+      yieldUnits: 2,
+      yieldUnitWeightGrams: 570,
+      yieldPanSize: "2 formas inglesas de 22 cm (6 bolas de 95 g cada)",
+      createdAt: briocheV1At,
       instructions: `### Sova (Batedeira Planetária)
 1. Misture farinha, açúcar, sal, fermento, ovos gelados e leite até formar véu parcial (10 min).
 2. Adicione a manteiga em cubos gelados aos poucos até ponto de véu perfeito (~12 min).
 
-### Fermentação
+### Fermentação e Modelagem
 - 1h em temperatura ambiente + 12h em geladeira (4°C).
-- Modelar 6 bolas de 85 g em forma inglesa untada.
+- Porcione os **1,14 kg de massa** em **12 bolas de 95 g** e distribua em **2 formas inglesas de 22 cm** untadas (6 bolas / 570 g por forma).
 - Fermentação final: 2h a 26°C.
 
 ### Forno
-- Pincelar ovo batido e assar a **175°C por 30 minutos**.`,
+- Pincele com o **ovo batido** da seção de finalização e asse a **175°C por 30 minutos**.`,
       ingredients: {
         create: [
-          { name: "Farinha de Trigo Forte (W320)", weightGrams: 500, isBaseFlour: true, sortOrder: 0 },
-          { name: "Ovos Gelados", weightGrams: 250, isBaseFlour: false, sortOrder: 1 },
-          { name: "Leite Integral Gelado", weightGrams: 50, isBaseFlour: false, sortOrder: 2 },
-          { name: "Manteiga Extra Sem Sal", weightGrams: 250, isBaseFlour: false, sortOrder: 3 },
-          { name: "Açúcar Refinado", weightGrams: 60, isBaseFlour: false, sortOrder: 4 },
-          { name: "Fermento Biológico Seco", weightGrams: 6, isBaseFlour: false, sortOrder: 5 },
-          { name: "Sal Fino", weightGrams: 10, isBaseFlour: false, sortOrder: 6 },
+          { name: "Farinha de Trigo Forte (W320)", weightGrams: 500, groupName: "Massa", isBaseFlour: true, sortOrder: 0 },
+          { name: "Ovos Gelados", weightGrams: 250, groupName: "Massa", isBaseFlour: false, sortOrder: 1 },
+          { name: "Leite Integral Gelado", weightGrams: 64, groupName: "Massa", isBaseFlour: false, sortOrder: 2 },
+          { name: "Manteiga Extra Sem Sal", weightGrams: 250, groupName: "Massa", isBaseFlour: false, sortOrder: 3 },
+          { name: "Açúcar Refinado", weightGrams: 60, groupName: "Massa", isBaseFlour: false, sortOrder: 4 },
+          { name: "Fermento Biológico Seco", weightGrams: 6, groupName: "Massa", isBaseFlour: false, sortOrder: 5 },
+          { name: "Sal Fino", weightGrams: 10, groupName: "Massa", isBaseFlour: false, sortOrder: 6 },
+          { name: "Ovo Batido (para pincelar)", weightGrams: 50, groupName: "Finalização", isBaseFlour: false, sortOrder: 7 },
         ],
       },
     },
   });
 
+  // Massa v2 = 500 + 300 + 34 + 275 + 70 + 6 + 10 + 5 = 1200 g (2 formas de 600 g = 16 bolas de 75 g)
+  // Finalização v2 = 20 g gema + 15 g creme de leite = 35 g
   const bV2 = await prisma.recipeVersion.create({
     data: {
       recipeId: brioche.id,
@@ -235,30 +283,35 @@ async function main() {
       title: "Brioche Nanterre de Manteiga",
       category: "Viennoiserie",
       commitMessage: "Mais ovos (60%), redução do leite e toque de baunilha",
-      createdAt: new Date("2026-11-25T10:00:00Z"),
+      yieldUnits: 2,
+      yieldUnitWeightGrams: 600,
+      yieldPanSize: "2 formas inglesas de 25 cm (8 bolas de 75 g cada)",
+      createdAt: briocheV2At,
       instructions: `### Sova (Batedeira Planetária)
 1. Misture farinha, açúcar, sal, fermento, **ovos gelados (300 g)**, leite e pasta de baunilha até desenvolver glúten firme (10–12 min).
 2. Incorpore a manteiga em ponto de pomada firme (14°C) em 4 adições até ponto de véu translúcido.
 - **Importante:** não deixar a massa passar de **24°C** na batedeira!
 
-### Fermentação
+### Fermentação e Modelagem
 - 45 min em bancada + 14h em geladeira (4°C) coberta com filme em contato.
-- Porcionar 8 bolas de ~115 g e dispor em 2 filas na forma de 25 cm.
+- Porcione os **1,2 kg de massa** em **16 bolas de 75 g** e disponha em **2 formas de 25 cm** (8 bolas em 2 filas / 600 g por forma).
 - Fermentação final: 2h15 a 26°C até dobrar e quase atingir a borda.
 
 ### Forno
-- Pincelar mistura de 1 gema + 15 g de creme de leite.
-- Assar a **170°C por 32 minutos** (temperatura interna alvo: **92°C**).`,
+- Pincele com a mistura da seção de finalização (**20 g de gema + 15 g de creme de leite**).
+- Asse a **170°C por 32 minutos** (temperatura interna alvo: **92°C**).`,
       ingredients: {
         create: [
-          { name: "Farinha de Trigo Forte (W320)", weightGrams: 500, isBaseFlour: true, sortOrder: 0 },
-          { name: "Ovos Gelados", weightGrams: 300, isBaseFlour: false, sortOrder: 1 },
-          { name: "Leite Integral Gelado", weightGrams: 25, isBaseFlour: false, sortOrder: 2 },
-          { name: "Manteiga Extra Sem Sal", weightGrams: 275, isBaseFlour: false, sortOrder: 3 },
-          { name: "Açúcar Refinado", weightGrams: 65, isBaseFlour: false, sortOrder: 4 },
-          { name: "Fermento Biológico Seco", weightGrams: 6, isBaseFlour: false, sortOrder: 5 },
-          { name: "Sal Fino", weightGrams: 10, isBaseFlour: false, sortOrder: 6 },
-          { name: "Pasta de Baunilha", weightGrams: 5, isBaseFlour: false, sortOrder: 7 },
+          { name: "Farinha de Trigo Forte (W320)", weightGrams: 500, groupName: "Massa", isBaseFlour: true, sortOrder: 0 },
+          { name: "Ovos Gelados", weightGrams: 300, groupName: "Massa", isBaseFlour: false, sortOrder: 1 },
+          { name: "Leite Integral Gelado", weightGrams: 34, groupName: "Massa", isBaseFlour: false, sortOrder: 2 },
+          { name: "Manteiga Extra Sem Sal", weightGrams: 275, groupName: "Massa", isBaseFlour: false, sortOrder: 3 },
+          { name: "Açúcar Refinado", weightGrams: 70, groupName: "Massa", isBaseFlour: false, sortOrder: 4 },
+          { name: "Fermento Biológico Seco", weightGrams: 6, groupName: "Massa", isBaseFlour: false, sortOrder: 5 },
+          { name: "Sal Fino", weightGrams: 10, groupName: "Massa", isBaseFlour: false, sortOrder: 6 },
+          { name: "Pasta de Baunilha", weightGrams: 5, groupName: "Massa", isBaseFlour: false, sortOrder: 7 },
+          { name: "Gema de Ovo (para pincelar)", weightGrams: 20, groupName: "Finalização", isBaseFlour: false, sortOrder: 8 },
+          { name: "Creme de Leite (para pincelar)", weightGrams: 15, groupName: "Finalização", isBaseFlour: false, sortOrder: 9 },
         ],
       },
     },
@@ -273,7 +326,7 @@ async function main() {
         versionNumber: 1,
         outcome: "sucesso",
         notes: "Fio bonito, mas poderia ter cor mais dourada no miolo e um pouco mais de riqueza.",
-        bakedAt: new Date("2026-11-16T15:00:00Z"),
+        bakedAt: briocheLog1At,
       },
       {
         recipeId: brioche.id,
@@ -282,12 +335,15 @@ async function main() {
         versionNumber: 2,
         outcome: "excelente",
         notes: "Miolo desfiando em fibras longas, super aromático com a baunilha. Temperatura interna 92°C deixou extremamente úmido.",
-        bakedAt: new Date("2026-11-26T17:20:00Z"),
+        bakedAt: briocheLog2At,
       },
     ],
   });
 
   // 3. Financier de Amêndoas & Beurre Noisette (Confeitaria - v1)
+  const financierV1At = daysAgo(11, 13, 10);
+  const financierLog1At = daysAgo(10, 16, 40);
+
   const financier = await prisma.recipe.create({
     data: {
       authorId: lucas.id,
@@ -295,9 +351,12 @@ async function main() {
       category: "Confeitaria",
       isPublic: true,
       currentVersionNumber: 1,
+      createdAt: financierV1At,
+      updatedAt: financierV1At,
     },
   });
 
+  // Total cru = 741,5 g; ao dourar 165 g de manteiga evaporam ~30 g de água -> ~711 g de massa (18 unidades × ~39,5 g)
   const fV1 = await prisma.recipeVersion.create({
     data: {
       recipeId: financier.id,
@@ -305,19 +364,22 @@ async function main() {
       title: "Financier de Amêndoas e Beurre Noisette",
       category: "Confeitaria",
       commitMessage: "Versão inicial equilibrada com farinha de amêndoas tostada",
-      createdAt: new Date("2026-11-29T13:10:00Z"),
+      yieldUnits: 18,
+      yieldUnitWeightGrams: 40,
+      yieldPanSize: "18 formas de financier médias",
+      createdAt: financierV1At,
       instructions: `### Preparo da Manteiga Noisette
 1. Derreta a manteiga em fogo médio até espumar, dourar os sólidos do leite e soltar aroma de avelã (**~145°C**).
-2. Coe em peneira fina e deixe amornar até **45°C**.
+2. Coe em peneira fina e deixe amornar até **45°C** (a evaporação da água reduz a manteiga para ~135 g).
 
 ### Massa
 1. Misture açúcar de confeiteiro, farinha de amêndoas, farinha de trigo e sal.
 2. Adicione as claras em temperatura ambiente (sem bater em neve) e o mel apenas para homogeneizar.
-3. Incorpore a manteiga noisette morna em duas vezes.
+3. Incorpore a manteiga noisette morna em duas vezes (massa final de ~710 g).
 4. **Descanso obrigatório:** refrigerar a massa por **4h a 12h** para melhor estrutura.
 
 ### Cocção
-- Preencher forminhas até 85% da altura.
+- Distribua cerca de **40 g de massa** por forminha (rendimento de **18 unidades**, até 85% da altura).
 - Assar a **200°C por 12–14 minutos** até bordas bem douradas e centro macio.`,
       ingredients: {
         create: [
@@ -340,8 +402,8 @@ async function main() {
       versionId: fV1.id,
       versionNumber: 1,
       outcome: "excelente",
-      notes: "12 minutos no forno com convecção deram borda crocante e centro úmido. Renderam 18 unidades em formas médias.",
-      bakedAt: new Date("2026-11-30T16:40:00Z"),
+      notes: "12 minutos no forno com convecção deram borda crocante e centro úmido. Renderam 18 unidades de ~40 g em formas médias.",
+      bakedAt: financierLog1At,
     },
   });
 

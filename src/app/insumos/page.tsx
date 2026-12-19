@@ -10,7 +10,7 @@ import { IngredientCatalogManager } from "@/components/IngredientCatalogManager"
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Meus Insumos · FornoLab",
+  title: "Meus Insumos",
   description:
     "Gerencie o catálogo global de preços por kg dos seus ingredientes no FornoLab.",
 };

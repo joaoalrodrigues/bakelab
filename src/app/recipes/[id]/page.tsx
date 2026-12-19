@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
@@ -8,7 +9,38 @@ export const dynamic = "force-dynamic";
 
 interface RecipeDetailPageProps {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ v?: string | string[] }>;
+  searchParams: Promise<{ v?: string | string[]; aba?: string | string[] }>;
+}
+
+export async function generateMetadata({
+  params,
+  searchParams,
+}: RecipeDetailPageProps): Promise<Metadata> {
+  const [{ id }, { v }, user] = await Promise.all([
+    params,
+    searchParams,
+    getCurrentUser(),
+  ]);
+  const { recipe } = await getRecipeById(id, user?.id ?? null);
+
+  if (!recipe) {
+    return {
+      title: "Fórmula não encontrada",
+    };
+  }
+
+  const rawVersionParam = Array.isArray(v) ? v[0] : v;
+  const parsedVersion = rawVersionParam ? Number.parseInt(rawVersionParam, 10) : NaN;
+  const matchedVersion = Number.isFinite(parsedVersion)
+    ? recipe.versions.find((ver) => ver.versionNumber === parsedVersion)
+    : undefined;
+  const versionNumber =
+    matchedVersion?.versionNumber ?? recipe.currentVersionNumber;
+
+  return {
+    title: `${recipe.title} (v${versionNumber})`,
+    description: `${recipe.category} — fórmula v${versionNumber} no FornoLab com porcentagem do padeiro, escala de bancada e diário de fornada.`,
+  };
 }
 
 export default async function RecipeDetailPage({
@@ -21,13 +53,6 @@ export default async function RecipeDetailPage({
     getCurrentUser(),
   ]);
   const { status, recipe } = await getRecipeById(id, user?.id ?? null);
-
-  const rawVersion = Array.isArray(resolvedSearchParams.v)
-    ? resolvedSearchParams.v[0]
-    : resolvedSearchParams.v;
-  const parsedVersion = rawVersion ? Number.parseInt(rawVersion, 10) : NaN;
-  const initialVersionNumber =
-    user && Number.isFinite(parsedVersion) ? parsedVersion : undefined;
 
   if (!status.ready) {
     return (
@@ -48,11 +73,28 @@ export default async function RecipeDetailPage({
     notFound();
   }
 
+  const rawVersion = Array.isArray(resolvedSearchParams.v)
+    ? resolvedSearchParams.v[0]
+    : resolvedSearchParams.v;
+  const rawTab = Array.isArray(resolvedSearchParams.aba)
+    ? resolvedSearchParams.aba[0]
+    : resolvedSearchParams.aba;
+
+  const parsedVersion = rawVersion ? Number.parseInt(rawVersion, 10) : NaN;
+  const matchedVersion =
+    user && Number.isFinite(parsedVersion)
+      ? recipe.versions.find((ver) => ver.versionNumber === parsedVersion)
+      : undefined;
+  const initialVersionNumber =
+    matchedVersion?.versionNumber ?? recipe.currentVersionNumber;
+  const initialTab = user && rawTab === "historico" ? "history" : "formula";
+
   return (
     <RecipeWorkspace
       recipe={recipe}
       currentUser={user}
       initialVersionNumber={initialVersionNumber}
+      initialTab={initialTab}
     />
   );
 }

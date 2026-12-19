@@ -51,6 +51,7 @@ export function RecipePriceEditorForm({
   const t = useTranslations("recipe");
   const tCommon = useTranslations("common");
   const tCatalog = useTranslations("catalog");
+  const tIngEditor = useTranslations("ingredientsEditor");
   const currencyMeta = useMemo(() => getCurrencyMeta(currency), [currency]);
   const isPro = userPlan === "PRO";
 
@@ -206,12 +207,12 @@ export function RecipePriceEditorForm({
                   )}
                   {usingCatalog && (
                     <span className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-800">
-                      catalog
+                      {tIngEditor("catalogBadge")}
                     </span>
                   )}
                   {isPro && row.isPriceOverride && (
                     <span className="rounded border border-amber-300 bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-900">
-                      override
+                      {tIngEditor("overrideBadge")}
                     </span>
                   )}
                 </div>

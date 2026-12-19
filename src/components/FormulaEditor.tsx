@@ -211,16 +211,6 @@ function modeToShowHydration(mode: DraftShowHydrationMode): boolean | null {
   return null;
 }
 
-const DEFAULT_MARKDOWN_TEMPLATE = `### Mistura & Fermentação
-- Temperatura desejada da massa: **25°C**
-- Tempo de fermentação: ...
-
-### Cocção
-- Forno pré-aquecido a **240°C**`;
-
-const LEAVE_CONFIRMATION_MESSAGE =
-  "Você tem alterações não salvas. Deseja sair desta página? O rascunho continuará salvo no navegador.";
-
 export function FormulaEditor({
   mode,
   userId,
@@ -234,7 +224,7 @@ export function FormulaEditor({
   initialContentLocale,
   initialIsPublic = false,
   initialCommitMessage,
-  initialInstructions = DEFAULT_MARKDOWN_TEMPLATE,
+  initialInstructions,
   initialPercentageBaseMode = DEFAULT_PERCENTAGE_BASE_MODE,
   initialShowHydration = null,
   initialPrefermentGroups = [],
@@ -251,6 +241,9 @@ export function FormulaEditor({
   const tEditor = useTranslations("editor");
   const tCat = useTranslations("categories");
   const tRecipe = useTranslations("recipe");
+  const defaultTemplate = tEditor("defaultTemplate");
+  const leaveConfirmMessage = tEditor("leaveConfirm");
+  const resolvedInitialInstructions = initialInstructions ?? defaultTemplate;
   const [contentLocale, setContentLocale] = useState<AppLocale>(
     initialContentLocale ?? locale
   );
@@ -314,17 +307,44 @@ export function FormulaEditor({
             );
           })
         : [
-            makeRow("Farinha de Trigo", "500", true, "init-0", "", false, "", {
-              ingredientType: "flour",
-            }),
-            makeRow("Água", "350", false, "init-1", "", false, "", {
-              ingredientType: "liquid",
-              hydrationContributionPct: "100",
-            }),
-            makeRow("Sal", "10", false, "init-2", "", false, "", {
-              ingredientType: "salt",
-              isSaltMode: "yes",
-            }),
+            makeRow(
+              tEditor("defaultFlourName"),
+              "500",
+              true,
+              "init-0",
+              "",
+              false,
+              "",
+              {
+                ingredientType: "flour",
+              }
+            ),
+            makeRow(
+              tEditor("defaultWaterName"),
+              "350",
+              false,
+              "init-1",
+              "",
+              false,
+              "",
+              {
+                ingredientType: "liquid",
+                hydrationContributionPct: "100",
+              }
+            ),
+            makeRow(
+              tEditor("defaultSaltName"),
+              "10",
+              false,
+              "init-2",
+              "",
+              false,
+              "",
+              {
+                ingredientType: "salt",
+                isSaltMode: "yes",
+              }
+            ),
           ];
 
     const hydrated = buildInitialEditorSections(
@@ -338,9 +358,9 @@ export function FormulaEditor({
       customCategory: normalizedCat ? "" : initialCategory,
       commitMessage:
         mode === "create"
-          ? "Versão inicial da fórmula"
+          ? tEditor("initialCommitMessage")
           : forkedFromVersion
-            ? `Nova versão baseada em v${forkedFromVersion}`
+            ? tEditor("forkedCommitMessage", { version: forkedFromVersion })
             : "",
       isPublic: initialIsPublic,
       percentageBaseMode: normalizePercentageBaseMode(initialPercentageBaseMode),
@@ -357,14 +377,13 @@ export function FormulaEditor({
           ? String(initialYieldUnitWeightGrams)
           : "",
       yieldPanSize: initialYieldPanSize ?? "",
-      instructions: initialInstructions,
+      instructions: resolvedInitialInstructions,
       rows: hydrated.rows,
     };
   }, [
     forkedFromVersion,
     initialCategory,
     initialIngredients,
-    initialInstructions,
     initialIsPublic,
     initialPercentageBaseMode,
     initialPrefermentGroups,
@@ -373,7 +392,10 @@ export function FormulaEditor({
     initialYieldPanSize,
     initialYieldUnitWeightGrams,
     initialYieldUnits,
+    intlLocale,
     mode,
+    resolvedInitialInstructions,
+    tEditor,
   ]);
 
   const [title, setTitle] = useState(initialFormState.title);
@@ -767,7 +789,7 @@ export function FormulaEditor({
         return;
       }
 
-      const confirmed = window.confirm(LEAVE_CONFIRMATION_MESSAGE);
+      const confirmed = window.confirm(leaveConfirmMessage);
       if (!confirmed) {
         e.preventDefault();
         e.stopPropagation();
@@ -785,7 +807,7 @@ export function FormulaEditor({
         return;
       }
 
-      const confirmed = window.confirm(LEAVE_CONFIRMATION_MESSAGE);
+      const confirmed = window.confirm(leaveConfirmMessage);
       if (!confirmed) {
         e.preventDefault();
         e.stopPropagation();
@@ -813,7 +835,7 @@ export function FormulaEditor({
         return;
       }
 
-      const confirmed = window.confirm(LEAVE_CONFIRMATION_MESSAGE);
+      const confirmed = window.confirm(leaveConfirmMessage);
       if (confirmed) {
         flushPendingDraft();
         bypassPopstateGuardRef.current = true;
@@ -1271,7 +1293,7 @@ export function FormulaEditor({
 
     let finalName = target.name.trim().replace(/\s+/g, " ");
     if (!finalName) {
-      finalName = target.lastValidName.trim() || "Nova seção";
+      finalName = target.lastValidName.trim() || tEditor("defaultNewSectionName");
     }
 
     // Prevent accidental duplicate section names (keep unique per sectionId)
@@ -1537,7 +1559,7 @@ export function FormulaEditor({
           : await commitNewVersionAction(recipeId!, payload);
 
       if (!result.ok || !result.data) {
-        setError(result.error ?? "Erro ao salvar fórmula.");
+        setError(result.error ?? tEditor("saveError"));
         return;
       }
 
@@ -1580,12 +1602,12 @@ export function FormulaEditor({
             <RotateCcw className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
             <div>
               <p className="font-semibold">
-                Rascunho restaurado (salvo às{" "}
-                {formatDraftTime(restoredDraftBanner.savedAt)})
+                {tEditor("draftRestoredTitle", {
+                  time: formatDraftTime(restoredDraftBanner.savedAt),
+                })}
               </p>
               <p className="mt-0.5 text-xs text-amber-900/85">
-                Suas alterações não salvas foram recuperadas do navegador. Deseja
-                continuar de onde parou ou descartar o rascunho?
+                {tEditor("draftRestoredDesc")}
               </p>
             </div>
           </div>
@@ -1595,14 +1617,14 @@ export function FormulaEditor({
               onClick={handleContinueDraft}
               className="rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-zinc-800"
             >
-              Continuar rascunho
+              {tEditor("continueDraft")}
             </button>
             <button
               type="button"
               onClick={handleDiscardDraft}
               className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-stone-50"
             >
-              Descartar
+              {tEditor("discardDraft")}
             </button>
           </div>
         </div>
@@ -1623,10 +1645,10 @@ export function FormulaEditor({
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             {mode === "edit"
-              ? "Voltar para a receita"
+              ? tEditor("backToRecipe")
               : forkSource
-                ? "Voltar para a fórmula original"
-                : "Voltar para Receitas"}
+                ? tEditor("backToOriginal")
+                : tEditor("backToRecipes")}
           </Link>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -1636,7 +1658,7 @@ export function FormulaEditor({
                 className="inline-flex items-center gap-1.5 text-xs text-zinc-500"
               >
                 <Check className="h-3.5 w-3.5 text-emerald-600" />
-                Rascunho salvo às {formatDraftTime(lastSavedAt)}
+                {tEditor("draftSavedAt", { time: formatDraftTime(lastSavedAt) })}
               </span>
             )}
 
@@ -1644,9 +1666,9 @@ export function FormulaEditor({
               <GitCommitHorizontal className="h-3.5 w-3.5 text-amber-700" />
               {mode === "create"
                 ? forkSource
-                  ? "Novo fork: v1"
-                  : "Nova ficha: v1"
-                : `Nova revisão: v${nextVersionNumber}`}
+                  ? tEditor("badgeNewFork")
+                  : tEditor("badgeNewSheet")
+                : tEditor("badgeNewRevision", { version: nextVersionNumber })}
             </span>
           </div>
         </div>
@@ -1654,22 +1676,22 @@ export function FormulaEditor({
         <h1 className="mt-3 text-2xl font-bold tracking-tight text-zinc-900">
           {mode === "create"
             ? forkSource
-              ? "Duplicar Fórmula para Meu Caderno"
-              : "Nova Fórmula de Bancada"
-            : `Editar Fórmula — Revisão v${nextVersionNumber}`}
+              ? tEditor("headingFork")
+              : tEditor("headingCreate")
+            : tEditor("headingEdit", { version: nextVersionNumber })}
         </h1>
         <p className="mt-1 text-sm text-zinc-500">
           {mode === "create"
             ? forkSource
-              ? "Revise ou personalize o título, ingredientes, preparo e nota da revisão antes de salvar esta cópia privada no seu caderno."
-              : "Defina a farinha base (100%) e os pesos em gramas para calcular automaticamente todas as porcentagens."
-            : "Cada salvamento registra uma nova revisão da receita, preservando todas as versões anteriores no caderno."}
+              ? tEditor("subtitleFork")
+              : tEditor("subtitleCreate")
+            : tEditor("subtitleEdit")}
         </p>
 
         {forkSource && (
           <div className="mt-3 flex flex-wrap items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50/75 px-3 py-2 text-xs text-amber-950">
             <GitFork className="h-3.5 w-3.5 shrink-0 text-amber-700" />
-            <span>Fork de</span>
+            <span>{tEditor("forkFromPrefix")}</span>
             <Link
               href={{ pathname: "/recipes/[id]", params: { id: forkSource.id } }}
               className="font-semibold underline decoration-amber-400 underline-offset-2 hover:text-amber-800"
@@ -1678,14 +1700,14 @@ export function FormulaEditor({
             </Link>
             {forkSource.authorUsername && (
               <span>
-                por{" "}
+                {tEditor("forkByAuthor")}{" "}
                 <strong className="font-mono">
                   @{forkSource.authorUsername}
                 </strong>
               </span>
             )}
             <span className="text-amber-800/80">
-              · será criado na versão 1 com visibilidade privada por padrão
+              {tEditor("forkPrivateNote")}
             </span>
           </div>
         )}
@@ -1827,11 +1849,9 @@ export function FormulaEditor({
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 bg-stone-50/80 px-5 py-3">
           <div>
             <h2 className="text-sm font-semibold text-zinc-900">
-              Modo de Preparo &amp; Notas de Fermentação
+              {tEditor("methodHeading")}
             </h2>
-            <p className="text-xs text-zinc-500">
-              Use títulos (#), listas numeradas ou **negrito** para destacar temperaturas, tempos e dobras.
-            </p>
+            <p className="text-xs text-zinc-500">{tEditor("methodHint")}</p>
           </div>
 
           <div className="flex items-center rounded-lg border border-stone-200 bg-white p-0.5">
@@ -1845,7 +1865,7 @@ export function FormulaEditor({
               }`}
             >
               <PenLine className="h-3.5 w-3.5" />
-              Escrever
+              {tEditor("tabWrite")}
             </button>
             <button
               type="button"
@@ -1857,7 +1877,7 @@ export function FormulaEditor({
               }`}
             >
               <Eye className="h-3.5 w-3.5" />
-              Pré-visualizar
+              {tEditor("tabPreview")}
             </button>
           </div>
         </div>
@@ -1868,7 +1888,7 @@ export function FormulaEditor({
               rows={10}
               value={instructions}
               onChange={(e) => setInstructions(e.target.value)}
-              placeholder="Descreva autólise, temperatura da água, séries de dobras, fermentação fria e cocção..."
+              placeholder={tEditor("methodPlaceholder")}
               className="w-full rounded-lg border border-stone-200 bg-stone-50/40 p-3.5 font-mono text-sm leading-relaxed text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:bg-white focus:outline-none"
             />
           ) : (

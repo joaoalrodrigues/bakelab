@@ -8,8 +8,14 @@ import {
   useState,
   useTransition,
 } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useLocale, useTranslations } from "next-intl";
+import { Link, useRouter } from "@/i18n/navigation";
+import { getIntlLocale, type AppLocale } from "@/i18n/routing";
+import { normalizeCategoryKey } from "@/lib/categories";
+import {
+  formatEditableNumber,
+  parseLocaleNumber,
+} from "@/lib/locale-format";
 import {
   ArrowLeft,
   Check,
@@ -104,6 +110,7 @@ interface FormulaEditorProps {
   currentVersionNumber?: number;
   initialTitle?: string;
   initialCategory?: string;
+  initialContentLocale?: AppLocale;
   initialIsPublic?: boolean;
   initialCommitMessage?: string;
   initialInstructions?: string;
@@ -188,12 +195,8 @@ function makeRow(
   };
 }
 
-function parseOptionalNumber(raw?: string): number | null {
-  if (!raw) return null;
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  const parsed = parseFloat(trimmed.replace(",", "."));
-  return Number.isFinite(parsed) ? parsed : null;
+function parseOptionalNumber(raw?: string, locale?: string | null): number | null {
+  return parseLocaleNumber(raw, locale);
 }
 
 function showHydrationToMode(value?: boolean | null): DraftShowHydrationMode {
@@ -228,6 +231,7 @@ export function FormulaEditor({
   currentVersionNumber = 0,
   initialTitle = "",
   initialCategory = RECIPE_CATEGORIES[0],
+  initialContentLocale,
   initialIsPublic = false,
   initialCommitMessage,
   initialInstructions = DEFAULT_MARKDOWN_TEMPLATE,
@@ -242,12 +246,18 @@ export function FormulaEditor({
   forkSource = null,
 }: FormulaEditorProps) {
   const router = useRouter();
+  const locale = useLocale() as AppLocale;
+  const intlLocale = getIntlLocale(locale);
+  const tEditor = useTranslations("editor");
+  const tCat = useTranslations("categories");
+  const tRecipe = useTranslations("recipe");
+  const [contentLocale, setContentLocale] = useState<AppLocale>(
+    initialContentLocale ?? locale
+  );
   const [isPending, startTransition] = useTransition();
 
   const initialFormState: RecipeDraftFormState = useMemo(() => {
-    const isPresetCategory = RECIPE_CATEGORIES.includes(
-      initialCategory as never
-    );
+    const normalizedCat = normalizeCategoryKey(initialCategory);
     const rawRows =
       initialIngredients && initialIngredients.length > 0
         ? initialIngredients.map((ing, index) => {
@@ -258,11 +268,11 @@ export function FormulaEditor({
                 ing.prefermentWaterGrams !== undefined);
             return makeRow(
               ing.name,
-              String(ing.weightGrams),
+              formatEditableNumber(ing.weightGrams, intlLocale, 2),
               ing.isBaseFlour,
               `init-${index}`,
               ing.pricePerKg !== null && ing.pricePerKg !== undefined
-                ? String(ing.pricePerKg)
+                ? formatEditableNumber(ing.pricePerKg, intlLocale, 2)
                 : "",
               Boolean(ing.isPriceOverride),
               ing.groupName ?? "",
@@ -324,8 +334,8 @@ export function FormulaEditor({
 
     return {
       title: initialTitle,
-      categorySelect: isPresetCategory ? initialCategory : "__custom__",
-      customCategory: isPresetCategory ? "" : initialCategory,
+      categorySelect: normalizedCat ?? "__custom__",
+      customCategory: normalizedCat ? "" : initialCategory,
       commitMessage:
         mode === "create"
           ? "Versão inicial da fórmula"
@@ -868,7 +878,7 @@ export function FormulaEditor({
         const parsedRawPrice =
           trimmedPrice === ""
             ? null
-            : parseFloat(trimmedPrice.replace(",", "."));
+            : parseLocaleNumber(trimmedPrice, intlLocale);
         const manualPrice =
           parsedRawPrice !== null && Number.isFinite(parsedRawPrice)
             ? parsedRawPrice
@@ -908,7 +918,7 @@ export function FormulaEditor({
         return {
           id: row.localId,
           name: row.name,
-          weightGrams: parseFloat(row.weightGrams.replace(",", ".")) || 0,
+          weightGrams: parseLocaleNumber(row.weightGrams, intlLocale) ?? 0,
           pricePerKg: resolved.effectivePricePerKg,
           isPriceOverride: resolved.isPriceOverride,
           priceSource: resolved.priceSource,
@@ -958,7 +968,7 @@ export function FormulaEditor({
   const validYieldUnits = useMemo(() => {
     const trimmed = yieldUnits.trim();
     if (!trimmed) return null;
-    const n = Number(trimmed.replace(",", "."));
+    const n = parseLocaleNumber(trimmed, intlLocale) ?? NaN;
     return Number.isInteger(n) && n > 0 ? n : null;
   }, [yieldUnits]);
 
@@ -1094,10 +1104,10 @@ export function FormulaEditor({
   const saveRowToCatalog = async (row: EditorIngredientRow) => {
     if (!isPro || !row.name.trim()) return { ok: false, error: "Informe o nome." };
     const parsedPrice = row.pricePerKg.trim()
-      ? parseFloat(row.pricePerKg.replace(",", "."))
+      ? parseLocaleNumber(row.pricePerKg, intlLocale)
       : null;
     const parsedHydration = row.hydrationContributionPct?.trim()
-      ? parseFloat(row.hydrationContributionPct.replace(",", "."))
+      ? parseLocaleNumber(row.hydrationContributionPct, intlLocale)
       : null;
     const res = await upsertCatalogIngredientAction({
       name: row.name.trim(),
@@ -1141,7 +1151,7 @@ export function FormulaEditor({
     }
 
     const trimmed = nextValue.trim();
-    const parsed = trimmed === "" ? null : parseFloat(trimmed.replace(",", "."));
+    const parsed = trimmed === "" ? null : parseLocaleNumber(trimmed, intlLocale);
     const matchesCatalog =
       parsed !== null &&
       Number.isFinite(parsed) &&
@@ -1437,8 +1447,9 @@ export function FormulaEditor({
 
   const handleTargetWeightChange = (raw: string) => {
     setPreviewTargetWeight(raw);
-    const parsed = parseFloat(raw.replace(",", "."));
+    const parsed = parseLocaleNumber(raw, intlLocale);
     if (
+      parsed !== null &&
       Number.isFinite(parsed) &&
       parsed > 0 &&
       baseSummary.totalWeightGrams > 0
@@ -1468,16 +1479,17 @@ export function FormulaEditor({
     const parsedYieldUnits =
       yieldUnits.trim() === ""
         ? null
-        : Number(yieldUnits.trim().replace(",", "."));
+        : parseLocaleNumber(yieldUnits, intlLocale);
     const parsedYieldUnitWeight =
       yieldUnitWeightGrams.trim() === ""
         ? null
-        : Number(yieldUnitWeightGrams.trim().replace(",", "."));
+        : parseLocaleNumber(yieldUnitWeightGrams, intlLocale);
     const cleanPanSize = yieldPanSize.trim() || null;
 
     const payload = {
       title,
       category: resolvedCategory,
+      contentLocale,
       commitMessage,
       instructions,
       percentageBaseMode,
@@ -1494,7 +1506,7 @@ export function FormulaEditor({
         const rawPrice =
           trimmedPrice === ""
             ? null
-            : Number(trimmedPrice.replace(",", "."));
+            : parseLocaleNumber(trimmedPrice, intlLocale);
         return {
           name: ing.name,
           weightGrams: ing.weightGrams,
@@ -1535,7 +1547,10 @@ export function FormulaEditor({
       setLastSavedAt(null);
       setRestoredDraftBanner(null);
 
-      router.push(`/recipes/${result.data.recipeId}`);
+      router.push({
+        pathname: "/recipes/[id]",
+        params: { id: result.data.recipeId },
+      });
       router.refresh();
     });
   };
@@ -1599,9 +1614,9 @@ export function FormulaEditor({
           <Link
             href={
               mode === "edit" && recipeId
-                ? `/recipes/${recipeId}`
+                ? { pathname: "/recipes/[id]", params: { id: recipeId } }
                 : forkSource
-                  ? `/recipes/${forkSource.id}`
+                  ? { pathname: "/recipes/[id]", params: { id: forkSource.id } }
                   : "/"
             }
             className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-900"
@@ -1656,7 +1671,7 @@ export function FormulaEditor({
             <GitFork className="h-3.5 w-3.5 shrink-0 text-amber-700" />
             <span>Fork de</span>
             <Link
-              href={`/recipes/${forkSource.id}`}
+              href={{ pathname: "/recipes/[id]", params: { id: forkSource.id } }}
               className="font-semibold underline decoration-amber-400 underline-offset-2 hover:text-amber-800"
             >
               {forkSource.title}
@@ -1677,35 +1692,35 @@ export function FormulaEditor({
 
         {/* Metadata Inputs */}
         <div className="mt-5 grid gap-4 sm:grid-cols-12">
-          <div className="sm:col-span-7">
+          <div className="sm:col-span-6">
             <label className="block text-xs font-semibold text-zinc-700">
-              Título da Receita *
+              {tEditor("titleLabel")} *
             </label>
             <input
               type="text"
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Ex: Pão Campagne 75% Hidratação"
-              className="mt-1.5 w-full rounded-lg border border-stone-200 bg-stone-50/50 px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:bg-white focus:outline-none"
+              placeholder={tEditor("titlePlaceholder")}
+              className="mt-1.5 w-full rounded-lg border border-stone-200 bg-stone-50/50 px-3 py-2 text-base text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:bg-white focus:outline-none sm:text-sm"
             />
           </div>
 
-          <div className="sm:col-span-5">
+          <div className="sm:col-span-3">
             <label className="block text-xs font-semibold text-zinc-700">
-              Categoria *
+              {tEditor("categoryLabel")} *
             </label>
             <select
               value={categorySelect}
               onChange={(e) => setCategorySelect(e.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-stone-200 bg-stone-50/50 px-3 py-2 text-sm text-zinc-900 focus:border-amber-600 focus:bg-white focus:outline-none"
+              className="mt-1.5 w-full rounded-lg border border-stone-200 bg-stone-50/50 px-3 py-2 text-base text-zinc-900 focus:border-amber-600 focus:bg-white focus:outline-none sm:text-sm"
             >
               {RECIPE_CATEGORIES.map((cat) => (
                 <option key={cat} value={cat}>
-                  {cat}
+                  {tCat(cat)}
                 </option>
               ))}
-              <option value="__custom__">+ Outra categoria...</option>
+              <option value="__custom__">{tRecipe("metaFormCustomCategory")}</option>
             </select>
             {categorySelect === "__custom__" && (
               <input
@@ -1713,10 +1728,27 @@ export function FormulaEditor({
                 required
                 value={customCategory}
                 onChange={(e) => setCustomCategory(e.target.value)}
-                placeholder="Digite o nome da categoria"
-                className="mt-2 w-full rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-sm text-zinc-900 focus:border-amber-600 focus:outline-none"
+                placeholder={tEditor("customCategoryPlaceholder")}
+                className="mt-2 w-full rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-base text-zinc-900 focus:border-amber-600 focus:outline-none sm:text-sm"
               />
             )}
+          </div>
+
+          <div className="sm:col-span-3">
+            <label className="block text-xs font-semibold text-zinc-700">
+              {tEditor("contentLocaleLabel")}
+            </label>
+            <select
+              value={contentLocale}
+              onChange={(e) => setContentLocale(e.target.value as AppLocale)}
+              className="mt-1.5 w-full rounded-lg border border-stone-200 bg-stone-50/50 px-3 py-2 text-base text-zinc-900 focus:border-amber-600 focus:bg-white focus:outline-none sm:text-sm"
+            >
+              <option value="pt">{tEditor("contentLocalePt")}</option>
+              <option value="en">{tEditor("contentLocaleEn")}</option>
+            </select>
+            <p className="mt-1 text-[11px] leading-snug text-zinc-500">
+              {tEditor("contentLocaleHint")}
+            </p>
           </div>
 
           {/* Collapsible Optional Yield Section */}

@@ -1,14 +1,17 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
+import { getTranslations } from "next-intl/server";
+import { Link } from "@/i18n/navigation";
+import { buildHreflangAlternates, type AppLocale } from "@/i18n/routing";
 import { getCurrentUser } from "@/lib/auth";
+import { getCategoryDisplayLabel } from "@/lib/categories";
 import { getRecipeById } from "@/lib/recipes-data";
 import { RecipeWorkspace } from "@/components/RecipeWorkspace";
 
 export const dynamic = "force-dynamic";
 
 interface RecipeDetailPageProps {
-  params: Promise<{ id: string }>;
+  params: Promise<{ locale: AppLocale; id: string }>;
   searchParams: Promise<{ v?: string | string[]; aba?: string | string[] }>;
 }
 
@@ -16,16 +19,17 @@ export async function generateMetadata({
   params,
   searchParams,
 }: RecipeDetailPageProps): Promise<Metadata> {
-  const [{ id }, { v }, user] = await Promise.all([
+  const [{ locale, id }, { v }, user, t] = await Promise.all([
     params,
     searchParams,
     getCurrentUser(),
+    getTranslations("recipe"),
   ]);
   const { recipe } = await getRecipeById(id, user?.id ?? null);
 
   if (!recipe) {
     return {
-      title: "Fórmula não encontrada",
+      title: t("notFoundTitle"),
     };
   }
 
@@ -36,10 +40,15 @@ export async function generateMetadata({
     : undefined;
   const versionNumber =
     matchedVersion?.versionNumber ?? recipe.currentVersionNumber;
+  const categoryLabel = getCategoryDisplayLabel(recipe.category, locale);
 
   return {
     title: `${recipe.title} (v${versionNumber})`,
-    description: `${recipe.category} — fórmula v${versionNumber} no FornoLab com porcentagem do padeiro, escala de bancada e diário de fornada.`,
+    description: t("metaDescription", {
+      category: categoryLabel,
+      version: versionNumber,
+    }),
+    alternates: buildHreflangAlternates(`/recipes/${id}`),
   };
 }
 
@@ -47,23 +56,28 @@ export default async function RecipeDetailPage({
   params,
   searchParams,
 }: RecipeDetailPageProps) {
-  const [{ id }, resolvedSearchParams, user] = await Promise.all([
+  const [{ id }, resolvedSearchParams, user, tCommon] = await Promise.all([
     params,
     searchParams,
     getCurrentUser(),
+    getTranslations("common"),
   ]);
   const { status, recipe } = await getRecipeById(id, user?.id ?? null);
 
   if (!status.ready) {
     return (
       <div className="rounded-xl border border-amber-300 bg-amber-50 p-6 text-sm text-amber-950">
-        <p className="font-semibold">Banco de dados não conectado</p>
-        <p className="mt-1">{status.message}</p>
+        <p className="font-semibold">{tCommon("dbNotConnectedTitle")}</p>
+        <p className="mt-1">
+          {status.reason === "schema"
+            ? tCommon("dbSchemaMissing")
+            : tCommon("dbConnectionFailed")}
+        </p>
         <Link
           href="/"
           className="mt-4 inline-block font-medium underline hover:text-amber-800"
         >
-          Voltar para o início
+          {tCommon("backHome")}
         </Link>
       </div>
     );

@@ -1,37 +1,52 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { getTranslations } from "next-intl/server";
+import { Link } from "@/i18n/navigation";
+import {
+  buildHreflangAlternates,
+  buildLocalizedPath,
+  type AppLocale,
+} from "@/i18n/routing";
 import { getCurrentUser } from "@/lib/auth";
 import { getUserIngredientCatalog } from "@/lib/catalog-data";
+import { formatShortDate } from "@/lib/locale-format";
 import { getRecipeById } from "@/lib/recipes-data";
 import { FormulaEditor } from "@/components/FormulaEditor";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Nova fórmula",
-  description: "Crie uma nova fórmula de panificação ou confeitaria no FornoLab.",
-};
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: AppLocale }>;
+}): Promise<Metadata> {
+  const { locale } = await params;
+  const t = await getTranslations({ locale, namespace: "editor" });
+  return {
+    title: t("newMetaTitle"),
+    description: t("newMetaDescription"),
+    alternates: buildHreflangAlternates("/recipes/new"),
+  };
+}
 
 interface NewRecipePageProps {
+  params: Promise<{ locale: AppLocale }>;
   searchParams: Promise<{ forkFrom?: string; version?: string }>;
 }
 
-function formatDateDdMmYyyy(date: Date): string {
-  return new Intl.DateTimeFormat("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  }).format(date);
-}
-
 export default async function NewRecipePage({
+  params,
   searchParams,
 }: NewRecipePageProps) {
-  const [{ forkFrom, version }, user] = await Promise.all([
-    searchParams,
-    getCurrentUser(),
-  ]);
+  const [{ locale }, { forkFrom, version }, user, t, tCommon] = await Promise.all(
+    [
+      params,
+      searchParams,
+      getCurrentUser(),
+      getTranslations("editor"),
+      getTranslations("common"),
+    ]
+  );
 
   const cleanForkFrom = forkFrom?.trim() ?? "";
 
@@ -41,7 +56,9 @@ export default async function NewRecipePage({
           version ? `&version=${encodeURIComponent(version)}` : ""
         }`
       : "/recipes/new";
-    redirect(`/login?next=${encodeURIComponent(targetNext)}`);
+    redirect(
+      buildLocalizedPath(locale, `/login?next=${encodeURIComponent(targetNext)}`)
+    );
   }
 
   const catalogItems =
@@ -62,6 +79,7 @@ export default async function NewRecipePage({
         currency={user.currency}
         userPlan={user.plan}
         catalogItems={catalogItems}
+        initialContentLocale={locale}
       />
     );
   }
@@ -71,13 +89,17 @@ export default async function NewRecipePage({
   if (!status.ready) {
     return (
       <div className="rounded-xl border border-amber-300 bg-amber-50 p-6 text-sm text-amber-950">
-        <p className="font-semibold">Banco de dados não conectado</p>
-        <p className="mt-1">{status.message}</p>
+        <p className="font-semibold">{tCommon("dbNotConnectedTitle")}</p>
+        <p className="mt-1">
+          {status.reason === "schema"
+            ? tCommon("dbSchemaMissing")
+            : tCommon("dbConnectionFailed")}
+        </p>
         <Link
           href="/explorar"
           className="mt-4 inline-block font-medium underline hover:text-amber-800"
         >
-          Voltar para Explorar
+          {tCommon("backExplore")}
         </Link>
       </div>
     );
@@ -99,8 +121,8 @@ export default async function NewRecipePage({
 
   const authorHandle = recipe.authorUsername
     ? `@${recipe.authorUsername}`
-    : "comunidade";
-  const formattedDate = formatDateDdMmYyyy(new Date());
+    : t("forkCommunity");
+  const formattedDate = formatShortDate(new Date(), locale);
 
   return (
     <FormulaEditor
@@ -109,10 +131,14 @@ export default async function NewRecipePage({
       currency={user.currency}
       userPlan={user.plan}
       catalogItems={catalogItems}
-      initialTitle={`Cópia de ${recipe.title}`}
+      initialTitle={t("forkCopyTitle", { title: recipe.title })}
       initialCategory={recipe.category}
+      initialContentLocale={recipe.contentLocale}
       initialIsPublic={false}
-      initialCommitMessage={`Fork de ${authorHandle} em ${formattedDate}`}
+      initialCommitMessage={t("forkCommitMessage", {
+        author: authorHandle,
+        date: formattedDate,
+      })}
       initialInstructions={sourceVersion.instructions}
       initialPercentageBaseMode={sourceVersion.percentageBaseMode}
       initialShowHydration={sourceVersion.showHydration}

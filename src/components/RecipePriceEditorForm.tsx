@@ -1,15 +1,18 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, Coins, Package, RotateCcw, X } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+import { Link } from "@/i18n/navigation";
+import { getIntlLocale, type AppLocale } from "@/i18n/routing";
 import {
   getCurrencyMeta,
   type CurrencyCode,
   type UserPlan,
 } from "@/lib/constants";
 import { formatCurrency, type FormulaIngredientInput } from "@/lib/formula";
+import { formatEditableNumber, parseLocaleNumber } from "@/lib/locale-format";
 import {
   updateRecipePricesAction,
   type UpdateRecipePriceItemInput,
@@ -43,6 +46,11 @@ export function RecipePriceEditorForm({
   onClose,
 }: RecipePriceEditorFormProps) {
   const router = useRouter();
+  const locale = useLocale() as AppLocale;
+  const intlLocale = getIntlLocale(locale);
+  const t = useTranslations("recipe");
+  const tCommon = useTranslations("common");
+  const tCatalog = useTranslations("catalog");
   const currencyMeta = useMemo(() => getCurrencyMeta(currency), [currency]);
   const isPro = userPlan === "PRO";
 
@@ -53,7 +61,7 @@ export function RecipePriceEditorForm({
       groupName: ing.groupName ?? null,
       priceInput:
         ing.pricePerKg !== null && ing.pricePerKg !== undefined
-          ? String(ing.pricePerKg)
+          ? formatEditableNumber(ing.pricePerKg, intlLocale, 2)
           : "",
       isPriceOverride: Boolean(ing.isPriceOverride),
       catalogPricePerKg:
@@ -86,7 +94,7 @@ export function RecipePriceEditorForm({
     }
 
     const parsed =
-      nextValue.trim() === "" ? null : Number(nextValue.trim().replace(",", "."));
+      nextValue.trim() === "" ? null : parseLocaleNumber(nextValue, intlLocale);
     const matchesCatalog =
       parsed !== null &&
       Number.isFinite(parsed) &&
@@ -102,7 +110,7 @@ export function RecipePriceEditorForm({
   const handleRevertToCatalog = (row: PriceDraftRow) => {
     if (row.catalogPricePerKg === null) return;
     updateRow(row.ingredientId, {
-      priceInput: String(row.catalogPricePerKg),
+      priceInput: formatEditableNumber(row.catalogPricePerKg, intlLocale, 2),
       isPriceOverride: false,
       saveToCatalog: false,
     });
@@ -125,9 +133,9 @@ export function RecipePriceEditorForm({
         continue;
       }
 
-      const parsed = Number(trimmed.replace(",", "."));
-      if (!Number.isFinite(parsed) || parsed < 0) {
-        setError(`Informe um preço válido para "${row.name}".`);
+      const parsed = parseLocaleNumber(trimmed, intlLocale);
+      if (parsed === null || !Number.isFinite(parsed) || parsed < 0) {
+        setError(tCatalog("invalidPrice"));
         return;
       }
 
@@ -142,7 +150,7 @@ export function RecipePriceEditorForm({
     startTransition(async () => {
       const res = await updateRecipePricesAction(recipeId, payloadItems);
       if (!res.ok) {
-        setError(res.error ?? "Erro ao salvar os preços.");
+        setError(res.error ?? tCatalog("updateError"));
         return;
       }
       router.refresh();
@@ -159,7 +167,7 @@ export function RecipePriceEditorForm({
         <div className="flex items-center gap-2">
           <Coins className="h-4 w-4 text-amber-700" />
           <h3 className="text-xs font-semibold text-zinc-900 sm:text-sm">
-            Atualizar preços por kg (v{versionNumber})
+            {t("editPricesTitle")} (v{versionNumber})
           </h3>
         </div>
 
@@ -169,16 +177,12 @@ export function RecipePriceEditorForm({
             className="inline-flex items-center gap-1 text-xs font-medium text-amber-800 hover:underline"
           >
             <Package className="h-3.5 w-3.5" />
-            Gerenciar Meus Insumos
+            {tCatalog("title")}
           </Link>
         )}
       </div>
 
-      <p className="mt-1 text-xs text-zinc-600">
-        {isPro
-          ? "Por padrão os ingredientes usam o preço do seu catálogo. Você pode sobrescrever nesta receita ou salvar novos preços no catálogo sem gerar nova revisão."
-          : `Atualiza apenas os preços da versão atual (v${versionNumber}), sem criar uma nova revisão da fórmula.`}
-      </p>
+      <p className="mt-1 text-xs text-zinc-600">{t("editPricesHint")}</p>
 
       <div className="mt-3 divide-y divide-stone-200/80 overflow-hidden rounded-lg border border-stone-200 bg-white">
         {rows.map((row) => {
@@ -202,20 +206,19 @@ export function RecipePriceEditorForm({
                   )}
                   {usingCatalog && (
                     <span className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-800">
-                      catálogo
+                      catalog
                     </span>
                   )}
                   {isPro && row.isPriceOverride && (
                     <span className="rounded border border-amber-300 bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-900">
-                      sobrescrito
+                      override
                     </span>
                   )}
                 </div>
                 {hasCatalogMatch && (
                   <p className="mt-0.5 text-[11px] text-zinc-500">
-                    No catálogo:{" "}
                     <span className="font-mono">
-                      {formatCurrency(row.catalogPricePerKg, currency)}/kg
+                      {formatCurrency(row.catalogPricePerKg, currency, intlLocale)}/kg
                     </span>
                   </p>
                 )}
@@ -226,24 +229,22 @@ export function RecipePriceEditorForm({
                   <button
                     type="button"
                     onClick={() => handleRevertToCatalog(row)}
-                    className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-stone-50 px-2 py-1 text-[11px] font-medium text-zinc-700 hover:bg-stone-100"
+                    className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-stone-200 bg-stone-50 px-2 py-1 text-[11px] font-medium text-zinc-700 hover:bg-stone-100 sm:min-h-0"
                   >
                     <RotateCcw className="h-3 w-3" />
-                    Usar catálogo
+                    {tCatalog("autoShort")}
                   </button>
                 )}
 
                 <div className="flex w-36 items-center rounded-lg border border-stone-200 bg-white focus-within:border-amber-600">
                   <input
-                    type="number"
+                    type="text"
                     inputMode="decimal"
-                    step="any"
-                    min="0"
-                    aria-label={`Preço por kg de ${row.name}`}
+                    aria-label={`${t("pricePerKg")} ${row.name}`}
                     value={row.priceInput}
                     onChange={(e) => handlePriceInputChange(row, e.target.value)}
                     placeholder="—"
-                    className="min-w-0 flex-1 bg-transparent py-1.5 pr-1 pl-2.5 text-right font-mono text-sm text-zinc-900 tabular-nums placeholder:text-zinc-300 focus:outline-none"
+                    className="min-w-0 flex-1 bg-transparent py-1.5 pr-1 pl-2.5 text-right font-mono text-base text-zinc-900 tabular-nums placeholder:text-zinc-300 focus:outline-none sm:text-sm"
                   />
                   <span className="shrink-0 pr-2.5 font-mono text-[11px] text-zinc-400 select-none">
                     {currencyMeta.symbol}/kg
@@ -251,7 +252,7 @@ export function RecipePriceEditorForm({
                 </div>
 
                 {isPro && (!hasCatalogMatch || row.isPriceOverride) && (
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-zinc-600">
+                  <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 text-[11px] text-zinc-600 sm:min-h-0">
                     <input
                       type="checkbox"
                       checked={row.saveToCatalog}
@@ -263,7 +264,7 @@ export function RecipePriceEditorForm({
                       }
                       className="rounded border-stone-300 text-amber-700 focus:ring-amber-600 disabled:opacity-40"
                     />
-                    <span>Salvar no catálogo</span>
+                    <span>{tCatalog("addButton")}</span>
                   </label>
                 )}
               </div>
@@ -276,31 +277,24 @@ export function RecipePriceEditorForm({
         <p className="mt-2.5 text-xs font-medium text-rose-700">{error}</p>
       )}
 
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[11px] text-zinc-600">
-          Os custos e a escala de bancada são recalculados imediatamente após
-          salvar.
-        </span>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isPending}
-            className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-stone-50"
-          >
-            <X className="h-3.5 w-3.5" />
-            Cancelar
-          </button>
-          <button
-            type="submit"
-            disabled={isPending}
-            className="inline-flex items-center gap-1 rounded-lg bg-zinc-900 px-3 py-1 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50"
-          >
-            <Check className="h-3.5 w-3.5" />
-            {isPending ? "Salvando..." : "Salvar preços"}
-          </button>
-        </div>
+      <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={isPending}
+          className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-stone-50 sm:min-h-0"
+        >
+          <X className="h-3.5 w-3.5" />
+          {tCommon("cancel")}
+        </button>
+        <button
+          type="submit"
+          disabled={isPending}
+          className="inline-flex min-h-[44px] items-center gap-1 rounded-lg bg-zinc-900 px-3 py-1 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50 sm:min-h-0"
+        >
+          <Check className="h-3.5 w-3.5" />
+          {isPending ? tCommon("saving") : t("editPricesSave")}
+        </button>
       </div>
     </form>
   );

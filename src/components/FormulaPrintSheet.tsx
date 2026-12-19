@@ -1,6 +1,9 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { buildLocalizedPath, getIntlLocale, type AppLocale } from "@/i18n/routing";
+import { normalizeCategoryKey } from "@/lib/categories";
 import { DEFAULT_CURRENCY, type CurrencyCode } from "@/lib/constants";
 import type { VersionSnapshot } from "@/lib/diff";
 import {
@@ -13,6 +16,7 @@ import {
   formatYieldUnits,
   type ComputedIngredient,
 } from "@/lib/formula";
+import { formatPerUnitSuffix, formatShortDate } from "@/lib/locale-format";
 import type { RecipeDetailData } from "@/lib/recipes-data";
 import { MarkdownPreview } from "@/components/MarkdownPreview";
 
@@ -27,43 +31,6 @@ interface FormulaPrintSheetProps {
   showCosts?: boolean;
 }
 
-const OUTCOME_LABELS: Record<string, string> = {
-  excelente: "Excelente",
-  sucesso: "Bom resultado",
-  ajuste: "Precisa ajuste",
-  falha: "Não deu certo",
-};
-
-function formatDatePt(value: Date | string): string {
-  const date = typeof value === "string" ? new Date(value) : value;
-  if (Number.isNaN(date.getTime())) return "—";
-  return new Intl.DateTimeFormat("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  }).format(date);
-}
-
-function formatAuthorLabel(
-  authorName: string | null,
-  authorUsername: string | null
-): string {
-  if (authorName && authorUsername) {
-    return `${authorName} (@${authorUsername})`;
-  }
-  if (authorUsername) return `@${authorUsername}`;
-  if (authorName) return authorName;
-  return "@comunidade";
-}
-
-function formatScaleLabel(scaleFactor: number): string {
-  return formatMultiplier(scaleFactor);
-}
-
-/**
- * Clean A4 print-only sheet for kitchen counter use.
- * Rendered hidden on screen (`hidden print:block`) and displayed cleanly in print/PDF.
- */
 export function FormulaPrintSheet({
   recipe,
   version,
@@ -71,6 +38,12 @@ export function FormulaPrintSheet({
   currency = DEFAULT_CURRENCY,
   showCosts = false,
 }: FormulaPrintSheetProps) {
+  const locale = useLocale() as AppLocale;
+  const intlLocale = getIntlLocale(locale);
+  const t = useTranslations("recipe");
+  const tCat = useTranslations("categories");
+  const tHome = useTranslations("home");
+  const tOutcomes = useTranslations("outcomes");
   const [origin, setOrigin] = useState<string>("");
 
   useEffect(() => {
@@ -115,9 +88,23 @@ export function FormulaPrintSheet({
     return forActiveVersion ?? recipe.bakeLogs[0] ?? null;
   }, [recipe.bakeLogs, version.versionNumber]);
 
-  const relativeUrl = `/recipes/${recipe.id}?v=${version.versionNumber}`;
+  const relativeUrl = buildLocalizedPath(
+    locale,
+    `/recipes/${recipe.id}?v=${version.versionNumber}`
+  );
   const fullUrl = origin ? `${origin}${relativeUrl}` : relativeUrl;
   const colCount = hasVisiblePricing ? 5 : 4;
+  const catKey = normalizeCategoryKey(recipe.category);
+  const categoryLabel = catKey ? tCat(catKey) : recipe.category;
+
+  const authorLabel =
+    recipe.authorName && recipe.authorUsername
+      ? `${recipe.authorName} (@${recipe.authorUsername})`
+      : recipe.authorUsername
+        ? `@${recipe.authorUsername}`
+        : recipe.authorName
+          ? recipe.authorName
+          : t("printCommunityAuthor");
 
   const renderIngredientRow = (ing: ComputedIngredient, key: string) => (
     <tr
@@ -136,25 +123,25 @@ export function FormulaPrintSheet({
         <span className="font-medium text-zinc-900">{ing.name}</span>
         {ing.isBaseFlour && (
           <span className="ml-1.5 rounded border border-amber-400 bg-amber-50 px-1 py-0 font-mono text-[8pt] font-semibold text-amber-900">
-            BASE
+            {t("printBaseBadge")}
           </span>
         )}
       </td>
       <td className="py-1.5 px-2 text-right font-mono font-semibold tabular-nums text-zinc-900 align-middle">
-        <span>{formatGrams(ing.scaledWeightGrams)}</span>
+        <span>{formatGrams(ing.scaledWeightGrams, { locale: intlLocale })}</span>
         {isScaled && (
           <span className="ml-1.5 text-[8pt] font-normal text-zinc-500">
-            (1x: {formatGrams(ing.weightGrams)})
+            (1x: {formatGrams(ing.weightGrams, { locale: intlLocale })})
           </span>
         )}
       </td>
       <td className="py-1.5 px-2 text-right font-mono tabular-nums text-zinc-700 align-middle">
-        {formatPct(ing.bakersPct)}
+        {formatPct(ing.bakersPct, intlLocale)}
       </td>
       {hasVisiblePricing && (
         <td className="py-1.5 pl-2 pr-2 text-right font-mono tabular-nums text-zinc-700 align-middle">
           {ing.scaledCost !== null
-            ? formatCurrency(ing.scaledCost, currency)
+            ? formatCurrency(ing.scaledCost, currency, intlLocale)
             : "—"}
         </td>
       )}
@@ -166,9 +153,10 @@ export function FormulaPrintSheet({
       {/* Document Header */}
       <header className="border-b-2 border-zinc-900 pb-2.5">
         <div className="flex items-center justify-between gap-4 text-[8.5pt] font-semibold tracking-wider text-zinc-600 uppercase">
-          <span>FornoLab · Ficha de Bancada</span>
+          <span>{t("printBenchSubtitle")}</span>
           <span className="font-mono">
-            v{version.versionNumber} · {formatDatePt(version.createdAt)}
+            v{version.versionNumber} ·{" "}
+            {formatShortDate(version.createdAt, intlLocale)}
           </span>
         </div>
 
@@ -177,25 +165,26 @@ export function FormulaPrintSheet({
             {recipe.title}
           </h1>
           <span className="shrink-0 rounded border border-zinc-800 px-2 py-0.5 font-mono text-[9pt] font-bold text-zinc-950">
-            Escala {formatScaleLabel(safeScale)}
+            {t("printScale", {
+              scale: formatMultiplier(safeScale, intlLocale),
+            })}
           </span>
         </div>
 
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[9pt] text-zinc-700">
           <span>
-            <strong>Categoria:</strong> {recipe.category}
+            <strong>{t("printCategoryLabel")}</strong> {categoryLabel}
           </span>
           <span aria-hidden="true">·</span>
           <span>
-            <strong>Autor:</strong>{" "}
-            {formatAuthorLabel(recipe.authorName, recipe.authorUsername)}
+            <strong>{t("printAuthorLabel")}</strong> {authorLabel}
           </span>
         </div>
 
         {version.commitMessage && version.commitMessage.trim().length > 0 && (
           <p className="mt-0.5 text-[8.5pt] text-zinc-600">
             <strong className="text-zinc-700">
-              Revisão v{version.versionNumber}:
+              {t("printRevisionLabel", { version: version.versionNumber })}
             </strong>{" "}
             {version.commitMessage}
           </p>
@@ -206,26 +195,32 @@ export function FormulaPrintSheet({
       <section className="print-avoid-break mt-3 rounded-md border border-stone-300 bg-stone-50 px-3 py-2">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[9pt]">
           <div>
-            <span className="text-zinc-600">Peso total: </span>
+            <span className="text-zinc-600">{t("printTotalWeight")} </span>
             <strong className="font-mono text-zinc-950 tabular-nums">
-              {formatGrams(scaledSummary.scaledTotalWeightGrams)}
+              {formatGrams(scaledSummary.scaledTotalWeightGrams, {
+                locale: intlLocale,
+              })}
             </strong>
             {isScaled && (
               <span className="ml-1 font-mono text-[8pt] text-zinc-500">
-                (1x: {formatGrams(baseSummary.totalWeightGrams)})
+                (1x:{" "}
+                {formatGrams(baseSummary.totalWeightGrams, {
+                  locale: intlLocale,
+                })}
+                )
               </span>
             )}
           </div>
 
           {baseYieldUnits !== null && (
             <div>
-              <span className="text-zinc-600">Rendimento: </span>
+              <span className="text-zinc-600">{t("printYield")} </span>
               <strong className="font-mono text-zinc-950 tabular-nums">
-                {formatYieldUnits(baseYieldUnits * safeScale)}
+                {formatYieldUnits(baseYieldUnits * safeScale, intlLocale)}
               </strong>
               {isScaled && (
                 <span className="ml-1 font-mono text-[8pt] text-zinc-500">
-                  (1x: {formatYieldUnits(baseYieldUnits)})
+                  (1x: {formatYieldUnits(baseYieldUnits, intlLocale)})
                 </span>
               )}
             </div>
@@ -234,16 +229,18 @@ export function FormulaPrintSheet({
           {typeof version.yieldUnitWeightGrams === "number" &&
             version.yieldUnitWeightGrams > 0 && (
               <div>
-                <span className="text-zinc-600">Peso/unidade: </span>
+                <span className="text-zinc-600">{t("printUnitWeight")} </span>
                 <strong className="font-mono text-zinc-950 tabular-nums">
-                  {formatGrams(version.yieldUnitWeightGrams)}
+                  {formatGrams(version.yieldUnitWeightGrams, {
+                    locale: intlLocale,
+                  })}
                 </strong>
               </div>
             )}
 
           {version.yieldPanSize && version.yieldPanSize.trim().length > 0 && (
             <div>
-              <span className="text-zinc-600">Forma: </span>
+              <span className="text-zinc-600">{t("printPan")} </span>
               <strong className="text-zinc-950">
                 {version.yieldPanSize.trim()}
               </strong>
@@ -253,14 +250,19 @@ export function FormulaPrintSheet({
           {hasVisiblePricing && (
             <div>
               <span className="text-zinc-600">
-                {isScaled ? "Custo escalado: " : "Custo total: "}
+                {isScaled ? t("printCostScaled") : t("printCostTotal")}{" "}
               </span>
               <strong className="font-mono text-zinc-950 tabular-nums">
-                {formatCurrency(scaledSummary.scaledTotalCost, currency)}
+                {formatCurrency(
+                  scaledSummary.scaledTotalCost,
+                  currency,
+                  intlLocale
+                )}
               </strong>
               {costPerUnit !== null && (
                 <span className="ml-1 font-mono text-[8pt] text-zinc-600">
-                  ({formatCurrency(costPerUnit, currency)}/un)
+                  ({formatCurrency(costPerUnit, currency, intlLocale)}
+                  {formatPerUnitSuffix(intlLocale)})
                 </span>
               )}
             </div>
@@ -272,16 +274,18 @@ export function FormulaPrintSheet({
       <section className="mt-3.5">
         <div className="mb-1 flex items-baseline justify-between">
           <h2 className="text-[10.5pt] font-bold tracking-wide text-zinc-950 uppercase">
-            Ingredientes{" "}
-            {isScaled ? `(Escala ${formatScaleLabel(safeScale)})` : ""}
+            {t("ingredients")}{" "}
+            {isScaled
+              ? `(${t("printScale", { scale: formatMultiplier(safeScale, intlLocale) })})`
+              : ""}
           </h2>
           <span className="font-mono text-[8.5pt] text-zinc-600">
             {scaledSummary.hasGroups
-              ? `${scaledSummary.groups.length} ${
-                  scaledSummary.groups.length === 1 ? "seção" : "seções"
-                } · `
+              ? `${t("printSectionsCount", { count: scaledSummary.groups.length })} · `
               : ""}
-            {scaledSummary.ingredients.length} itens
+            {tHome("landingItemsCount", {
+              count: scaledSummary.ingredients.length,
+            })}
           </span>
         </div>
 
@@ -289,11 +293,11 @@ export function FormulaPrintSheet({
           <thead>
             <tr className="border-b border-zinc-400 bg-stone-100 text-[8.5pt] font-bold tracking-wider text-zinc-700 uppercase">
               <th className="w-6 py-1.5 pl-2 pr-1 text-center">✓</th>
-              <th className="py-1.5 pr-3 text-left">Ingrediente</th>
-              <th className="py-1.5 px-2 text-right">Peso</th>
-              <th className="py-1.5 px-2 text-right">% Padeiro</th>
+              <th className="py-1.5 pr-3 text-left">{t("ingredients")}</th>
+              <th className="py-1.5 px-2 text-right">{t("weight")}</th>
+              <th className="py-1.5 px-2 text-right">{t("bakersPct")}</th>
               {hasVisiblePricing && (
-                <th className="py-1.5 pl-2 pr-2 text-right">Custo</th>
+                <th className="py-1.5 pl-2 pr-2 text-right">{t("cost")}</th>
               )}
             </tr>
           </thead>
@@ -306,8 +310,11 @@ export function FormulaPrintSheet({
                         colSpan={colCount}
                         className="px-2 py-1 text-[8.5pt] font-bold tracking-wide text-zinc-800 uppercase"
                       >
-                        ▸ {group.name ?? "Sem grupo"} ({group.ingredients.length}{" "}
-                        {group.ingredients.length === 1 ? "item" : "itens"})
+                        ▸ {group.name ?? t("printUngrouped")} (
+                        {tHome("landingItemsCount", {
+                          count: group.ingredients.length,
+                        })}
+                        )
                       </td>
                     </tr>
                     {group.ingredients.map((ing, idx) =>
@@ -319,18 +326,26 @@ export function FormulaPrintSheet({
                     <tr className="border-b border-stone-300 bg-stone-50 text-[8.5pt]">
                       <td className="py-1" />
                       <td className="py-1 pr-3 font-semibold text-zinc-700">
-                        Subtotal · {group.name ?? "Sem grupo"}
+                        {t("printSubtotal", {
+                          name: group.name ?? t("printUngrouped"),
+                        })}
                       </td>
                       <td className="py-1 px-2 text-right font-mono font-semibold tabular-nums text-zinc-900">
-                        {formatGrams(group.scaledSubtotalWeightGrams)}
+                        {formatGrams(group.scaledSubtotalWeightGrams, {
+                          locale: intlLocale,
+                        })}
                       </td>
                       <td className="py-1 px-2 text-right font-mono font-semibold tabular-nums text-zinc-700">
-                        {formatPct(group.subtotalBakersPct)}
+                        {formatPct(group.subtotalBakersPct, intlLocale)}
                       </td>
                       {hasVisiblePricing && (
                         <td className="py-1 pl-2 pr-2 text-right font-mono font-semibold tabular-nums text-zinc-800">
                           {group.scaledSubtotalCost !== null
-                            ? formatCurrency(group.scaledSubtotalCost, currency)
+                            ? formatCurrency(
+                                group.scaledSubtotalCost,
+                                currency,
+                                intlLocale
+                              )
                             : "—"}
                         </td>
                       )}
@@ -345,36 +360,45 @@ export function FormulaPrintSheet({
             <tr className="border-b border-stone-200">
               <td className="py-1.5" />
               <td className="py-1.5 pr-3 font-medium text-zinc-700">
-                Farinha Base (100%)
+                {t("printBaseFlour100")}
               </td>
               <td className="py-1.5 px-2 text-right font-mono font-semibold tabular-nums text-zinc-900">
-                {formatGrams(scaledSummary.scaledBaseFlourGrams)}
+                {formatGrams(scaledSummary.scaledBaseFlourGrams, {
+                  locale: intlLocale,
+                })}
               </td>
               <td className="py-1.5 px-2 text-right font-mono font-semibold tabular-nums text-zinc-800">
-                {scaledSummary.hasBaseFlour ? formatPct(100) : "—"}
+                {scaledSummary.hasBaseFlour ? formatPct(100, intlLocale) : "—"}
               </td>
               {hasVisiblePricing && <td className="py-1.5" />}
             </tr>
             <tr>
               <td className="py-1.5" />
               <td className="py-1.5 pr-3 font-bold text-zinc-950">
-                Peso Total da Massa
+                {t("printTotalDoughWeight")}
               </td>
               <td className="py-1.5 px-2 text-right font-mono text-[10pt] font-bold tabular-nums text-zinc-950">
-                {formatGrams(scaledSummary.scaledTotalWeightGrams)}
+                {formatGrams(scaledSummary.scaledTotalWeightGrams, {
+                  locale: intlLocale,
+                })}
               </td>
               <td className="py-1.5 px-2 text-right font-mono font-semibold tabular-nums text-zinc-700">
                 {scaledSummary.hasBaseFlour && scaledSummary.totalBaseFlourGrams > 0
                   ? formatPct(
                       (scaledSummary.totalWeightGrams /
                         scaledSummary.totalBaseFlourGrams) *
-                        100
+                        100,
+                      intlLocale
                     )
                   : "—"}
               </td>
               {hasVisiblePricing && (
                 <td className="py-1.5 pl-2 pr-2 text-right font-mono font-bold tabular-nums text-zinc-950">
-                  {formatCurrency(scaledSummary.scaledTotalCost, currency)}
+                  {formatCurrency(
+                    scaledSummary.scaledTotalCost,
+                    currency,
+                    intlLocale
+                  )}
                 </td>
               )}
             </tr>
@@ -385,7 +409,7 @@ export function FormulaPrintSheet({
       {/* Method & Fermentation Notes */}
       <section className="mt-4">
         <h2 className="mb-1.5 border-b border-stone-300 pb-0.5 text-[10.5pt] font-bold tracking-wide text-zinc-950 uppercase">
-          Modo de Preparo &amp; Notas de Fermentação
+          {t("printMethodTitle")}
         </h2>
         <MarkdownPreview content={version.instructions} />
       </section>
@@ -395,11 +419,19 @@ export function FormulaPrintSheet({
         <section className="print-avoid-break mt-3.5 rounded-md border border-stone-300 bg-stone-50/70 px-3 py-2">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[8.5pt] font-bold tracking-wide text-zinc-700 uppercase">
             <span>
-              Última Observação do Diário (v{latestBakeLog.versionNumber} ·{" "}
-              {formatDatePt(latestBakeLog.bakedAt)})
+              {t("printLatestDiary", {
+                version: latestBakeLog.versionNumber,
+                date: formatShortDate(latestBakeLog.bakedAt, intlLocale),
+              })}
             </span>
             <span className="rounded border border-stone-400 bg-white px-1.5 py-0 text-[8pt] text-zinc-800">
-              {OUTCOME_LABELS[latestBakeLog.outcome] ?? latestBakeLog.outcome}
+              {tOutcomes(
+                latestBakeLog.outcome as
+                  | "excelente"
+                  | "sucesso"
+                  | "ajuste"
+                  | "falha"
+              )}
             </span>
           </div>
           <p className="mt-1 whitespace-pre-line text-[9pt] leading-snug text-zinc-800">
@@ -411,7 +443,7 @@ export function FormulaPrintSheet({
       {/* Bench Handwritten Notes Space */}
       <section className="print-avoid-break mt-3.5">
         <p className="text-[8.5pt] font-bold tracking-wide text-zinc-700 uppercase">
-          Anotações de Bancada (Temp. massa · Horários · Forno)
+          {t("printHandwrittenNotes")}
         </p>
         <div className="mt-1 space-y-4 pt-2">
           <div className="border-b border-stone-400" />
@@ -423,7 +455,7 @@ export function FormulaPrintSheet({
       {/* Document Footer */}
       <footer className="mt-5 flex items-center justify-between gap-4 border-t border-stone-300 pt-2 text-[8pt] text-zinc-600">
         <span className="font-semibold text-zinc-800">
-          FornoLab · Caderno de Fórmulas
+          {t("printFooterBrand")}
         </span>
         <span className="truncate font-mono">{fullUrl}</span>
       </footer>

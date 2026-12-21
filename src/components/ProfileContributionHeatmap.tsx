@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Activity, BookOpen, Flame, GitCommitHorizontal } from "lucide-react";
+import { useTranslations } from "next-intl";
 import type {
   ContributionDay,
   ContributionHeatmapData,
@@ -21,42 +22,41 @@ const LEVEL_CLASSES: Record<ContributionDay["level"], string> = {
   4: "bg-emerald-800 border-emerald-900/80 hover:border-zinc-900",
 };
 
-const WEEKDAY_LABELS: Array<{ row: number; label: string }> = [
-  { row: 1, label: "Seg" },
-  { row: 3, label: "Qua" },
-  { row: 5, label: "Sex" },
-];
-
-function describeDaySummary(day: ContributionDay): string {
-  if (day.total === 0) {
-    return `Nenhuma contribuição em ${day.label}`;
-  }
-  const parts: string[] = [];
-  if (day.recipesCount > 0) {
-    parts.push(
-      `${day.recipesCount} ${day.recipesCount === 1 ? "receita" : "receitas"}`
-    );
-  }
-  if (day.versionsCount > 0) {
-    parts.push(
-      `${day.versionsCount} ${day.versionsCount === 1 ? "versão" : "versões"}`
-    );
-  }
-  if (day.bakeLogsCount > 0) {
-    parts.push(
-      `${day.bakeLogsCount} ${day.bakeLogsCount === 1 ? "fornada" : "fornadas"}`
-    );
-  }
-  const totalWord = day.total === 1 ? "contribuição" : "contribuições";
-  return `${day.total} ${totalWord} em ${day.label} (${parts.join(", ")})`;
-}
-
 export function ProfileContributionHeatmap({
   heatmap,
   selectedDateKey,
   onSelectDateKey,
 }: ProfileContributionHeatmapProps) {
+  const t = useTranslations("profile");
+  const tCommon = useTranslations("common");
   const [hoveredDay, setHoveredDay] = useState<ContributionDay | null>(null);
+
+  const weekdayLabels: Array<{ row: number; label: string }> = [
+    { row: 1, label: t("heatmapWeekdayMon") },
+    { row: 3, label: t("heatmapWeekdayWed") },
+    { row: 5, label: t("heatmapWeekdayFri") },
+  ];
+
+  const describeDaySummary = (day: ContributionDay): string => {
+    if (day.total === 0) {
+      return t("heatmapNoneOnDay", { date: day.label });
+    }
+    const parts: string[] = [];
+    if (day.recipesCount > 0) {
+      parts.push(t("heatmapRecipesCount", { count: day.recipesCount }));
+    }
+    if (day.versionsCount > 0) {
+      parts.push(tCommon("versionsCount", { count: day.versionsCount }));
+    }
+    if (day.bakeLogsCount > 0) {
+      parts.push(tCommon("bakesCount", { count: day.bakeLogsCount }));
+    }
+    return t("heatmapDaySummary", {
+      total: t("heatmapContributionsCount", { count: day.total }),
+      date: day.label,
+      parts: parts.join(", "),
+    });
+  };
 
   const selectedDay = useMemo(() => {
     if (!selectedDateKey) return null;
@@ -93,29 +93,26 @@ export function ProfileContributionHeatmap({
             id="contribuicoes-heading"
             className="text-base font-semibold tracking-tight text-zinc-900 tabular-nums"
           >
-            {heatmap.totalContributions}{" "}
-            {heatmap.totalContributions === 1
-              ? "contribuição"
-              : "contribuições"}{" "}
-            nos últimos 6 meses
+            {t("heatmapHeading", {
+              count: t("heatmapContributionsCount", {
+                count: heatmap.totalContributions,
+              }),
+            })}
           </h2>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-600 tabular-nums">
           <span className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-stone-50 px-2 py-0.5">
             <BookOpen className="h-3 w-3 text-amber-700" />
-            {heatmap.recipesCreatedCount}{" "}
-            {heatmap.recipesCreatedCount === 1 ? "receita" : "receitas"}
+            {t("heatmapRecipesCount", { count: heatmap.recipesCreatedCount })}
           </span>
           <span className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-stone-50 px-2 py-0.5">
             <GitCommitHorizontal className="h-3 w-3 text-emerald-700" />
-            {heatmap.versionsCommittedCount}{" "}
-            {heatmap.versionsCommittedCount === 1 ? "versão" : "versões"}
+            {tCommon("versionsCount", { count: heatmap.versionsCommittedCount })}
           </span>
           <span className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-stone-50 px-2 py-0.5">
             <Flame className="h-3 w-3 text-sky-700" />
-            {heatmap.bakeLogsCount}{" "}
-            {heatmap.bakeLogsCount === 1 ? "fornada" : "fornadas"}
+            {tCommon("bakesCount", { count: heatmap.bakeLogsCount })}
           </span>
         </div>
       </div>
@@ -148,7 +145,7 @@ export function ProfileContributionHeatmap({
           <div className="flex items-start gap-1.5">
             <div className="flex w-6 flex-col gap-[3px] text-right text-[10px] leading-[13px] text-zinc-400">
               {Array.from({ length: 7 }).map((_, rowIndex) => {
-                const item = WEEKDAY_LABELS.find((w) => w.row === rowIndex);
+                const item = weekdayLabels.find((w) => w.row === rowIndex);
                 return (
                   <span key={rowIndex} className="h-[13px]">
                     {item?.label ?? ""}
@@ -159,7 +156,7 @@ export function ProfileContributionHeatmap({
 
             <div
               role="grid"
-              aria-label="Mapa de contribuições dos últimos 6 meses"
+              aria-label={t("heatmapAria")}
               className="flex gap-[3px]"
             >
               {heatmap.weeks.map((week, weekIndex) => (
@@ -217,17 +214,19 @@ export function ProfileContributionHeatmap({
             describeDaySummary(activeDay)
           ) : (
             <span>
-              De {heatmap.rangeStartLabel} até {heatmap.rangeEndLabel} ·{" "}
+              {t("heatmapRange", {
+                start: heatmap.rangeStartLabel,
+                end: heatmap.rangeEndLabel,
+              })}{" "}
               <strong className="font-medium text-zinc-700 tabular-nums">
-                {heatmap.activeDaysCount}
-              </strong>{" "}
-              {heatmap.activeDaysCount === 1 ? "dia ativo" : "dias ativos"}
+                {t("heatmapActiveDaysCount", { count: heatmap.activeDaysCount })}
+              </strong>
             </span>
           )}
         </p>
 
         <div className="flex shrink-0 items-center gap-1.5 text-[11px] text-zinc-500">
-          <span>Menos</span>
+          <span>{t("heatmapLess")}</span>
           {([0, 1, 2, 3, 4] as const).map((level) => (
             <span
               key={level}
@@ -235,7 +234,7 @@ export function ProfileContributionHeatmap({
               className={`h-3 w-3 rounded-[3px] border ${LEVEL_CLASSES[level]}`}
             />
           ))}
-          <span>Mais</span>
+          <span>{t("heatmapMore")}</span>
         </div>
       </div>
     </section>

@@ -2,6 +2,7 @@ export interface ResizeImageOptions {
   maxDimension?: number;
   quality?: number;
   maxDataUrlLength?: number;
+  locale?: "pt" | "en";
 }
 
 export async function resizeImageFileToDataUrl(
@@ -11,18 +12,33 @@ export async function resizeImageFileToDataUrl(
   const maxDimension = options.maxDimension ?? 1200;
   const initialQuality = options.quality ?? 0.82;
   const maxDataUrlLength = options.maxDataUrlLength ?? 680_000;
+  const isEn = options.locale === "en";
 
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result ?? ""));
-    reader.onerror = () => reject(new Error("Falha ao ler arquivo de imagem."));
+    reader.onerror = () =>
+      reject(
+        new Error(
+          isEn
+            ? "Failed to read image file."
+            : "Falha ao ler arquivo de imagem."
+        )
+      );
     reader.readAsDataURL(file);
   });
 
   const img = await new Promise<HTMLImageElement>((resolve, reject) => {
     const image = new window.Image();
     image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error("Arquivo não é uma imagem válida."));
+    image.onerror = () =>
+      reject(
+        new Error(
+          isEn
+            ? "File is not a valid image."
+            : "Arquivo não é uma imagem válida."
+        )
+      );
     image.src = dataUrl;
   });
 

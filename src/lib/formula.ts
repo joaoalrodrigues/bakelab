@@ -1021,28 +1021,57 @@ export function formatNumberPt(
   }).format(normalized);
 }
 
-export function formatMultiplier(factor: number): string {
+export function formatMultiplier(
+  factor: number,
+  locale = DEFAULT_LOCALE
+): string {
   if (!Number.isFinite(factor) || factor <= 0) return "1x";
-  return `${formatNumberPt(factor, 0, 2)}x`;
+  return `${formatNumber(factor, {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+    locale,
+    useGrouping: true,
+  })}x`;
 }
 
-export function formatYieldUnits(units: number): string {
-  if (!Number.isFinite(units) || units <= 0) return "0 unidades";
+export function formatYieldUnits(
+  units: number,
+  locale = DEFAULT_LOCALE
+): string {
+  const isPt = locale.toLowerCase().startsWith("pt");
+  if (!Number.isFinite(units) || units <= 0) {
+    return isPt ? "0 unidades" : "0 units";
+  }
   const roundedInt = Math.round(units);
   const isNearInt = Math.abs(units - roundedInt) < 0.05;
   const displayValue = isNearInt ? roundedInt : Number(units.toFixed(1));
-  const formatted = formatNumberPt(displayValue, 0, isNearInt ? 0 : 1);
-  const label = Math.abs(displayValue - 1) < 0.001 ? "unidade" : "unidades";
+  const formatted = formatNumber(displayValue, {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: isNearInt ? 0 : 1,
+    locale,
+    useGrouping: true,
+  });
+  const isSingular = Math.abs(displayValue - 1) < 0.001;
+  const label = isPt
+    ? isSingular
+      ? "unidade"
+      : "unidades"
+    : isSingular
+      ? "unit"
+      : "units";
   return `${formatted} ${label}`;
 }
 
 export function formatYieldSummary(
   yieldInfo?: FormulaYield | null,
-  scaleFactor = 1
+  scaleFactor = 1,
+  locale = DEFAULT_LOCALE
 ): string | null {
   if (!yieldInfo) return null;
   const safeScale =
     Number.isFinite(scaleFactor) && scaleFactor > 0 ? scaleFactor : 1;
+  const isPt = locale.toLowerCase().startsWith("pt");
+  const perUnitSuffix = isPt ? "/un" : "/ea";
   const parts: string[] = [];
 
   if (
@@ -1050,7 +1079,7 @@ export function formatYieldSummary(
     Number.isFinite(yieldInfo.yieldUnits) &&
     yieldInfo.yieldUnits > 0
   ) {
-    parts.push(formatYieldUnits(yieldInfo.yieldUnits * safeScale));
+    parts.push(formatYieldUnits(yieldInfo.yieldUnits * safeScale, locale));
   }
 
   if (
@@ -1058,7 +1087,9 @@ export function formatYieldSummary(
     Number.isFinite(yieldInfo.yieldUnitWeightGrams) &&
     yieldInfo.yieldUnitWeightGrams > 0
   ) {
-    parts.push(`${formatGrams(yieldInfo.yieldUnitWeightGrams)}/un`);
+    parts.push(
+      `${formatGrams(yieldInfo.yieldUnitWeightGrams, { locale })}${perUnitSuffix}`
+    );
   }
 
   if (
@@ -1086,7 +1117,7 @@ export function formatNumber(
   return new Intl.NumberFormat(locale, {
     minimumFractionDigits: options?.minimumFractionDigits ?? 0,
     maximumFractionDigits: options?.maximumFractionDigits ?? 1,
-    useGrouping: options?.useGrouping ?? false,
+    useGrouping: options?.useGrouping ?? true,
   }).format(normalized);
 }
 
@@ -1107,6 +1138,7 @@ export function formatGrams(
       minimumFractionDigits: 0,
       maximumFractionDigits: maxDecimals,
       locale,
+      useGrouping: true,
     });
     return `${formattedKg} kg`;
   }
@@ -1115,6 +1147,7 @@ export function formatGrams(
     return `${formatNumber(roundedInt, {
       maximumFractionDigits: 0,
       locale,
+      useGrouping: true,
     })} g`;
   }
   if (absGrams < 1 && grams !== 0) {
@@ -1122,12 +1155,14 @@ export function formatGrams(
       minimumFractionDigits: 0,
       maximumFractionDigits: 2,
       locale,
+      useGrouping: true,
     })} g`;
   }
   return `${formatNumber(Number(grams.toFixed(1)), {
     minimumFractionDigits: 0,
     maximumFractionDigits: 1,
     locale,
+    useGrouping: true,
   })} g`;
 }
 
@@ -1140,6 +1175,7 @@ export function formatPct(
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,
     locale,
+    useGrouping: true,
   });
   return `${formatted}%`;
 }
@@ -1162,13 +1198,14 @@ export function formatDelta(
 
 export function formatCurrency(
   amount: number | null | undefined,
-  currency?: string | null
+  currency?: string | null,
+  locale = DEFAULT_LOCALE
 ): string {
   if (amount === null || amount === undefined || !Number.isFinite(amount)) {
     return "—";
   }
   const meta = getCurrencyMeta(currency);
-  return new Intl.NumberFormat(meta.locale, {
+  return new Intl.NumberFormat(locale, {
     style: "currency",
     currency: meta.code,
     minimumFractionDigits: 2,
@@ -1178,14 +1215,15 @@ export function formatCurrency(
 
 export function formatCurrencyDelta(
   delta: number | null | undefined,
-  currency?: string | null
+  currency?: string | null,
+  locale = DEFAULT_LOCALE
 ): string {
   if (delta === null || delta === undefined || !Number.isFinite(delta)) {
     return "—";
   }
   if (Math.abs(delta) < 0.005) {
-    return formatCurrency(0, currency);
+    return formatCurrency(0, currency, locale);
   }
   const sign = delta > 0 ? "+" : "-";
-  return `${sign}${formatCurrency(Math.abs(delta), currency)}`;
+  return `${sign}${formatCurrency(Math.abs(delta), currency, locale)}`;
 }

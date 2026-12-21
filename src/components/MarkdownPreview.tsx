@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -8,13 +9,13 @@ interface MarkdownPreviewProps {
   emptyText?: string;
 }
 
-export function MarkdownPreview({
-  content,
-  emptyText = "Nenhuma instrução ou nota de fermentação registrada nesta versão.",
-}: MarkdownPreviewProps) {
+export function MarkdownPreview({ content, emptyText }: MarkdownPreviewProps) {
+  const t = useTranslations("recipe");
   if (!content || content.trim().length === 0) {
     return (
-      <p className="text-sm italic text-zinc-500">{emptyText}</p>
+      <p className="text-sm italic text-zinc-500">
+        {emptyText ?? t("noInstructions")}
+      </p>
     );
   }
 

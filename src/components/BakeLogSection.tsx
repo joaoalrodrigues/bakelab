@@ -1,8 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useLocale, useTranslations } from "next-intl";
+import { Link, useRouter } from "@/i18n/navigation";
+import { buildLocalizedPath, LOCALE_META, type AppLocale } from "@/i18n/routing";
+import { formatDateTime, parseLocaleNumber } from "@/lib/locale-format";
+import { formatMultiplier } from "@/lib/formula";
 import {
   ArrowDownUp,
   Camera,
@@ -23,7 +26,6 @@ import {
 import type { AuthUser } from "@/lib/auth";
 import { addBakeLogAction, deleteBakeLogAction } from "@/app/actions";
 import {
-  SCALE_PRESETS,
   formatBakeMinutes,
   formatTempC,
   type BakeLogEntry,
@@ -49,34 +51,14 @@ interface BakeLogSectionProps {
   logs: BakeLogEntry[];
 }
 
-const OUTCOME_STYLE: Record<string, { label: string; badge: string }> = {
-  excelente: {
-    label: "Excelente",
-    badge: "border-emerald-200 bg-emerald-50 text-emerald-800",
-  },
-  sucesso: {
-    label: "Bom resultado",
-    badge: "border-sky-200 bg-sky-50 text-sky-800",
-  },
-  ajuste: {
-    label: "Precisa ajuste",
-    badge: "border-amber-200 bg-amber-50 text-amber-800",
-  },
-  falha: {
-    label: "Não deu certo",
-    badge: "border-rose-200 bg-rose-50 text-rose-800",
-  },
+const OUTCOME_BADGE: Record<string, string> = {
+  excelente: "border-emerald-200 bg-emerald-50 text-emerald-800",
+  sucesso: "border-sky-200 bg-sky-50 text-sky-800",
+  ajuste: "border-amber-200 bg-amber-50 text-amber-800",
+  falha: "border-rose-200 bg-rose-50 text-rose-800",
 };
 
-function formatDateTimePt(iso: string): string {
-  return new Intl.DateTimeFormat("pt-BR", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(iso));
-}
+const SCALE_PRESET_VALUES = [0.5, 1, 1.5, 2, 3];
 
 export function BakeLogSection({
   recipeId,
@@ -90,6 +72,10 @@ export function BakeLogSection({
   logs,
 }: BakeLogSectionProps) {
   const router = useRouter();
+  const locale = useLocale() as AppLocale;
+  const intlLocale = LOCALE_META[locale].intlLocale;
+  const t = useTranslations("bakeLog");
+  const tOutcomes = useTranslations("outcomes");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const submittingRef = useRef(false);
 
@@ -156,17 +142,21 @@ export function BakeLogSection({
         maxDimension: 1200,
         quality: 0.82,
         maxDataUrlLength: 680_000,
+        locale,
       });
       setPhotoUrl(resizedDataUrl);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Não foi possível carregar a foto selecionada."
-      );
+      setError(err instanceof Error ? err.message : t("photoLoadError"));
     } finally {
       setIsProcessingPhoto(false);
     }
+  };
+
+  const normalizeOptionalTemp = (raw: string): number | string | null => {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const parsed = parseLocaleNumber(trimmed, intlLocale);
+    return parsed !== null ? parsed : trimmed;
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -189,25 +179,23 @@ export function BakeLogSection({
           versionId: matchedVersion?.id ?? null,
           versionNumber: selectedVersionNumber,
           outcome,
-          ovenTempC,
-          bakeTimeMinutes,
+          ovenTempC: normalizeOptionalTemp(ovenTempC),
+          bakeTimeMinutes: normalizeOptionalTemp(bakeTimeMinutes),
           fermentationTime,
-          ambientTempC,
-          doughTempC,
+          ambientTempC: normalizeOptionalTemp(ambientTempC),
+          doughTempC: normalizeOptionalTemp(doughTempC),
           scaleUsed,
           photoUrl,
           notes,
         });
 
         if (!res.ok) {
-          setError(res.error ?? "Erro ao registrar fornada.");
+          setError(res.error ?? t("saveError"));
           return;
         }
 
         resetForm();
-        setSuccessMessage(
-          "Fornada registrada no diário! Formulário limpo para um novo registro."
-        );
+        setSuccessMessage(t("saveSuccess"));
         router.refresh();
       } finally {
         submittingRef.current = false;
@@ -220,7 +208,7 @@ export function BakeLogSection({
     startTransition(async () => {
       const res = await deleteBakeLogAction(recipeId, logId);
       if (!res.ok) {
-        setError(res.error ?? "Não foi possível remover o registro.");
+        setError(res.error ?? t("deleteError"));
         return;
       }
       router.refresh();
@@ -245,17 +233,24 @@ export function BakeLogSection({
     });
   }, [logs, sortOrder, versionFilter]);
 
-  const returnPath =
+  const returnPath = buildLocalizedPath(
+    locale,
     activeVersionNumber !== currentVersionNumber
       ? `/recipes/${recipeId}?v=${activeVersionNumber}`
-      : `/recipes/${recipeId}`;
+      : `/recipes/${recipeId}`
+  );
   const forkHref = currentUser
-    ? `/recipes/new?forkFrom=${recipeId}${
-        activeVersionNumber !== currentVersionNumber
-          ? `&version=${activeVersionNumber}`
-          : ""
-      }`
-    : `/login?next=${encodeURIComponent(returnPath)}`;
+    ? {
+        pathname: "/recipes/new" as const,
+        query:
+          activeVersionNumber !== currentVersionNumber
+            ? { forkFrom: recipeId, version: String(activeVersionNumber) }
+            : { forkFrom: recipeId },
+      }
+    : {
+        pathname: "/login" as const,
+        query: { next: returnPath },
+      };
 
   return (
     <section
@@ -266,7 +261,7 @@ export function BakeLogSection({
         <div className="flex flex-wrap items-center gap-2">
           <Flame className="h-4 w-4 text-amber-700" />
           <h2 className="text-base font-semibold text-zinc-900">
-            Diário de Fornada
+            {t("title")}
           </h2>
           {versionFilter !== "all" && (
             <span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 font-mono text-xs font-semibold text-amber-900">
@@ -278,14 +273,16 @@ export function BakeLogSection({
           </span>
           <span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900">
             {isRecipeOwner
-              ? "Seu diário"
-              : `Diário de ${recipeAuthorUsername ? `@${recipeAuthorUsername}` : "autor"}`}
+              ? t("ownerBadge")
+              : t("authorBadge", {
+                  author: recipeAuthorUsername
+                    ? `@${recipeAuthorUsername}`
+                    : t("authorFallback"),
+                })}
           </span>
         </div>
         <p className="text-xs text-zinc-500">
-          {isRecipeOwner
-            ? "Registre parâmetros de forno, fermentação, foto e compare versões"
-            : "Histórico técnico de fornadas do dono desta fórmula"}
+          {isRecipeOwner ? t("subtitleOwner") : t("subtitleVisitor")}
         </p>
       </div>
 
@@ -302,7 +299,7 @@ export function BakeLogSection({
                   htmlFor="bake-version-select"
                   className="text-xs font-medium text-zinc-700"
                 >
-                  Versão testada:
+                  {t("testedVersion")}
                 </label>
                 <select
                   id="bake-version-select"
@@ -323,7 +320,7 @@ export function BakeLogSection({
 
               <div className="space-y-1.5">
                 <span className="block text-xs font-medium text-zinc-600 lg:sr-only">
-                  Resultado da fornada:
+                  {t("outcomeLabel")}
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {BAKE_OUTCOMES.map((item) => {
@@ -344,7 +341,7 @@ export function BakeLogSection({
                             : "border-stone-200 bg-white text-zinc-700 hover:bg-stone-100"
                         }`}
                       >
-                        {item.label}
+                        {tOutcomes(item.value)}
                       </button>
                     );
                   })}
@@ -360,16 +357,13 @@ export function BakeLogSection({
                   htmlFor="bake-oven-temp"
                   className="mb-1 block text-xs font-medium text-zinc-600"
                 >
-                  Temperatura do forno
+                  {t("ovenTempLabel")}
                 </label>
                 <div className="flex items-center rounded-lg border border-stone-200 bg-white focus-within:border-amber-600">
                   <input
                     id="bake-oven-temp"
-                    type="number"
+                    type="text"
                     inputMode="decimal"
-                    step="1"
-                    min="40"
-                    max="550"
                     value={ovenTempC}
                     onChange={(e) => {
                       setOvenTempC(e.target.value);
@@ -390,16 +384,13 @@ export function BakeLogSection({
                   htmlFor="bake-time-minutes"
                   className="mb-1 block text-xs font-medium text-zinc-600"
                 >
-                  Tempo de forno
+                  {t("bakeTimeLabel")}
                 </label>
                 <div className="flex items-center rounded-lg border border-stone-200 bg-white focus-within:border-amber-600">
                   <input
                     id="bake-time-minutes"
-                    type="number"
+                    type="text"
                     inputMode="numeric"
-                    step="1"
-                    min="1"
-                    max="1440"
                     value={bakeTimeMinutes}
                     onChange={(e) => {
                       setBakeTimeMinutes(e.target.value);
@@ -420,7 +411,7 @@ export function BakeLogSection({
                   htmlFor="bake-fermentation"
                   className="mb-1 block text-xs font-medium text-zinc-600"
                 >
-                  Tempo de fermentação
+                  {t("fermentationLabel")}
                 </label>
                 <input
                   id="bake-fermentation"
@@ -431,7 +422,7 @@ export function BakeLogSection({
                     setFermentationTime(e.target.value);
                     setSuccessMessage(null);
                   }}
-                  placeholder="Ex: 4h bulk + 14h geladeira"
+                  placeholder={t("fermentationPlaceholder")}
                   className="min-h-[44px] w-full rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-base text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none sm:min-h-0 sm:text-sm"
                 />
               </div>
@@ -442,16 +433,13 @@ export function BakeLogSection({
                   htmlFor="bake-ambient-temp"
                   className="mb-1 block text-xs font-medium text-zinc-600"
                 >
-                  Temperatura ambiente
+                  {t("ambientTempLabel")}
                 </label>
                 <div className="flex items-center rounded-lg border border-stone-200 bg-white focus-within:border-amber-600">
                   <input
                     id="bake-ambient-temp"
-                    type="number"
+                    type="text"
                     inputMode="decimal"
-                    step="0.5"
-                    min="-10"
-                    max="55"
                     value={ambientTempC}
                     onChange={(e) => {
                       setAmbientTempC(e.target.value);
@@ -472,16 +460,13 @@ export function BakeLogSection({
                   htmlFor="bake-dough-temp"
                   className="mb-1 block text-xs font-medium text-zinc-600"
                 >
-                  Temperatura da massa
+                  {t("doughTempLabel")}
                 </label>
                 <div className="flex items-center rounded-lg border border-stone-200 bg-white focus-within:border-amber-600">
                   <input
                     id="bake-dough-temp"
-                    type="number"
+                    type="text"
                     inputMode="decimal"
-                    step="0.5"
-                    min="-5"
-                    max="60"
                     value={doughTempC}
                     onChange={(e) => {
                       setDoughTempC(e.target.value);
@@ -502,7 +487,7 @@ export function BakeLogSection({
                   htmlFor="bake-scale-used"
                   className="mb-1 block text-xs font-medium text-zinc-600"
                 >
-                  Escala usada
+                  {t("scaleUsedLabel")}
                 </label>
                 <input
                   id="bake-scale-used"
@@ -513,27 +498,30 @@ export function BakeLogSection({
                     setScaleUsed(e.target.value);
                     setSuccessMessage(null);
                   }}
-                  placeholder="Ex: 1x, 1.5x, 2 formas"
+                  placeholder={t("scaleUsedPlaceholder")}
                   className="min-h-[44px] w-full rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-base text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none sm:min-h-0 sm:text-sm"
                 />
                 <div className="mt-1.5 flex flex-wrap gap-1">
-                  {SCALE_PRESETS.map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => {
-                        setScaleUsed(preset);
-                        setSuccessMessage(null);
-                      }}
-                      className={`min-h-[44px] rounded border px-2.5 py-1 font-mono text-xs font-medium transition-colors sm:min-h-0 sm:px-2 sm:py-0.5 sm:text-[11px] ${
-                        scaleUsed.trim() === preset
-                          ? "border-amber-600 bg-amber-50 text-amber-900"
-                          : "border-stone-200 bg-white text-zinc-600 hover:bg-stone-100"
-                      }`}
-                    >
-                      {preset}
-                    </button>
-                  ))}
+                  {SCALE_PRESET_VALUES.map((val) => {
+                    const preset = formatMultiplier(val, intlLocale);
+                    return (
+                      <button
+                        key={val}
+                        type="button"
+                        onClick={() => {
+                          setScaleUsed(preset);
+                          setSuccessMessage(null);
+                        }}
+                        className={`min-h-[44px] rounded border px-2.5 py-1 font-mono text-xs font-medium transition-colors sm:min-h-0 sm:px-2 sm:py-0.5 sm:text-[11px] ${
+                          scaleUsed.trim() === preset
+                            ? "border-amber-600 bg-amber-50 text-amber-900"
+                            : "border-stone-200 bg-white text-zinc-600 hover:bg-stone-100"
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -542,7 +530,7 @@ export function BakeLogSection({
             <div className="space-y-3">
               <div>
                 <span className="mb-1 block text-xs font-medium text-zinc-600">
-                  Foto do resultado (opcional)
+                  {t("photoLabel")}
                 </span>
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                   <input
@@ -559,7 +547,7 @@ export function BakeLogSection({
                     className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-stone-100 disabled:opacity-50 sm:min-h-0"
                   >
                     <Camera className="h-3.5 w-3.5 text-amber-700" />
-                    {isProcessingPhoto ? "Processando foto..." : "Enviar foto"}
+                    {isProcessingPhoto ? t("processingPhoto") : t("uploadPhoto")}
                   </button>
 
                   <input
@@ -569,7 +557,7 @@ export function BakeLogSection({
                       setPhotoUrl(e.target.value);
                       setSuccessMessage(null);
                     }}
-                    placeholder="Ou cole a URL da foto (https://...)"
+                    placeholder={t("photoUrlPlaceholder")}
                     className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-base text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none sm:min-h-0 sm:text-sm"
                   />
 
@@ -585,7 +573,7 @@ export function BakeLogSection({
                       className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 sm:min-h-0"
                     >
                       <X className="h-3.5 w-3.5" />
-                      Remover foto
+                      {t("removePhoto")}
                     </button>
                   )}
                 </div>
@@ -595,13 +583,13 @@ export function BakeLogSection({
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={photoUrl}
-                      alt="Pré-visualização da foto da fornada"
+                      alt={t("photoPreviewAlt")}
                       className="h-16 w-16 rounded-md object-cover"
                     />
                     <span className="text-xs text-zinc-600">
                       {photoUrl.startsWith("data:image/")
-                        ? "Foto anexada e otimizada para o registro."
-                        : "URL da foto pronta para salvar."}
+                        ? t("photoAttached")
+                        : t("photoUrlReady")}
                     </span>
                   </div>
                 )}
@@ -612,7 +600,7 @@ export function BakeLogSection({
                   htmlFor="bake-notes"
                   className="mb-1 block text-xs font-medium text-zinc-600"
                 >
-                  Observações em texto livre (opcional)
+                  {t("notesLabel")}
                 </label>
                 <textarea
                   id="bake-notes"
@@ -623,7 +611,7 @@ export function BakeLogSection({
                     setNotes(e.target.value);
                     setSuccessMessage(null);
                   }}
-                  placeholder="Ex: Pestana abriu bem nos 18 min iniciais com vapor. Na próxima fornada testar 10 min a menos destampado..."
+                  placeholder={t("notesPlaceholder")}
                   className="w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-base text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none sm:text-sm"
                 />
               </div>
@@ -650,7 +638,7 @@ export function BakeLogSection({
                 <button
                   type="button"
                   onClick={() => setSuccessMessage(null)}
-                  aria-label="Fechar aviso"
+                  aria-label={t("closeNotice")}
                   className="rounded p-1 text-emerald-700 hover:bg-emerald-100"
                 >
                   <X className="h-3.5 w-3.5" />
@@ -660,9 +648,12 @@ export function BakeLogSection({
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <span className="text-xs text-zinc-500">
-                Registrando no seu diário como{" "}
+                {t("postingAs")}{" "}
                 <Link
-                  href={`/perfil/${encodeURIComponent(currentUser?.username ?? "")}`}
+                  href={{
+                    pathname: "/perfil/[username]",
+                    params: { username: currentUser?.username ?? "" },
+                  }}
                   className="font-mono font-semibold text-zinc-700 transition-colors hover:text-amber-800 hover:underline"
                 >
                   @{currentUser?.username}
@@ -674,7 +665,7 @@ export function BakeLogSection({
                 className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-zinc-900 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-zinc-800 disabled:opacity-50 sm:min-h-0 sm:px-3.5 sm:py-1.5"
               >
                 <Send className="h-3.5 w-3.5" />
-                {isPending ? "Salvando..." : "Registrar Fornada"}
+                {isPending ? t("saving") : t("submit")}
               </button>
             </div>
           </form>
@@ -684,18 +675,17 @@ export function BakeLogSection({
               <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
               <div>
                 <p className="font-medium text-zinc-800">
-                  Diário exclusivo do dono da fórmula
+                  {t("ownerOnlyTitle")}
                 </p>
                 <p className="mt-0.5 text-xs text-zinc-500">
-                  Apenas o autor registra fornadas aqui. Faça um fork para
-                  manter seu próprio diário ou use os{" "}
+                  {t("ownerOnlyDescPrefix")}{" "}
                   <a
                     href="#comentarios-formula"
                     className="font-medium text-amber-800 underline hover:text-amber-900"
                   >
-                    Comentários
+                    {t("commentsLink")}
                   </a>{" "}
-                  abaixo para dúvidas e impressões.
+                  {t("ownerOnlyDescSuffix")}
                 </p>
               </div>
             </div>
@@ -704,7 +694,7 @@ export function BakeLogSection({
               className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-zinc-800 sm:min-h-0 sm:py-1.5"
             >
               <GitFork className="h-3.5 w-3.5 text-amber-300" />
-              {currentUser ? "Fazer Fork e criar meu diário" : "Entrar para fazer Fork"}
+              {currentUser ? t("forkAndDiary") : t("loginToFork")}
             </Link>
           </div>
         )}
@@ -714,7 +704,7 @@ export function BakeLogSection({
           <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-3">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-xs font-medium text-zinc-500">
-                Comparar:
+                {t("compareLabel")}
               </span>
               <button
                 type="button"
@@ -725,7 +715,7 @@ export function BakeLogSection({
                     : "border-stone-200 bg-white text-zinc-600 hover:bg-stone-100"
                 }`}
               >
-                Todas ({logs.length})
+                {t("allVersions", { count: logs.length })}
               </button>
               {availableLoggedVersions.map((verNum) => {
                 const active = versionFilter === String(verNum);
@@ -754,7 +744,7 @@ export function BakeLogSection({
               className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-1 text-xs font-medium text-zinc-700 hover:bg-stone-100 sm:min-h-0 sm:px-2.5"
             >
               <ArrowDownUp className="h-3.5 w-3.5 text-zinc-500" />
-              {sortOrder === "desc" ? "Mais recentes" : "Mais antigas"}
+              {sortOrder === "desc" ? t("sortNewest") : t("sortOldest")}
             </button>
           </div>
         )}
@@ -766,9 +756,9 @@ export function BakeLogSection({
               <p>
                 {logs.length === 0
                   ? isRecipeOwner
-                    ? "Nenhuma fornada registrada ainda. Adicione seu primeiro registro acima!"
-                    : "O autor ainda não registrou fornadas neste diário."
-                  : `Nenhuma fornada registrada para a versão v${versionFilter} ainda.`}
+                    ? t("emptyOwner")
+                    : t("emptyVisitor")
+                  : t("emptyVersion", { version: versionFilter })}
               </p>
               {logs.length > 0 && versionFilter !== "all" && (
                 <button
@@ -776,14 +766,18 @@ export function BakeLogSection({
                   onClick={() => setVersionFilter("all")}
                   className="mt-2 text-xs font-semibold text-amber-800 underline hover:text-amber-900"
                 >
-                  Ver {logs.length}{" "}
-                  {logs.length === 1 ? "fornada" : "fornadas"} de outras versões
+                  {t("viewOtherVersions", { count: logs.length })}
                 </button>
               )}
             </div>
           ) : (
             displayedLogs.map((log) => {
-              const style = OUTCOME_STYLE[log.outcome] ?? OUTCOME_STYLE.sucesso;
+              const badgeClass =
+                OUTCOME_BADGE[log.outcome] ?? OUTCOME_BADGE.sucesso;
+              const outcomeText =
+                log.outcome in OUTCOME_BADGE
+                  ? tOutcomes(log.outcome as keyof typeof OUTCOME_BADGE)
+                  : tOutcomes("sucesso");
               const isOwnLog = Boolean(
                 currentUser && log.authorId && log.authorId === currentUser.id
               );
@@ -822,18 +816,21 @@ export function BakeLogSection({
                         v{log.versionNumber}
                       </span>
                       <span
-                        className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${style.badge}`}
+                        className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${badgeClass}`}
                       >
-                        {style.label}
+                        {outcomeText}
                       </span>
                       {isLegacyCommunityLog && (
                         <span className="rounded-md border border-stone-200 bg-stone-100 px-2 py-0.5 text-[11px] font-medium text-zinc-600">
-                          Registro anterior da comunidade
+                          {t("legacyCommunityBadge")}
                         </span>
                       )}
                       {log.authorUsername && (
                         <Link
-                          href={`/perfil/${encodeURIComponent(log.authorUsername)}`}
+                          href={{
+                            pathname: "/perfil/[username]",
+                            params: { username: log.authorUsername },
+                          }}
                           className="inline-flex items-center gap-1 font-mono text-xs text-zinc-600 transition-colors hover:text-amber-800 hover:underline"
                         >
                           <User className="h-3 w-3 text-zinc-400" />@
@@ -844,7 +841,7 @@ export function BakeLogSection({
                         dateTime={log.bakedAt}
                         className="text-xs text-zinc-500"
                       >
-                        {formatDateTimePt(log.bakedAt)}
+                        {formatDateTime(log.bakedAt, intlLocale)}
                       </time>
                     </div>
 
@@ -853,8 +850,8 @@ export function BakeLogSection({
                         type="button"
                         onClick={() => handleDelete(log.id)}
                         disabled={isPending}
-                        title="Remover registro"
-                        aria-label="Remover registro do diário"
+                        title={t("removeTitle")}
+                        aria-label={t("removeAria")}
                         className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-opacity hover:bg-rose-50 hover:text-rose-600 sm:min-h-0 sm:min-w-0 sm:p-1.5 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"
                       >
                         <Trash2 className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
@@ -868,16 +865,16 @@ export function BakeLogSection({
                       {log.ovenTempC !== null && (
                         <span className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-stone-50 px-2 py-1 text-xs text-zinc-700">
                           <Flame className="h-3.5 w-3.5 text-amber-700" />
-                          <span className="text-zinc-500">Forno:</span>
+                          <span className="text-zinc-500">{t("metricOven")}</span>
                           <strong className="font-mono font-semibold text-zinc-900">
-                            {formatTempC(log.ovenTempC)}
+                            {formatTempC(log.ovenTempC, intlLocale)}
                           </strong>
                         </span>
                       )}
                       {log.bakeTimeMinutes !== null && (
                         <span className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-stone-50 px-2 py-1 text-xs text-zinc-700">
                           <Clock className="h-3.5 w-3.5 text-amber-700" />
-                          <span className="text-zinc-500">Tempo:</span>
+                          <span className="text-zinc-500">{t("metricTime")}</span>
                           <strong className="font-mono font-semibold text-zinc-900">
                             {formatBakeMinutes(log.bakeTimeMinutes)}
                           </strong>
@@ -886,7 +883,9 @@ export function BakeLogSection({
                       {log.fermentationTime && (
                         <span className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-stone-50 px-2 py-1 text-xs text-zinc-700">
                           <Hourglass className="h-3.5 w-3.5 text-amber-700" />
-                          <span className="text-zinc-500">Fermentação:</span>
+                          <span className="text-zinc-500">
+                            {t("metricFermentation")}
+                          </span>
                           <strong className="font-medium text-zinc-900">
                             {log.fermentationTime}
                           </strong>
@@ -895,25 +894,27 @@ export function BakeLogSection({
                       {log.ambientTempC !== null && (
                         <span className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-stone-50 px-2 py-1 text-xs text-zinc-700">
                           <Thermometer className="h-3.5 w-3.5 text-sky-700" />
-                          <span className="text-zinc-500">Ambiente:</span>
+                          <span className="text-zinc-500">
+                            {t("metricAmbient")}
+                          </span>
                           <strong className="font-mono font-semibold text-zinc-900">
-                            {formatTempC(log.ambientTempC)}
+                            {formatTempC(log.ambientTempC, intlLocale)}
                           </strong>
                         </span>
                       )}
                       {log.doughTempC !== null && (
                         <span className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-stone-50 px-2 py-1 text-xs text-zinc-700">
                           <Thermometer className="h-3.5 w-3.5 text-emerald-700" />
-                          <span className="text-zinc-500">Massa:</span>
+                          <span className="text-zinc-500">{t("metricDough")}</span>
                           <strong className="font-mono font-semibold text-zinc-900">
-                            {formatTempC(log.doughTempC)}
+                            {formatTempC(log.doughTempC, intlLocale)}
                           </strong>
                         </span>
                       )}
                       {log.scaleUsed && (
                         <span className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-stone-50 px-2 py-1 text-xs text-zinc-700">
                           <Scale className="h-3.5 w-3.5 text-zinc-600" />
-                          <span className="text-zinc-500">Escala:</span>
+                          <span className="text-zinc-500">{t("metricScale")}</span>
                           <strong className="font-mono font-semibold text-zinc-900">
                             {log.scaleUsed}
                           </strong>
@@ -931,7 +932,7 @@ export function BakeLogSection({
                           onClick={() =>
                             setLightboxPhoto({
                               src: log.photoUrl!,
-                              caption: `v${log.versionNumber} · ${style.label} · ${formatDateTimePt(log.bakedAt)}`,
+                              caption: `v${log.versionNumber} · ${outcomeText} · ${formatDateTime(log.bakedAt, intlLocale)}`,
                             })
                           }
                           className="group/img relative w-fit shrink-0 overflow-hidden rounded-lg border border-stone-200 bg-stone-100 focus:outline-none focus:ring-2 focus:ring-amber-600"
@@ -939,7 +940,7 @@ export function BakeLogSection({
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
                             src={log.photoUrl}
-                            alt={`Resultado da fornada v${log.versionNumber}`}
+                            alt={t("photoAlt", { version: log.versionNumber })}
                             className="h-28 w-36 object-cover transition-transform group-hover/img:scale-105"
                           />
                         </button>
@@ -963,7 +964,7 @@ export function BakeLogSection({
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Foto da fornada ampliada"
+          aria-label={t("lightboxAria")}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
           onClick={() => setLightboxPhoto(null)}
         >
@@ -978,7 +979,7 @@ export function BakeLogSection({
               <button
                 type="button"
                 onClick={() => setLightboxPhoto(null)}
-                aria-label="Fechar foto"
+                aria-label={t("closePhotoAria")}
                 className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-zinc-500 hover:bg-stone-100 hover:text-zinc-900 sm:min-h-0 sm:min-w-0 sm:p-1"
               >
                 <X className="h-4 w-4" />

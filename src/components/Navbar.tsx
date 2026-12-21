@@ -1,37 +1,41 @@
 "use client";
 
 import { Suspense, useState } from "react";
-import Link from "next/link";
 import { BookOpen, Compass, Plus, Search, Wheat, X } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { Link } from "@/i18n/navigation";
 import type { AuthUser } from "@/lib/auth";
 import { NavbarSearch } from "@/components/NavbarSearch";
 import { NavbarUserMenu } from "@/components/NavbarUserMenu";
+import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 
 interface NavbarProps {
   user: AuthUser | null;
 }
 
 export function Navbar({ user }: NavbarProps) {
+  const t = useTranslations("nav");
+  const tCommon = useTranslations("common");
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
 
   return (
     <header className="sticky top-0 z-30 border-b border-stone-200/90 bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/85 print:hidden">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-2 gap-y-2 px-3 py-1.5 sm:gap-3 sm:px-6 sm:py-2.5 lg:px-8">
-        <div className="flex items-center gap-2 sm:gap-3">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-1.5 gap-y-2 px-2.5 py-1.5 sm:gap-3 sm:px-6 sm:py-2.5 lg:px-8">
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
           <Link
             href="/"
-            className="flex items-center gap-2 text-zinc-900 transition-opacity hover:opacity-80 sm:gap-2.5"
+            className="flex items-center gap-1.5 text-zinc-900 transition-opacity hover:opacity-80 sm:gap-2.5"
           >
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-zinc-900 text-amber-300 shadow-sm sm:h-8 sm:w-8">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-amber-300 shadow-sm sm:h-8 sm:w-8">
               <Wheat className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             </span>
             <div className="flex items-baseline gap-2">
               <span className="text-sm font-semibold tracking-tight sm:text-base">
-                FornoLab
+                {tCommon("appName")}
               </span>
               <span className="hidden items-center gap-1 rounded-full border border-stone-200 bg-stone-50 px-2 py-0.5 text-[11px] font-medium text-zinc-600 md:inline-flex">
                 <BookOpen className="h-3 w-3 text-amber-700" />
-                caderno de fórmulas
+                {tCommon("taglineBadge")}
               </span>
             </div>
           </Link>
@@ -52,14 +56,17 @@ export function Navbar({ user }: NavbarProps) {
           </Suspense>
         </div>
 
-        <nav className="order-2 flex items-center gap-1.5 sm:order-3 sm:gap-2">
+        <nav className="order-2 flex shrink-0 items-center gap-1 sm:order-3 sm:gap-2">
+          <LanguageSwitcher compact />
+          <LanguageSwitcher />
+
           <button
             type="button"
             onClick={() => setMobileSearchOpen((prev) => !prev)}
             aria-expanded={mobileSearchOpen}
-            aria-label={mobileSearchOpen ? "Fechar pesquisa" : "Pesquisar"}
-            title={mobileSearchOpen ? "Fechar pesquisa" : "Pesquisar"}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-600 transition-colors hover:bg-stone-100 hover:text-zinc-900 sm:hidden"
+            aria-label={mobileSearchOpen ? t("closeSearch") : t("openSearch")}
+            title={mobileSearchOpen ? t("closeSearch") : t("openSearch")}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-600 transition-colors hover:bg-stone-100 hover:text-zinc-900 sm:hidden"
           >
             {mobileSearchOpen ? (
               <X className="h-4 w-4" />
@@ -70,23 +77,27 @@ export function Navbar({ user }: NavbarProps) {
 
           <Link
             href="/explorar"
-            aria-label="Explorar"
-            title="Explorar"
-            className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-zinc-600 transition-colors hover:bg-stone-100 hover:text-zinc-900 sm:px-2.5 sm:py-1.5 sm:text-sm"
+            aria-label={t("explore")}
+            title={t("explore")}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-1.5 py-1 text-xs font-medium text-zinc-600 transition-colors hover:bg-stone-100 hover:text-zinc-900 sm:px-2.5 sm:py-1.5 sm:text-sm"
           >
             <Compass className="h-4 w-4 text-amber-700" />
-            <span className="hidden min-[400px]:inline">Explorar</span>
+            <span className="hidden min-[440px]:inline">{t("explore")}</span>
           </Link>
 
           {user ? (
             <>
               <Link
                 href="/recipes/new"
-                className="inline-flex items-center gap-1 rounded-lg bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white shadow-sm transition-colors hover:bg-zinc-800 sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-sm"
+                aria-label={t("newFormula")}
+                title={t("newFormula")}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-zinc-900 px-2 py-1 text-xs font-medium text-white shadow-sm transition-colors hover:bg-zinc-800 sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-sm"
               >
                 <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                <span className="hidden sm:inline">Nova Fórmula</span>
-                <span className="sm:hidden">Nova</span>
+                <span className="hidden sm:inline">{t("newFormula")}</span>
+                <span className="hidden min-[380px]:inline sm:hidden">
+                  {t("newShort")}
+                </span>
               </Link>
               <NavbarUserMenu user={user} />
             </>
@@ -94,15 +105,15 @@ export function Navbar({ user }: NavbarProps) {
             <>
               <Link
                 href="/login"
-                className="rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-100 sm:px-3 sm:py-1.5 sm:text-sm"
+                className="shrink-0 whitespace-nowrap rounded-lg border border-stone-200 bg-white px-2 py-1 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-100 sm:px-3 sm:py-1.5 sm:text-sm"
               >
-                Entrar
+                {t("login")}
               </Link>
               <Link
                 href="/cadastro"
-                className="inline-flex items-center rounded-lg bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white shadow-sm transition-colors hover:bg-zinc-800 sm:px-3 sm:py-1.5 sm:text-sm"
+                className="inline-flex shrink-0 items-center whitespace-nowrap rounded-lg bg-zinc-900 px-2 py-1 text-xs font-medium text-white shadow-sm transition-colors hover:bg-zinc-800 sm:px-3 sm:py-1.5 sm:text-sm"
               >
-                Criar conta
+                {t("signup")}
               </Link>
             </>
           )}

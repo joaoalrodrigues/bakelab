@@ -3,6 +3,8 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Coins } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+import { getIntlLocale, type AppLocale } from "@/i18n/routing";
 import { SUPPORTED_CURRENCIES, type CurrencyCode } from "@/lib/constants";
 import { formatCurrency } from "@/lib/formula";
 import { updateUserCurrencyAction } from "@/app/actions";
@@ -15,6 +17,11 @@ export function CurrencySettingsForm({
   initialCurrency,
 }: CurrencySettingsFormProps) {
   const router = useRouter();
+  const locale = useLocale() as AppLocale;
+  const intlLocale = getIntlLocale(locale);
+  const t = useTranslations("account");
+  const tCommon = useTranslations("common");
+  const tCurrencies = useTranslations("currencies");
   const [selected, setSelected] = useState<CurrencyCode>(initialCurrency);
   const [savedCurrency, setSavedCurrency] =
     useState<CurrencyCode>(initialCurrency);
@@ -32,12 +39,12 @@ export function CurrencySettingsForm({
     startTransition(async () => {
       const res = await updateUserCurrencyAction(selected);
       if (!res.ok || !res.data) {
-        setError(res.error ?? "Não foi possível salvar a moeda.");
+        setError(res.error ?? t("currencySaveError"));
         return;
       }
       setSavedCurrency(res.data.currency);
       setSelected(res.data.currency);
-      setFeedback("Moeda atualizada com sucesso.");
+      setFeedback(t("currencySaved"));
       router.refresh();
     });
   };
@@ -51,7 +58,7 @@ export function CurrencySettingsForm({
             className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-zinc-500"
           >
             <Coins className="h-3.5 w-3.5 text-amber-700" />
-            Moeda das suas fichas técnicas
+            {t("currencyFieldLabel")}
           </label>
           <select
             id="user-currency"
@@ -61,11 +68,11 @@ export function CurrencySettingsForm({
               setFeedback(null);
               setError(null);
             }}
-            className="mt-1.5 w-full rounded-lg border border-stone-200 bg-stone-50/50 px-3 py-2 text-sm text-zinc-900 focus:border-amber-600 focus:bg-white focus:outline-none"
+            className="mt-1.5 w-full rounded-lg border border-stone-200 bg-stone-50/50 px-3 py-2 text-base text-zinc-900 focus:border-amber-600 focus:bg-white focus:outline-none sm:text-sm"
           >
             {SUPPORTED_CURRENCIES.map((c) => (
               <option key={c.code} value={c.code}>
-                {c.label}
+                {tCurrencies(c.code)}
               </option>
             ))}
           </select>
@@ -74,22 +81,22 @@ export function CurrencySettingsForm({
         <button
           type="submit"
           disabled={isPending || !isDirty}
-          className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-zinc-900 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-zinc-900 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-0"
         >
-          {isPending ? "Salvando..." : "Salvar moeda"}
+          {isPending ? tCommon("saving") : t("currencySave")}
         </button>
       </div>
 
       <p className="text-xs text-zinc-500">
-        Exemplo de formatação local:{" "}
+        {t("currencyExamplePrefix")}{" "}
         <strong className="font-mono text-zinc-800 tabular-nums">
-          {formatCurrency(42.5, selected)}
+          {formatCurrency(42.5, selected, intlLocale)}
         </strong>{" "}
-        por fornada ·{" "}
+        {t("currencyExampleBatch")} ·{" "}
         <strong className="font-mono text-zinc-800 tabular-nums">
-          {formatCurrency(3.54, selected)}
+          {formatCurrency(3.54, selected, intlLocale)}
         </strong>{" "}
-        por unidade.
+        {t("currencyExampleUnit")}.
       </p>
 
       {feedback && (

@@ -1,15 +1,27 @@
+import { CATEGORY_KEYS, type CategoryKey } from "./categories";
+
 export const APP_NAME = "FornoLab";
 export const APP_TAGLINE =
   "Caderno de Fórmulas de Panificação e Confeitaria";
 
-export const RECIPE_CATEGORIES = [
-  "Pães",
-  "Fermentação Natural",
-  "Confeitaria",
-  "Viennoiserie",
-  "Bolos & Tortas",
-  "Biscoitos",
-  "Massas & Pizzas",
+/**
+ * Stable database category keys. Display labels live in `messages/<locale>.json`
+ * under `categories.<key>`.
+ */
+export const RECIPE_CATEGORIES = CATEGORY_KEYS;
+export type { CategoryKey };
+
+export const SUGGESTED_INGREDIENT_GROUP_KEYS = [
+  "dough",
+  "preferment",
+  "poolish",
+  "biga",
+  "sponge",
+  "levain",
+  "filling",
+  "frosting",
+  "syrup",
+  "finishing",
 ] as const;
 
 export const SUGGESTED_INGREDIENT_GROUPS = [

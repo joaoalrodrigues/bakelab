@@ -8,9 +8,15 @@ import {
   type CurrencyCode,
   type UserPlan,
 } from "@/lib/constants";
+import {
+  isAppLocale,
+  LOCALE_COOKIE_NAME,
+  type AppLocale,
+} from "@/i18n/routing";
 
 export const SESSION_COOKIE_NAME = "fornolab_session";
-const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 dias
+const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
+const LOCALE_COOKIE_MAX_AGE_S = 60 * 60 * 24 * 365; // 1 year
 
 export interface AuthUser {
   id: string;
@@ -19,6 +25,21 @@ export interface AuthUser {
   email: string;
   currency: CurrencyCode;
   plan: UserPlan;
+  locale: AppLocale | null;
+  onlyMyLanguage: boolean;
+}
+
+export async function setLocalePreferenceCookie(
+  locale: AppLocale
+): Promise<void> {
+  const cookieStore = await cookies();
+  cookieStore.set(LOCALE_COOKIE_NAME, locale, {
+    httpOnly: false,
+    sameSite: "lax",
+    path: "/",
+    secure: process.env.NODE_ENV === "production",
+    maxAge: LOCALE_COOKIE_MAX_AGE_S,
+  });
 }
 
 export async function createUserSession(userId: string): Promise<void> {
@@ -80,6 +101,8 @@ export const getCurrentUser = cache(async (): Promise<AuthUser | null> => {
             email: true,
             currency: true,
             plan: true,
+            locale: true,
+            onlyMyLanguage: true,
           },
         },
       },
@@ -98,6 +121,8 @@ export const getCurrentUser = cache(async (): Promise<AuthUser | null> => {
       ...session.user,
       currency: normalizeCurrency(session.user.currency),
       plan: normalizeUserPlan(session.user.plan),
+      locale: isAppLocale(session.user.locale) ? session.user.locale : null,
+      onlyMyLanguage: Boolean(session.user.onlyMyLanguage),
     };
   } catch {
     // Gracefully return null when DB isn't reachable yet

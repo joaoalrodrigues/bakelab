@@ -5,9 +5,10 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "dev:next": "next dev",
-    "build": "prisma generate && next build",
+    "build": "npm run check:i18n && prisma generate && next build",
     "start": "next start",
     "lint": "next lint",
+    "check:i18n": "tsx scripts/check-i18n-keys.ts",
     "services:up": "docker compose up -d --wait",
     "services:stop": "docker compose stop",
     "services:down": "docker compose down",
@@ -15,8 +16,9 @@
     "db:push": "prisma db push",
     "db:migrate": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
+    "db:backfill:i18n": "tsx prisma/backfill-i18n.ts",
     "db:studio": "prisma studio",
-    "test:core": "tsx src/lib/__tests__/formula.test.ts && tsx src/lib/__tests__/auth.test.ts && tsx src/lib/__tests__/recipe-draft.test.ts && tsx src/lib/__tests__/visibility.test.ts && tsx src/lib/__tests__/bake-log.test.ts"
+    "test:core": "tsx scripts/check-i18n-keys.ts && tsx src/lib/__tests__/formula.test.ts && tsx src/lib/__tests__/auth.test.ts && tsx src/lib/__tests__/recipe-draft.test.ts && tsx src/lib/__tests__/visibility.test.ts && tsx src/lib/__tests__/bake-log.test.ts && tsx src/lib/__tests__/i18n.test.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.5.0",
@@ -25,6 +27,7 @@
     "dotenv-expand": "^1000.0.0",
     "lucide-react": "^0.475.0",
     "next": "^15.3.3",
+    "next-intl": "^4.17.4",
     "nodemailer": "^10.6.7",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

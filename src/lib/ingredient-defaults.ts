@@ -205,6 +205,9 @@ export const BASIC_INGREDIENT_CONCEPTS: readonly IngredientConceptRule[] = [
       "dry yeast",
       "fresh yeast",
       "instant yeast",
+      "instant dry yeast",
+      "active dry yeast",
+      "fermento biologico seco instantaneo",
     ],
   },
   // Cocoa & Chocolate (0%, other)
@@ -434,6 +437,69 @@ export function matchBasicConcept(name: string): IngredientConceptRule | null {
 
 export function matchProConcept(name: string): IngredientConceptRule | null {
   return matchConceptList(name, PRO_INGREDIENT_CONCEPTS);
+}
+
+/**
+ * Expands a search query with bilingual (pt/en) ingredient synonyms from the
+ * shared concept catalog so searching `"butter"` finds `"manteiga"` and vice
+ * versa.
+ */
+export function expandIngredientSearchTerms(query: string): string[] {
+  const normalized = normalizeForMatch(query);
+  if (normalized.length < 2) return [];
+
+  const terms = new Set<string>([query.trim()]);
+  if (normalized !== query.trim().toLowerCase()) {
+    terms.add(normalized);
+  }
+
+  for (const concept of PRO_INGREDIENT_CONCEPTS) {
+    if (
+      concept.exclude &&
+      concept.exclude.some((ex) => normalized.includes(normalizeForMatch(ex)))
+    ) {
+      continue;
+    }
+    const matched = concept.synonyms.some((syn) => {
+      const cleanSyn = normalizeForMatch(syn);
+      if (!cleanSyn) return false;
+      // Match when the user typed a synonym (or phrase containing it), or a
+      // specific multi-word synonym prefix (e.g. "farinha de trigo" / "wheat flour").
+      return (
+        cleanSyn === normalized ||
+        (normalized.length >= 4 && cleanSyn.includes(normalized)) ||
+        (cleanSyn.length >= 4 && matchesSynonym(normalized, cleanSyn))
+      );
+    });
+
+    if (matched) {
+      // Only include synonyms that don't violate the concept's exclusion list
+      for (const syn of concept.synonyms) {
+        const cleanSyn = normalizeForMatch(syn);
+        if (cleanSyn) terms.add(cleanSyn);
+      }
+    }
+  }
+
+  return Array.from(terms);
+}
+
+/**
+ * Resolves a recipe ingredient's searchability against a pre-expanded list of
+ * bilingual terms (used by client-side filtering in RecipeDashboard).
+ */
+export function matchesIngredientSearchTerms(
+  ingredientName: string,
+  expandedTerms: readonly string[]
+): boolean {
+  if (expandedTerms.length === 0) return false;
+  const cleanName = normalizeForMatch(ingredientName);
+  if (!cleanName) return false;
+  return expandedTerms.some((term) => {
+    const cleanTerm = normalizeForMatch(term);
+    if (!cleanTerm) return false;
+    return cleanName.includes(cleanTerm);
+  });
 }
 
 /**

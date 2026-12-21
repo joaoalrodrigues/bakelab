@@ -11,6 +11,8 @@ import {
   type DashboardRecipeItem,
   type DatabaseStatus,
 } from "@/lib/recipes-data";
+import { isAppLocale, type AppLocale } from "@/i18n/routing";
+import { formatMonthShort, formatShortMonthDate } from "@/lib/locale-format";
 
 export interface ProfileUserData {
   id: string;
@@ -35,6 +37,8 @@ export interface UserAccountDetails {
   bio: string | null;
   currency: CurrencyCode;
   plan: UserPlan;
+  locale: AppLocale | null;
+  onlyMyLanguage: boolean;
   createdAt: string;
   publicRecipesCount: number;
   privateRecipesCount: number;
@@ -159,11 +163,14 @@ function addUtcDays(date: Date, days: number): Date {
   );
 }
 
-function formatUtcDayLabelPt(date: Date): string {
-  const day = String(date.getUTCDate()).padStart(2, "0");
-  const month = MONTH_SHORT_PT[date.getUTCMonth()]?.toLowerCase() ?? "";
-  const year = date.getUTCFullYear();
-  return `${day} de ${month}. de ${year}`;
+function formatUtcDayLabel(date: Date, locale: AppLocale): string {
+  return formatShortMonthDate(date, locale, "UTC");
+}
+
+function getMonthLabel(monthIndex: number, locale: AppLocale): string {
+  const ref = new Date(Date.UTC(2026, monthIndex, 15));
+  const raw = formatMonthShort(ref, locale, "UTC");
+  return raw.charAt(0).toUpperCase() + raw.slice(1);
 }
 
 function computeIntensityLevel(
@@ -196,7 +203,8 @@ export function getSixMonthRangeStart(referenceDate: Date = new Date()): Date {
 
 export function buildContributionHeatmap(
   events: ContributionEventInput[],
-  referenceDate: Date = new Date()
+  referenceDate: Date = new Date(),
+  locale: AppLocale = "pt"
 ): ContributionHeatmapData {
   const endUtc = new Date(
     Date.UTC(
@@ -290,7 +298,7 @@ export function buildContributionHeatmap(
 
     currentWeek.push({
       dateKey,
-      label: formatUtcDayLabelPt(cursor),
+      label: formatUtcDayLabel(cursor, locale),
       total,
       recipesCount,
       versionsCount,
@@ -318,12 +326,12 @@ export function buildContributionHeatmap(
           // Avoid cramped month labels when first partial column is only 1 week wide
           if (prevLabel && weekIndex - prevLabel.weekIndex < 2) {
             monthLabels[monthLabels.length - 1] = {
-              label: MONTH_SHORT_PT[monthNum] ?? monthStr,
+              label: getMonthLabel(monthNum, locale),
               weekIndex,
             };
           } else {
             monthLabels.push({
-              label: MONTH_SHORT_PT[monthNum] ?? monthStr,
+              label: getMonthLabel(monthNum, locale),
               weekIndex,
             });
           }
@@ -347,14 +355,15 @@ export function buildContributionHeatmap(
     versionsCommittedCount,
     bakeLogsCount,
     activeDaysCount,
-    rangeStartLabel: formatUtcDayLabelPt(rangeStartUtc),
-    rangeEndLabel: formatUtcDayLabelPt(endUtc),
+    rangeStartLabel: formatUtcDayLabel(rangeStartUtc, locale),
+    rangeEndLabel: formatUtcDayLabel(endUtc, locale),
   };
 }
 
 export async function getPublicProfileByUsername(
   rawUsername: string,
-  currentUserId?: string | null
+  currentUserId?: string | null,
+  locale: AppLocale = "pt"
 ): Promise<{
   status: DatabaseStatus;
   profile: PublicProfileData | null;
@@ -535,7 +544,7 @@ export async function getPublicProfileByUsername(
       })),
     ];
 
-    const heatmap = buildContributionHeatmap(contributionEvents, now);
+    const heatmap = buildContributionHeatmap(contributionEvents, now, locale);
 
     const activities: ProfileActivityItem[] = [
       ...recentRecipeRows.map((row) => ({
@@ -678,6 +687,8 @@ export async function getPrivateAccountDetails(
           bio: true,
           currency: true,
           plan: true,
+          locale: true,
+          onlyMyLanguage: true,
           createdAt: true,
         },
       }),
@@ -704,6 +715,8 @@ export async function getPrivateAccountDetails(
         bio: userRow.bio,
         currency: normalizeCurrency(userRow.currency),
         plan: normalizeUserPlan(userRow.plan),
+        locale: isAppLocale(userRow.locale) ? userRow.locale : null,
+        onlyMyLanguage: Boolean(userRow.onlyMyLanguage),
         createdAt: userRow.createdAt.toISOString(),
         publicRecipesCount: publicCount,
         privateRecipesCount: privateCount,

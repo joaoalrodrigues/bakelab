@@ -1,5 +1,6 @@
-import { BAKE_OUTCOMES, type BakeOutcome } from "./constants";
+import { BAKE_OUTCOMES, DEFAULT_LOCALE, type BakeOutcome } from "./constants";
 import { validateImageInput } from "./media";
+import { formatLocalizedTempC, parseLocaleNumber } from "./locale-format";
 
 export interface BakeLogEntry {
   id: string;
@@ -113,28 +114,33 @@ function parseOptionalNumber(
   fieldLabel: string,
   min: number,
   max: number,
-  integerOnly = false
+  integerOnly = false,
+  locale: "pt" | "en" = "pt"
 ): { ok: true; value: number | null } | { ok: false; error: string } {
+  const isEn = locale === "en";
   if (raw === undefined || raw === null) {
     return { ok: true, value: null };
   }
 
   if (typeof raw === "string") {
-    const trimmed = raw.trim().replace(",", ".");
-    if (!trimmed) {
-      return { ok: true, value: null };
+    const parsed = parseLocaleNumber(raw, isEn ? "en-US" : "pt-BR");
+    if (parsed === null) {
+      if (!raw.trim()) return { ok: true, value: null };
+      return {
+        ok: false,
+        error: isEn ? `Invalid ${fieldLabel}.` : `${fieldLabel} inválido.`,
+      };
     }
-    const parsed = Number(trimmed);
-    if (!Number.isFinite(parsed)) {
-      return { ok: false, error: `${fieldLabel} inválido.` };
-    }
-    return validateNumberRange(parsed, fieldLabel, min, max, integerOnly);
+    return validateNumberRange(parsed, fieldLabel, min, max, integerOnly, locale);
   }
 
   if (!Number.isFinite(raw)) {
-    return { ok: false, error: `${fieldLabel} inválido.` };
+    return {
+      ok: false,
+      error: isEn ? `Invalid ${fieldLabel}.` : `${fieldLabel} inválido.`,
+    };
   }
-  return validateNumberRange(raw, fieldLabel, min, max, integerOnly);
+  return validateNumberRange(raw, fieldLabel, min, max, integerOnly, locale);
 }
 
 function validateNumberRange(
@@ -142,18 +148,24 @@ function validateNumberRange(
   fieldLabel: string,
   min: number,
   max: number,
-  integerOnly: boolean
+  integerOnly: boolean,
+  locale: "pt" | "en" = "pt"
 ): { ok: true; value: number } | { ok: false; error: string } {
+  const isEn = locale === "en";
   if (value < min || value > max) {
     return {
       ok: false,
-      error: `${fieldLabel} deve estar entre ${min} e ${max}.`,
+      error: isEn
+        ? `${fieldLabel} must be between ${min} and ${max}.`
+        : `${fieldLabel} deve estar entre ${min} e ${max}.`,
     };
   }
   if (integerOnly && !Number.isInteger(value)) {
     return {
       ok: false,
-      error: `${fieldLabel} deve ser um número inteiro.`,
+      error: isEn
+        ? `${fieldLabel} must be a whole number.`
+        : `${fieldLabel} deve ser um número inteiro.`,
     };
   }
   return { ok: true, value: Math.round(value * 10) / 10 };
@@ -172,53 +184,69 @@ export function normalizeScaleInput(raw: string | null | undefined): string | nu
 }
 
 export function validateBakeLogPayload(
-  payload: AddBakeLogPayload
+  payload: AddBakeLogPayload,
+  locale: "pt" | "en" = "pt"
 ): { ok: true; data: NormalizedBakeLogData } | { ok: false; error: string } {
+  const isEn = locale === "en";
   if (
     !Number.isInteger(payload.versionNumber) ||
     payload.versionNumber < 1
   ) {
-    return { ok: false, error: "Selecione uma versão válida da fórmula." };
+    return {
+      ok: false,
+      error: isEn
+        ? "Select a valid formula version."
+        : "Selecione uma versão válida da fórmula.",
+    };
   }
 
   const outcome = (payload.outcome ?? "").trim();
   if (!VALID_OUTCOMES.has(outcome)) {
     return {
       ok: false,
-      error: "Selecione como foi o resultado da fornada.",
+      error: isEn
+        ? "Select how the bake turned out."
+        : "Selecione como foi o resultado da fornada.",
     };
   }
 
   const ovenTemp = parseOptionalNumber(
     payload.ovenTempC,
-    "Temperatura do forno",
+    isEn ? "Oven temperature" : "Temperatura do forno",
     40,
-    550
+    550,
+    false,
+    locale
   );
   if (!ovenTemp.ok) return ovenTemp;
 
   const bakeTime = parseOptionalNumber(
     payload.bakeTimeMinutes,
-    "Tempo de forno",
+    isEn ? "Bake time" : "Tempo de forno",
     1,
     1440,
-    true
+    true,
+    locale
   );
   if (!bakeTime.ok) return bakeTime;
 
   const ambientTemp = parseOptionalNumber(
     payload.ambientTempC,
-    "Temperatura ambiente",
+    isEn ? "Ambient temperature" : "Temperatura ambiente",
     -10,
-    55
+    55,
+    false,
+    locale
   );
   if (!ambientTemp.ok) return ambientTemp;
 
   const doughTemp = parseOptionalNumber(
     payload.doughTempC,
-    "Temperatura da massa",
+    isEn ? "Dough temperature" : "Temperatura da massa",
     -5,
-    60
+    60,
+    false,
+    locale
   );
   if (!doughTemp.ok) return doughTemp;
 
@@ -230,7 +258,9 @@ export function validateBakeLogPayload(
   ) {
     return {
       ok: false,
-      error: `Tempo de fermentação deve ter no máximo ${BAKE_FERMENTATION_MAX_LENGTH} caracteres.`,
+      error: isEn
+        ? `Fermentation time must be at most ${BAKE_FERMENTATION_MAX_LENGTH} characters.`
+        : `Tempo de fermentação deve ter no máximo ${BAKE_FERMENTATION_MAX_LENGTH} caracteres.`,
     };
   }
 
@@ -238,24 +268,32 @@ export function validateBakeLogPayload(
   if (cleanScale && cleanScale.length > BAKE_SCALE_MAX_LENGTH) {
     return {
       ok: false,
-      error: `Escala usada deve ter no máximo ${BAKE_SCALE_MAX_LENGTH} caracteres.`,
+      error: isEn
+        ? `Scale used must be at most ${BAKE_SCALE_MAX_LENGTH} characters.`
+        : `Escala usada deve ter no máximo ${BAKE_SCALE_MAX_LENGTH} caracteres.`,
     };
   }
 
   const photoCheck = validateImageInput(payload.photoUrl, {
     maxDataUrlLength: BAKE_PHOTO_MAX_DATA_URL_LENGTH,
     maxHttpUrlLength: BAKE_PHOTO_MAX_URL_LENGTH,
-    label: "da foto",
+    label: isEn ? "for the photo" : "da foto",
+    locale,
   });
   if (!photoCheck.valid) {
-    return { ok: false, error: photoCheck.error ?? "Foto inválida." };
+    return {
+      ok: false,
+      error: photoCheck.error ?? (isEn ? "Invalid photo." : "Foto inválida."),
+    };
   }
 
   const cleanNotes = (payload.notes ?? "").trim();
   if (cleanNotes.length > BAKE_NOTES_MAX_LENGTH) {
     return {
       ok: false,
-      error: `As observações devem ter no máximo ${BAKE_NOTES_MAX_LENGTH} caracteres.`,
+      error: isEn
+        ? `Notes must be at most ${BAKE_NOTES_MAX_LENGTH} characters.`
+        : `As observações devem ter no máximo ${BAKE_NOTES_MAX_LENGTH} caracteres.`,
     };
   }
 
@@ -272,8 +310,9 @@ export function validateBakeLogPayload(
   if (!hasAnyContent) {
     return {
       ok: false,
-      error:
-        "Preencha uma observação ou ao menos um dado técnico/foto da fornada.",
+      error: isEn
+        ? "Add a note or at least one bake parameter/photo."
+        : "Preencha uma observação ou ao menos um dado técnico/foto da fornada.",
     };
   }
 
@@ -296,29 +335,32 @@ export function validateBakeLogPayload(
 }
 
 export function validateRecipeCommentBody(
-  rawBody: string | null | undefined
+  rawBody: string | null | undefined,
+  locale: "pt" | "en" = "pt"
 ): { ok: true; body: string } | { ok: false; error: string } {
+  const isEn = locale === "en";
   const cleanBody = (rawBody ?? "").trim();
   if (cleanBody.length < 2) {
     return {
       ok: false,
-      error: "Escreva um comentário com pelo menos 2 caracteres.",
+      error: isEn
+        ? "Write a comment with at least 2 characters."
+        : "Escreva um comentário com pelo menos 2 caracteres.",
     };
   }
   if (cleanBody.length > COMMENT_MAX_LENGTH) {
     return {
       ok: false,
-      error: `O comentário deve ter no máximo ${COMMENT_MAX_LENGTH} caracteres.`,
+      error: isEn
+        ? `Comment must be at most ${COMMENT_MAX_LENGTH} characters.`
+        : `O comentário deve ter no máximo ${COMMENT_MAX_LENGTH} caracteres.`,
     };
   }
   return { ok: true, body: cleanBody };
 }
 
-export function formatTempC(value: number): string {
-  const formatted = Number.isInteger(value)
-    ? String(value)
-    : value.toFixed(1).replace(".", ",");
-  return `${formatted}°C`;
+export function formatTempC(value: number, locale = DEFAULT_LOCALE): string {
+  return formatLocalizedTempC(value, locale);
 }
 
 export function formatBakeMinutes(minutes: number): string {

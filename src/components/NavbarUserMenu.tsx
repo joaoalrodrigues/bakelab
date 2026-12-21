@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import {
   BookOpen,
   ChevronDown,
@@ -10,6 +9,9 @@ import {
   Settings,
   User,
 } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+import { Link } from "@/i18n/navigation";
+import type { AppLocale } from "@/i18n/routing";
 import type { AuthUser } from "@/lib/auth";
 import { logoutAction } from "@/app/auth-actions";
 
@@ -18,6 +20,9 @@ interface NavbarUserMenuProps {
 }
 
 export function NavbarUserMenu({ user }: NavbarUserMenuProps) {
+  const t = useTranslations("nav");
+  const tCommon = useTranslations("common");
+  const locale = useLocale() as AppLocale;
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -44,6 +49,10 @@ export function NavbarUserMenu({ user }: NavbarUserMenuProps) {
     };
   }, [open]);
 
+  const handleLogout = async () => {
+    await logoutAction(locale);
+  };
+
   return (
     <div ref={menuRef} className="relative">
       <button
@@ -51,10 +60,11 @@ export function NavbarUserMenu({ user }: NavbarUserMenuProps) {
         onClick={() => setOpen((prev) => !prev)}
         aria-expanded={open}
         aria-haspopup="menu"
-        className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-stone-50 px-2 py-1 text-xs font-medium text-zinc-700 transition-colors hover:border-stone-300 hover:bg-stone-100 hover:text-zinc-900 sm:gap-1.5 sm:px-2.5 sm:py-1.5 sm:text-sm"
+        aria-label={t("menuAria")}
+        className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-stone-50 px-1.5 py-1 text-xs font-medium text-zinc-700 transition-colors hover:border-stone-300 hover:bg-stone-100 hover:text-zinc-900 sm:gap-1.5 sm:px-2.5 sm:py-1.5 sm:text-sm"
       >
         <User className="h-3.5 w-3.5 shrink-0 text-amber-700" />
-        <span className="max-w-[76px] truncate font-mono text-xs sm:max-w-[120px]">
+        <span className="hidden max-w-[60px] truncate font-mono text-xs min-[360px]:inline sm:max-w-[120px]">
           @{user.username}
         </span>
         <ChevronDown
@@ -67,11 +77,11 @@ export function NavbarUserMenu({ user }: NavbarUserMenuProps) {
       {open && (
         <div
           role="menu"
-          aria-label="Menu do usuário"
+          aria-label={t("menuAria")}
           className="absolute right-0 z-40 mt-1.5 w-56 rounded-xl border border-stone-200 bg-white py-1.5 shadow-lg"
         >
           <Link
-            href={`/perfil/${encodeURIComponent(user.username)}`}
+            href={{ pathname: "/perfil/[username]", params: { username: user.username } }}
             role="menuitem"
             onClick={() => setOpen(false)}
             className="block border-b border-stone-100 px-3.5 py-2 transition-colors hover:bg-stone-50"
@@ -86,38 +96,38 @@ export function NavbarUserMenu({ user }: NavbarUserMenuProps) {
 
           <div className="py-1">
             <Link
-              href={`/perfil/${encodeURIComponent(user.username)}`}
+              href={{ pathname: "/perfil/[username]", params: { username: user.username } }}
               role="menuitem"
               onClick={() => setOpen(false)}
-              className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 hover:text-zinc-900 sm:text-sm"
+              className="flex min-h-[44px] items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 hover:text-zinc-900 sm:min-h-0 sm:text-sm"
             >
               <User className="h-4 w-4 text-amber-700" />
-              Meu Perfil
+              {t("myProfile")}
             </Link>
 
             <Link
               href="/"
               role="menuitem"
               onClick={() => setOpen(false)}
-              className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 hover:text-zinc-900 sm:text-sm"
+              className="flex min-h-[44px] items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 hover:text-zinc-900 sm:min-h-0 sm:text-sm"
             >
               <BookOpen className="h-4 w-4 text-amber-700" />
-              Minhas Receitas
+              {t("myNotebook")}
             </Link>
 
             <Link
               href="/insumos"
               role="menuitem"
               onClick={() => setOpen(false)}
-              className="flex items-center justify-between gap-2 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 hover:text-zinc-900 sm:text-sm"
+              className="flex min-h-[44px] items-center justify-between gap-2 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 hover:text-zinc-900 sm:min-h-0 sm:text-sm"
             >
               <span className="flex items-center gap-2.5">
                 <Package className="h-4 w-4 text-amber-700" />
-                Meus Insumos
+                {t("myIngredients")}
               </span>
               {user.plan === "PRO" && (
                 <span className="rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-900">
-                  PRO
+                  {tCommon("pro")}
                 </span>
               )}
             </Link>
@@ -126,23 +136,23 @@ export function NavbarUserMenu({ user }: NavbarUserMenuProps) {
               href="/conta"
               role="menuitem"
               onClick={() => setOpen(false)}
-              className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 hover:text-zinc-900 sm:text-sm"
+              className="flex min-h-[44px] items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 hover:text-zinc-900 sm:min-h-0 sm:text-sm"
             >
               <Settings className="h-4 w-4 text-amber-700" />
-              Configurações da Conta
+              {t("accountSettings")}
             </Link>
           </div>
 
           <div className="my-1 border-t border-stone-100" />
 
-          <form action={logoutAction}>
+          <form action={handleLogout}>
             <button
               type="submit"
               role="menuitem"
-              className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-rose-700 transition-colors hover:bg-rose-50 sm:text-sm"
+              className="flex min-h-[44px] w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-rose-700 transition-colors hover:bg-rose-50 sm:min-h-0 sm:text-sm"
             >
               <LogOut className="h-4 w-4" />
-              Sair
+              {t("logout")}
             </button>
           </form>
         </div>

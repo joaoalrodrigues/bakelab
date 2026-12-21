@@ -20,6 +20,12 @@ import {
   applyCatalogPricesToIngredients,
   buildCatalogPriceMap,
 } from "@/lib/ingredient-catalog";
+import {
+  expandCategoryFilterValues,
+  findMatchingCategoryValues,
+} from "@/lib/categories";
+import { expandIngredientSearchTerms } from "@/lib/ingredient-defaults";
+import { normalizeAppLocale, type AppLocale } from "@/i18n/routing";
 
 export interface DashboardRecipeItem {
   id: string;
@@ -28,6 +34,7 @@ export interface DashboardRecipeItem {
   authorUsername: string | null;
   title: string;
   category: string;
+  contentLocale: AppLocale;
   isPublic: boolean;
   currentVersionNumber: number;
   updatedAt: string;
@@ -42,6 +49,8 @@ export interface DashboardRecipeItem {
   forksCount: number;
   likedByCurrentUser: boolean;
   lastOutcome: string | null;
+  hasInstructions?: boolean;
+  hasYield?: boolean;
 }
 
 export interface RecipeForkOrigin {
@@ -60,6 +69,7 @@ export interface RecipeDetailData {
   authorPlan: UserPlan;
   title: string;
   category: string;
+  contentLocale: AppLocale;
   isPublic: boolean;
   currentVersionNumber: number;
   forksCount: number;
@@ -146,11 +156,52 @@ export interface GetRecipesOptions {
   includePrivate?: boolean;
   followedByUserId?: string | null;
   onlyFollowed?: boolean;
-  sortBy?: "recent" | "trending7d";
+  sortBy?: "recent" | "trending7d" | "explore";
+  preferredLocale?: AppLocale | null;
+  onlyMyLanguage?: boolean;
   query?: string;
   category?: string;
   limit?: number;
 }
+
+/**
+ * Quality score used by Explore ranking so strong recipes in another language
+ * stay above weak recipes in the viewer's language, while language acts as a
+ * gentle boost / tiebreaker without hiding content.
+ */
+export function computeRecipeQualityScore(item: {
+  forksCount: number;
+  bakeLogsCount: number;
+  likesCount: number;
+  versionsCount: number;
+  ingredientCount: number;
+  hasInstructions?: boolean;
+  hasYield?: boolean;
+  updatedAt?: string;
+}): number {
+  let score = 0;
+  // Strong engagement & validation signals
+  score += Math.min(item.forksCount, 20) * 6;
+  score += Math.min(item.bakeLogsCount, 20) * 5;
+  score += Math.min(item.likesCount, 50) * 2;
+  score += Math.min(Math.max(0, item.versionsCount - 1), 10) * 3;
+  // Completeness of the technical sheet
+  if (item.hasInstructions) score += 8;
+  if (item.hasYield) score += 5;
+  if (item.ingredientCount >= 3) score += 3;
+  if (item.ingredientCount >= 5) score += 2;
+  // Mild freshness nudge (max ~5 points for recently updated formulas)
+  if (item.updatedAt) {
+    const ageDays = Math.max(
+      0,
+      (Date.now() - new Date(item.updatedAt).getTime()) / (1000 * 60 * 60 * 24)
+    );
+    score += Math.max(0, 5 - ageDays / 14);
+  }
+  return score;
+}
+
+const LANGUAGE_MATCH_BOOST = 4;
 
 export async function getDashboardRecipes(
   options: GetRecipesOptions = {}
@@ -160,22 +211,32 @@ export async function getDashboardRecipes(
 }> {
   try {
     const cleanQuery = options.query?.trim();
-    const cleanCategory =
-      options.category && options.category !== "Todas"
-        ? options.category.trim()
-        : undefined;
+    const categoryValues = expandCategoryFilterValues(options.category);
     const isTrending = options.sortBy === "trending7d";
+    const isExploreRanked =
+      options.sortBy === "explore" && Boolean(options.preferredLocale);
+    const expandedIngredientTerms = cleanQuery
+      ? expandIngredientSearchTerms(cleanQuery)
+      : [];
+    const matchedCategoryValues = cleanQuery
+      ? findMatchingCategoryValues(cleanQuery)
+      : [];
     const allowPrivateForOwner = Boolean(
       options.includePrivate &&
         options.authorId &&
         options.currentUserId &&
         options.authorId === options.currentUserId
     );
+    const filterByLocale =
+      options.onlyMyLanguage && options.preferredLocale
+        ? options.preferredLocale
+        : null;
 
     const rows = await prisma.recipe.findMany({
       where: {
         ...(!allowPrivateForOwner ? { isPublic: true } : {}),
         ...(options.authorId ? { authorId: options.authorId } : {}),
+        ...(filterByLocale ? { contentLocale: filterByLocale } : {}),
         ...(options.onlyFollowed
           ? {
               author: {
@@ -189,12 +250,17 @@ export async function getDashboardRecipes(
               },
             }
           : {}),
-        ...(cleanCategory ? { category: cleanCategory } : {}),
+        ...(categoryValues.length > 0
+          ? { category: { in: categoryValues } }
+          : {}),
         ...(cleanQuery
           ? {
               OR: [
                 { title: { contains: cleanQuery, mode: "insensitive" } },
                 { category: { contains: cleanQuery, mode: "insensitive" } },
+                ...(matchedCategoryValues.length > 0
+                  ? [{ category: { in: matchedCategoryValues } }]
+                  : []),
                 {
                   author: {
                     is: {
@@ -223,10 +289,15 @@ export async function getDashboardRecipes(
                         {
                           ingredients: {
                             some: {
-                              name: {
-                                contains: cleanQuery,
-                                mode: "insensitive",
-                              },
+                              OR: (expandedIngredientTerms.length > 0
+                                ? expandedIngredientTerms
+                                : [cleanQuery]
+                              ).map((term) => ({
+                                name: {
+                                  contains: term,
+                                  mode: "insensitive" as const,
+                                },
+                              })),
                             },
                           },
                         },
@@ -239,7 +310,9 @@ export async function getDashboardRecipes(
           : {}),
       },
       orderBy: { updatedAt: "desc" },
-      ...(options.limit && !isTrending ? { take: options.limit } : {}),
+      ...(options.limit && !isTrending && !isExploreRanked
+        ? { take: options.limit }
+        : {}),
       include: {
         author: {
           select: {
@@ -327,6 +400,7 @@ export async function getDashboardRecipes(
         authorUsername: recipe.author?.username ?? null,
         title: recipe.title,
         category: recipe.category,
+        contentLocale: normalizeAppLocale(recipe.contentLocale, "pt"),
         isPublic: recipe.isPublic,
         currentVersionNumber: recipe.currentVersionNumber,
         updatedAt: recipe.updatedAt.toISOString(),
@@ -343,6 +417,14 @@ export async function getDashboardRecipes(
         forksCount: recipe._count.forks,
         likedByCurrentUser: likedRecipeIds.has(recipe.id),
         lastOutcome: recipe.bakeLogs[0]?.outcome ?? null,
+        hasInstructions: Boolean(
+          latestVersion?.instructions && latestVersion.instructions.trim().length >= 20
+        ),
+        hasYield: Boolean(
+          latestVersion?.yieldUnits ||
+            latestVersion?.yieldUnitWeightGrams ||
+            latestVersion?.yieldPanSize
+        ),
       };
     });
 
@@ -354,6 +436,29 @@ export async function getDashboardRecipes(
         if (recentDiff !== 0) return recentDiff;
         const totalDiff = b.likesCount - a.likesCount;
         if (totalDiff !== 0) return totalDiff;
+        if (options.preferredLocale) {
+          const aMatch = a.contentLocale === options.preferredLocale ? 1 : 0;
+          const bMatch = b.contentLocale === options.preferredLocale ? 1 : 0;
+          if (bMatch !== aMatch) return bMatch - aMatch;
+        }
+        return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+      });
+      if (options.limit) {
+        recipes = recipes.slice(0, options.limit);
+      }
+    } else if (isExploreRanked && options.preferredLocale) {
+      const targetLocale = options.preferredLocale;
+      recipes = [...mapped].sort((a, b) => {
+        const aScore =
+          computeRecipeQualityScore(a) +
+          (a.contentLocale === targetLocale ? LANGUAGE_MATCH_BOOST : 0);
+        const bScore =
+          computeRecipeQualityScore(b) +
+          (b.contentLocale === targetLocale ? LANGUAGE_MATCH_BOOST : 0);
+        if (Math.abs(bScore - aScore) > 0.001) return bScore - aScore;
+        const aMatch = a.contentLocale === targetLocale ? 1 : 0;
+        const bMatch = b.contentLocale === targetLocale ? 1 : 0;
+        if (bMatch !== aMatch) return bMatch - aMatch;
         return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
       });
       if (options.limit) {
@@ -494,6 +599,7 @@ export async function getRecipeById(
       authorPlan: isOwner ? ownerPlan : "FREE",
       title: row.title,
       category: row.category,
+      contentLocale: normalizeAppLocale(row.contentLocale, "pt"),
       isPublic: row.isPublic,
       currentVersionNumber: row.currentVersionNumber,
       forksCount: row._count.forks,

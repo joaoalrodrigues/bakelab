@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
 import {
   BookOpen,
   Calendar,
@@ -12,7 +11,12 @@ import {
   Sparkles,
   Wheat,
 } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+import { Link } from "@/i18n/navigation";
+import { getIntlLocale, type AppLocale } from "@/i18n/routing";
+import { normalizeCategoryKey } from "@/lib/categories";
 import { formatGrams } from "@/lib/formula";
+import { formatShortMonthDate } from "@/lib/locale-format";
 import type { DashboardRecipeItem } from "@/lib/recipes-data";
 import { RecipeLikeButton } from "@/components/RecipeLikeButton";
 
@@ -25,33 +29,12 @@ interface ProfileTopRecipesGridProps {
 
 type RecipeSortMode = "top" | "recent";
 
-const OUTCOME_BADGE: Record<string, { label: string; className: string }> = {
-  excelente: {
-    label: "Excelente",
-    className: "bg-emerald-50 text-emerald-800 border-emerald-200",
-  },
-  sucesso: {
-    label: "Bom resultado",
-    className: "bg-sky-50 text-sky-800 border-sky-200",
-  },
-  ajuste: {
-    label: "Precisa ajuste",
-    className: "bg-amber-50 text-amber-800 border-amber-200",
-  },
-  falha: {
-    label: "Não deu certo",
-    className: "bg-rose-50 text-rose-800 border-rose-200",
-  },
+const OUTCOME_CLASS: Record<string, string> = {
+  excelente: "bg-emerald-50 text-emerald-800 border-emerald-200",
+  sucesso: "bg-sky-50 text-sky-800 border-sky-200",
+  ajuste: "bg-amber-50 text-amber-800 border-amber-200",
+  falha: "bg-rose-50 text-rose-800 border-rose-200",
 };
-
-function formatDatePtUtc(iso: string): string {
-  return new Intl.DateTimeFormat("pt-BR", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(new Date(iso));
-}
 
 export function ProfileTopRecipesGrid({
   recipes,
@@ -59,6 +42,15 @@ export function ProfileTopRecipesGrid({
   isOwner,
   profileName,
 }: ProfileTopRecipesGridProps) {
+  const locale = useLocale() as AppLocale;
+  const intlLocale = getIntlLocale(locale);
+  const t = useTranslations("profile");
+  const tCommon = useTranslations("common");
+  const tHome = useTranslations("home");
+  const tExplore = useTranslations("explore");
+  const tCat = useTranslations("categories");
+  const tOutcomes = useTranslations("outcomes");
+
   const [sortMode, setSortMode] = useState<RecipeSortMode>("top");
   const [showAll, setShowAll] = useState(false);
 
@@ -93,7 +85,7 @@ export function ProfileTopRecipesGrid({
             id="principais-receitas-heading"
             className="text-base font-semibold tracking-tight text-zinc-900"
           >
-            Principais receitas públicas
+            {t("topRecipesHeading")}
           </h2>
           <span className="rounded-full border border-stone-200 bg-stone-100 px-2 py-0.5 font-mono text-xs text-zinc-600 tabular-nums">
             {recipes.length}
@@ -103,7 +95,7 @@ export function ProfileTopRecipesGrid({
         {recipes.length > 1 && (
           <div
             role="group"
-            aria-label="Ordenação das receitas"
+            aria-label={t("topRecipesSortAria")}
             className="inline-flex rounded-lg border border-stone-200 bg-white p-0.5 text-xs"
           >
             <button
@@ -115,7 +107,7 @@ export function ProfileTopRecipesGrid({
                   : "text-zinc-600 hover:text-zinc-900"
               }`}
             >
-              Mais curtidas
+              {t("topRecipesSortTop")}
             </button>
             <button
               type="button"
@@ -126,7 +118,7 @@ export function ProfileTopRecipesGrid({
                   : "text-zinc-600 hover:text-zinc-900"
               }`}
             >
-              Mais recentes
+              {t("topRecipesSortRecent")}
             </button>
           </div>
         )}
@@ -137,21 +129,21 @@ export function ProfileTopRecipesGrid({
           <Wheat className="mx-auto h-8 w-8 text-stone-400" />
           <h3 className="mt-3 text-sm font-semibold text-zinc-900">
             {isOwner
-              ? "Você ainda não publicou nenhuma fórmula"
-              : `${profileName} ainda não publicou receitas`}
+              ? t("topRecipesEmptyOwnerTitle")
+              : t("topRecipesEmptyOtherTitle", { name: profileName })}
           </h3>
           <p className="mx-auto mt-1 max-w-md text-xs text-zinc-500">
             {isOwner
-              ? "Crie sua primeira fórmula para exibir aqui suas receitas mais curtidas e recentes."
-              : "Quando novas receitas forem criadas, elas aparecerão em destaque nesta grade."}
+              ? t("topRecipesEmptyOwnerDesc")
+              : t("topRecipesEmptyOtherDesc")}
           </p>
           {isOwner && (
             <Link
               href="/recipes/new"
-              className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-2 text-xs font-medium text-white shadow-sm hover:bg-zinc-800"
+              className="mt-4 inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-2 text-xs font-medium text-white shadow-sm hover:bg-zinc-800 sm:min-h-0"
             >
               <Plus className="h-3.5 w-3.5" />
-              Criar primeira fórmula
+              {tExplore("dashboardCreateFirst")}
             </Link>
           )}
         </div>
@@ -159,9 +151,11 @@ export function ProfileTopRecipesGrid({
         <>
           <div className="grid gap-3.5 sm:grid-cols-2">
             {visibleRecipes.map((recipe) => {
-              const outcomeInfo = recipe.lastOutcome
-                ? OUTCOME_BADGE[recipe.lastOutcome]
+              const outcomeClass = recipe.lastOutcome
+                ? OUTCOME_CLASS[recipe.lastOutcome]
                 : null;
+              const catKey = normalizeCategoryKey(recipe.category);
+              const catLabel = catKey ? tCat(catKey) : recipe.category;
 
               return (
                 <article
@@ -172,25 +166,33 @@ export function ProfileTopRecipesGrid({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="rounded-md border border-stone-200 bg-stone-50 px-2 py-0.5 text-[11px] font-medium text-zinc-700">
-                          {recipe.category}
+                          {catLabel}
                         </span>
                         <span
-                          title={`Versão atual da fórmula: v${recipe.currentVersionNumber}`}
+                          title={tHome("landingVersionTooltip", {
+                            version: recipe.currentVersionNumber,
+                          })}
                           className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900"
                         >
                           <GitCommitHorizontal className="h-3 w-3 text-amber-700" />
                           <span>
-                            Versão{" "}
+                            {tHome("landingVersionBadge")}{" "}
                             <span className="font-mono">
                               v{recipe.currentVersionNumber}
                             </span>
                           </span>
                         </span>
-                        {outcomeInfo && (
+                        {outcomeClass && recipe.lastOutcome && (
                           <span
-                            className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${outcomeInfo.className}`}
+                            className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${outcomeClass}`}
                           >
-                            {outcomeInfo.label}
+                            {tOutcomes(
+                              recipe.lastOutcome as
+                                | "excelente"
+                                | "sucesso"
+                                | "ajuste"
+                                | "falha"
+                            )}
                           </span>
                         )}
                       </div>
@@ -203,7 +205,13 @@ export function ProfileTopRecipesGrid({
                       />
                     </div>
 
-                    <Link href={`/recipes/${recipe.id}`} className="block">
+                    <Link
+                      href={{
+                        pathname: "/recipes/[id]",
+                        params: { id: recipe.id },
+                      }}
+                      className="block"
+                    >
                       <h3 className="mt-2.5 text-base font-semibold tracking-tight text-zinc-900 group-hover:text-amber-800">
                         {recipe.title}
                       </h3>
@@ -220,27 +228,33 @@ export function ProfileTopRecipesGrid({
                   </div>
 
                   <Link
-                    href={`/recipes/${recipe.id}`}
+                    href={{
+                      pathname: "/recipes/[id]",
+                      params: { id: recipe.id },
+                    }}
                     className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-2.5 text-[11px] text-zinc-500 tabular-nums hover:text-zinc-700"
                   >
                     <div className="flex flex-wrap items-center gap-3">
                       <span className="inline-flex items-center gap-1 font-medium text-zinc-700">
                         <Scale className="h-3 w-3 text-zinc-400" />
-                        {formatGrams(recipe.totalWeightGrams)}
+                        {formatGrams(recipe.totalWeightGrams, {
+                          locale: intlLocale,
+                        })}
                       </span>
                       <span className="inline-flex items-center gap-1">
                         <BookOpen className="h-3 w-3 text-zinc-400" />
-                        {recipe.ingredientCount} itens
+                        {tHome("landingItemsCount", {
+                          count: recipe.ingredientCount,
+                        })}
                       </span>
                       <span className="inline-flex items-center gap-1">
                         <Flame className="h-3 w-3 text-zinc-400" />
-                        {recipe.bakeLogsCount}{" "}
-                        {recipe.bakeLogsCount === 1 ? "fornada" : "fornadas"}
+                        {tCommon("bakesCount", { count: recipe.bakeLogsCount })}
                       </span>
                     </div>
                     <span className="inline-flex items-center gap-1 text-zinc-400">
                       <Calendar className="h-3 w-3" />
-                      {formatDatePtUtc(recipe.updatedAt)}
+                      {formatShortMonthDate(recipe.updatedAt, intlLocale, "UTC")}
                     </span>
                   </Link>
                 </article>
@@ -253,11 +267,11 @@ export function ProfileTopRecipesGrid({
               <button
                 type="button"
                 onClick={() => setShowAll((prev) => !prev)}
-                className="rounded-lg border border-stone-200 bg-white px-4 py-1.5 text-xs font-medium text-zinc-700 shadow-sm transition-colors hover:bg-stone-50"
+                className="min-h-[44px] rounded-lg border border-stone-200 bg-white px-4 py-1.5 text-xs font-medium text-zinc-700 shadow-sm transition-colors hover:bg-stone-50 sm:min-h-0"
               >
                 {showAll
-                  ? "Mostrar apenas as 6 principais"
-                  : `Ver todas as ${orderedRecipes.length} receitas`}
+                  ? t("topRecipesShowLess")
+                  : t("topRecipesShowAll", { count: orderedRecipes.length })}
               </button>
             </div>
           )}

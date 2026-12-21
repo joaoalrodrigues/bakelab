@@ -1,7 +1,21 @@
 import nodemailer from "nodemailer";
 import { APP_NAME } from "@/lib/constants";
+import {
+  buildLocalizedPath,
+  DEFAULT_APP_LOCALE,
+  LOCALE_META,
+  normalizeAppLocale,
+  type AppLocale,
+} from "@/i18n/routing";
+import ptMessages from "../../messages/pt.json";
+import enMessages from "../../messages/en.json";
 
 const RESEND_API_URL = "https://api.resend.com/emails";
+
+const EMAIL_MESSAGES = {
+  pt: ptMessages.emails,
+  en: enMessages.emails,
+} as const;
 
 export type EmailProvider = "smtp" | "resend";
 
@@ -10,6 +24,15 @@ export interface EmailConfigStatus {
   provider: EmailProvider | null;
   missing: string[];
   appUrl: string | null;
+}
+
+function interpolate(
+  template: string,
+  vars: Record<string, string | number>
+): string {
+  return template.replace(/\{(\w+)\}/g, (_, key: string) =>
+    key in vars ? String(vars[key]) : `{${key}}`
+  );
 }
 
 function normalizeAppUrl(raw?: string | null): string | null {
@@ -79,7 +102,7 @@ export function getEmailConfigStatus(
   const missing: string[] = [];
 
   if (!provider) {
-    missing.push("SMTP_HOST ou RESEND_API_KEY");
+    missing.push("SMTP_HOST / RESEND_API_KEY");
   } else if (provider === "smtp") {
     const host = env.SMTP_HOST?.trim() ?? "";
     const user = env.SMTP_USER?.trim() ?? "";
@@ -115,26 +138,55 @@ export function isPasswordResetEmailConfigured(
   return isEmailConfigured(env);
 }
 
-export function buildPasswordResetUrl(appUrl: string, token: string): string {
+export function buildPasswordResetUrl(
+  appUrl: string,
+  token: string,
+  locale: AppLocale | string = "pt"
+): string {
   const origin = normalizeAppUrl(appUrl);
   if (!origin) {
-    throw new Error("APP_URL inválido para gerar link de redefinição.");
+    throw new Error("Invalid APP_URL for password reset link.");
   }
-  const url = new URL("/redefinir-senha", origin);
+  const safeLocale = normalizeAppLocale(locale, "pt");
+  const path = buildLocalizedPath(safeLocale, "/redefinir-senha");
+  const url = new URL(path, origin);
   url.searchParams.set("token", token);
   return url.toString();
 }
 
 export function buildSignupConfirmationUrl(
   appUrl: string,
-  token: string
+  token: string,
+  locale: AppLocale | string = "pt"
 ): string {
   const origin = normalizeAppUrl(appUrl);
   if (!origin) {
-    throw new Error("APP_URL inválido para gerar link de confirmação.");
+    throw new Error("Invalid APP_URL for signup confirmation link.");
   }
-  const url = new URL("/confirmar-cadastro", origin);
+  const safeLocale = normalizeAppLocale(locale, "pt");
+  const path = buildLocalizedPath(safeLocale, "/confirmar-cadastro");
+  const url = new URL(path, origin);
   url.searchParams.set("token", token);
+  return url.toString();
+}
+
+export function buildBetaInviteUrl(
+  appUrl: string,
+  options: { locale?: AppLocale | string; inviteCode?: string; nextPath?: string } = {}
+): string {
+  const origin = normalizeAppUrl(appUrl);
+  if (!origin) {
+    throw new Error("Invalid APP_URL for beta invite link.");
+  }
+  const safeLocale = normalizeAppLocale(options.locale, DEFAULT_APP_LOCALE);
+  const path = buildLocalizedPath(safeLocale, "/cadastro");
+  const url = new URL(path, origin);
+  if (options.inviteCode?.trim()) {
+    url.searchParams.set("invite", options.inviteCode.trim());
+  }
+  if (options.nextPath?.trim()) {
+    url.searchParams.set("next", options.nextPath.trim());
+  }
   return url.toString();
 }
 
@@ -147,14 +199,64 @@ export function escapeEmailHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
+function renderEmailShell(input: {
+  locale: AppLocale;
+  heading: string;
+  bodyHtml: string;
+  ctaLabel: string;
+  ctaUrl: string;
+  expiryHtml: string;
+  footerHtml: string;
+}): string {
+  const htmlLang = LOCALE_META[input.locale].htmlLang;
+  const safeUrl = escapeEmailHtml(input.ctaUrl);
+  return `<!DOCTYPE html>
+<html lang="${htmlLang}">
+  <body style="margin:0;padding:24px;background-color:#faf9f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#18181b;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #e7e3db;border-radius:14px;overflow:hidden;">
+      <tr>
+        <td style="padding:28px 28px 20px;">
+          <p style="margin:0 0 12px;font-size:12px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#b45309;">
+            ${APP_NAME}
+          </p>
+          <h1 style="margin:0 0 12px;font-size:20px;line-height:1.3;color:#18181b;">
+            ${input.heading}
+          </h1>
+          <p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#3f3f46;">
+            ${input.bodyHtml}
+          </p>
+          <p style="margin:0 0 22px;">
+            <a href="${safeUrl}" style="display:inline-block;background-color:#18181b;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;padding:12px 20px;border-radius:8px;">
+              ${input.ctaLabel}
+            </a>
+          </p>
+          <p style="margin:0 0 10px;font-size:12px;line-height:1.5;color:#52525b;">
+            ${input.expiryHtml}
+          </p>
+          <p style="margin:0 0 18px;font-size:12px;word-break:break-all;color:#71717a;">
+            ${safeUrl}
+          </p>
+          <hr style="border:none;border-top:1px solid #ece8e0;margin:18px 0;" />
+          <p style="margin:0;font-size:12px;line-height:1.5;color:#71717a;">
+            ${input.footerHtml}
+          </p>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+}
+
 async function sendViaResend(input: {
   from: string;
   to: string;
   subject: string;
   html: string;
   text: string;
+  locale: AppLocale;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   const apiKey = process.env.RESEND_API_KEY!.trim();
+  const copy = EMAIL_MESSAGES[input.locale].errors;
 
   try {
     const response = await fetch(RESEND_API_URL, {
@@ -175,23 +277,21 @@ async function sendViaResend(input: {
     if (!response.ok) {
       const details = await response.text().catch(() => "");
       console.error(
-        `Erro ao enviar e-mail via Resend (HTTP ${response.status}):`,
+        `Error sending email via Resend (HTTP ${response.status}):`,
         details
       );
       return {
         ok: false,
-        error:
-          "Não foi possível enviar o e-mail agora. Tente novamente em instantes.",
+        error: copy.sendFailed,
       };
     }
 
     return { ok: true };
   } catch (err) {
-    console.error("Falha de rede ao enviar e-mail via Resend:", err);
+    console.error("Network error sending email via Resend:", err);
     return {
       ok: false,
-      error:
-        "Não foi possível conectar ao serviço de e-mail agora. Tente novamente em instantes.",
+      error: copy.networkFailed,
     };
   }
 }
@@ -202,12 +302,14 @@ async function sendViaSmtp(input: {
   subject: string;
   html: string;
   text: string;
+  locale: AppLocale;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   const host = process.env.SMTP_HOST!.trim();
   const port = parseSmtpPort(process.env.SMTP_PORT);
   const secure = parseSmtpSecure(process.env.SMTP_SECURE, port);
   const user = process.env.SMTP_USER?.trim() ?? "";
   const pass = process.env.SMTP_PASS?.trim() ?? "";
+  const copy = EMAIL_MESSAGES[input.locale].errors;
 
   try {
     const transporter = nodemailer.createTransport({
@@ -227,11 +329,10 @@ async function sendViaSmtp(input: {
 
     return { ok: true };
   } catch (err) {
-    console.error("Erro ao enviar e-mail via SMTP (Nodemailer):", err);
+    console.error("Error sending email via SMTP (Nodemailer):", err);
     return {
       ok: false,
-      error:
-        "Não foi possível enviar o e-mail agora. Tente novamente em instantes.",
+      error: copy.sendFailed,
     };
   }
 }
@@ -241,86 +342,66 @@ export async function sendTransactionalEmail(input: {
   subject: string;
   html: string;
   text: string;
+  locale?: AppLocale | string;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
+  const locale = normalizeAppLocale(input.locale, DEFAULT_APP_LOCALE);
   const status = getEmailConfigStatus();
   if (!status.configured || !status.provider) {
     return {
       ok: false,
-      error:
-        "O serviço de envio de e-mails está temporariamente indisponível neste ambiente.",
+      error: EMAIL_MESSAGES[locale].errors.unavailable,
     };
   }
 
   const from = process.env.EMAIL_FROM!.trim();
 
   if (status.provider === "smtp") {
-    return sendViaSmtp({ ...input, from });
+    return sendViaSmtp({ ...input, from, locale });
   }
 
-  return sendViaResend({ ...input, from });
+  return sendViaResend({ ...input, from, locale });
 }
 
 export async function sendPasswordResetEmail(input: {
   to: string;
   name: string;
   resetUrl: string;
+  locale?: AppLocale | string;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
-  const safeName = escapeEmailHtml(input.name.trim() || "padeiro(a)");
-  const safeUrl = escapeEmailHtml(input.resetUrl);
+  const locale = normalizeAppLocale(input.locale, "pt");
+  const t = EMAIL_MESSAGES[locale].passwordReset;
+  const fallbackName = EMAIL_MESSAGES[locale].common.bakerFallback;
+  const rawName = input.name.trim() || fallbackName;
+  const safeName = escapeEmailHtml(rawName);
 
-  const subject = `Redefinição de senha · ${APP_NAME}`;
+  const subject = interpolate(t.subject, { appName: APP_NAME });
   const text = [
-    `Olá, ${input.name.trim() || "padeiro(a)"}!`,
+    interpolate(t.greeting, { name: rawName }),
     "",
-    `Recebemos uma solicitação para redefinir a senha da sua conta no ${APP_NAME}.`,
-    "Use o link abaixo para criar uma nova senha (válido por 1 hora e de uso único):",
+    interpolate(t.bodyText, { appName: APP_NAME }),
+    t.instructionsText,
     "",
     input.resetUrl,
     "",
-    "Se você não fez esta solicitação, pode ignorar este e-mail com segurança — sua senha atual continuará funcionando.",
+    t.footerText,
   ].join("\n");
 
-  const html = `<!DOCTYPE html>
-<html lang="pt-BR">
-  <body style="margin:0;padding:24px;background-color:#faf9f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#18181b;">
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #e7e3db;border-radius:14px;overflow:hidden;">
-      <tr>
-        <td style="padding:28px 28px 20px;">
-          <p style="margin:0 0 12px;font-size:12px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#b45309;">
-            ${APP_NAME}
-          </p>
-          <h1 style="margin:0 0 12px;font-size:20px;line-height:1.3;color:#18181b;">
-            Redefinir sua senha
-          </h1>
-          <p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#3f3f46;">
-            Olá, <strong>${safeName}</strong>. Recebemos uma solicitação para redefinir a senha da sua conta no ${APP_NAME}.
-          </p>
-          <p style="margin:0 0 22px;">
-            <a href="${safeUrl}" style="display:inline-block;background-color:#18181b;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;padding:12px 20px;border-radius:8px;">
-              Criar nova senha
-            </a>
-          </p>
-          <p style="margin:0 0 10px;font-size:12px;line-height:1.5;color:#52525b;">
-            Este link é de uso único e expira em <strong>1 hora</strong>. Se o botão não funcionar, copie e cole este endereço no navegador:
-          </p>
-          <p style="margin:0 0 18px;font-size:12px;word-break:break-all;color:#71717a;">
-            ${safeUrl}
-          </p>
-          <hr style="border:none;border-top:1px solid #ece8e0;margin:18px 0;" />
-          <p style="margin:0;font-size:12px;line-height:1.5;color:#71717a;">
-            Se você não solicitou a redefinição de senha, ignore este e-mail. Sua conta continua segura.
-          </p>
-        </td>
-      </tr>
-    </table>
-  </body>
-</html>`;
+  const html = renderEmailShell({
+    locale,
+    heading: t.heading,
+    bodyHtml: interpolate(t.bodyHtml, { name: safeName, appName: APP_NAME }),
+    ctaLabel: t.cta,
+    ctaUrl: input.resetUrl,
+    expiryHtml: t.expiryHtml,
+    footerHtml: t.footerHtml,
+  });
 
   return sendTransactionalEmail({
     to: input.to,
     subject,
     html,
     text,
+    locale,
   });
 }
 
@@ -329,63 +410,97 @@ export async function sendSignupConfirmationEmail(input: {
   name: string;
   username: string;
   confirmUrl: string;
+  locale?: AppLocale | string;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
-  const safeName = escapeEmailHtml(input.name.trim() || "padeiro(a)");
-  const safeUsername = escapeEmailHtml(input.username.trim());
-  const safeUrl = escapeEmailHtml(input.confirmUrl);
+  const locale = normalizeAppLocale(input.locale, "pt");
+  const t = EMAIL_MESSAGES[locale].signupConfirmation;
+  const fallbackName = EMAIL_MESSAGES[locale].common.bakerFallback;
+  const rawName = input.name.trim() || fallbackName;
+  const rawUsername = input.username.trim();
+  const safeName = escapeEmailHtml(rawName);
+  const safeUsername = escapeEmailHtml(rawUsername);
 
-  const subject = `Confirme seu cadastro · ${APP_NAME}`;
+  const subject = interpolate(t.subject, { appName: APP_NAME });
   const text = [
-    `Olá, ${input.name.trim() || "padeiro(a)"}!`,
+    interpolate(t.greeting, { name: rawName }),
     "",
-    `Recebemos um pedido de criação de conta no ${APP_NAME} com o usuário @${input.username.trim()}.`,
-    "Para concluir e ativar sua conta, acesse o link abaixo (válido por 24 horas):",
+    interpolate(t.bodyText, { appName: APP_NAME, username: rawUsername }),
+    t.instructionsText,
     "",
     input.confirmUrl,
     "",
-    `Se você não solicitou este cadastro, pode ignorar este e-mail com segurança — nenhuma conta será criada no ${APP_NAME} sem a sua confirmação.`,
+    interpolate(t.footerText, { appName: APP_NAME }),
   ].join("\n");
 
-  const html = `<!DOCTYPE html>
-<html lang="pt-BR">
-  <body style="margin:0;padding:24px;background-color:#faf9f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#18181b;">
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #e7e3db;border-radius:14px;overflow:hidden;">
-      <tr>
-        <td style="padding:28px 28px 20px;">
-          <p style="margin:0 0 12px;font-size:12px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#b45309;">
-            ${APP_NAME}
-          </p>
-          <h1 style="margin:0 0 12px;font-size:20px;line-height:1.3;color:#18181b;">
-            Confirme seu cadastro
-          </h1>
-          <p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#3f3f46;">
-            Olá, <strong>${safeName}</strong>. Falta apenas confirmar este e-mail para ativar sua conta <strong>@${safeUsername}</strong> no ${APP_NAME}.
-          </p>
-          <p style="margin:0 0 22px;">
-            <a href="${safeUrl}" style="display:inline-block;background-color:#18181b;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;padding:12px 20px;border-radius:8px;">
-              Confirmar meu cadastro
-            </a>
-          </p>
-          <p style="margin:0 0 10px;font-size:12px;line-height:1.5;color:#52525b;">
-            Este link é de uso único e expira em <strong>24 horas</strong>. Se o botão não funcionar, copie e cole este endereço no navegador:
-          </p>
-          <p style="margin:0 0 18px;font-size:12px;word-break:break-all;color:#71717a;">
-            ${safeUrl}
-          </p>
-          <hr style="border:none;border-top:1px solid #ece8e0;margin:18px 0;" />
-          <p style="margin:0;font-size:12px;line-height:1.5;color:#71717a;">
-            Se você não criou uma conta no ${APP_NAME}, ignore este e-mail. Nenhuma conta é criada sem a sua confirmação.
-          </p>
-        </td>
-      </tr>
-    </table>
-  </body>
-</html>`;
+  const html = renderEmailShell({
+    locale,
+    heading: t.heading,
+    bodyHtml: interpolate(t.bodyHtml, {
+      name: safeName,
+      username: safeUsername,
+      appName: APP_NAME,
+    }),
+    ctaLabel: t.cta,
+    ctaUrl: input.confirmUrl,
+    expiryHtml: t.expiryHtml,
+    footerHtml: interpolate(t.footerHtml, { appName: APP_NAME }),
+  });
 
   return sendTransactionalEmail({
     to: input.to,
     subject,
     html,
     text,
+    locale,
+  });
+}
+
+export async function sendBetaInviteEmail(input: {
+  to: string;
+  inviteeName?: string;
+  inviterName?: string;
+  inviteUrl: string;
+  locale?: AppLocale | string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const locale = normalizeAppLocale(input.locale, DEFAULT_APP_LOCALE);
+  const t = EMAIL_MESSAGES[locale].betaInvite;
+  const fallbackName = EMAIL_MESSAGES[locale].common.bakerFallback;
+  const rawName = input.inviteeName?.trim() || fallbackName;
+  const rawInviter = input.inviterName?.trim() || APP_NAME;
+  const safeName = escapeEmailHtml(rawName);
+  const safeInviter = escapeEmailHtml(rawInviter);
+
+  const subject = interpolate(t.subject, { appName: APP_NAME });
+  const text = [
+    interpolate(t.greeting, { name: rawName }),
+    "",
+    interpolate(t.bodyText, { appName: APP_NAME, inviter: rawInviter }),
+    t.instructionsText,
+    "",
+    input.inviteUrl,
+    "",
+    interpolate(t.footerText, { appName: APP_NAME }),
+  ].join("\n");
+
+  const html = renderEmailShell({
+    locale,
+    heading: interpolate(t.heading, { appName: APP_NAME }),
+    bodyHtml: interpolate(t.bodyHtml, {
+      name: safeName,
+      inviter: safeInviter,
+      appName: APP_NAME,
+    }),
+    ctaLabel: t.cta,
+    ctaUrl: input.inviteUrl,
+    expiryHtml: t.expiryHtml,
+    footerHtml: interpolate(t.footerHtml, { appName: APP_NAME }),
+  });
+
+  return sendTransactionalEmail({
+    to: input.to,
+    subject,
+    html,
+    text,
+    locale,
   });
 }

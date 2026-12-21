@@ -17,6 +17,8 @@ model User {
   bio              String?
   currency         String                @default("SEK")
   plan             String                @default("FREE")
+  locale           String?
+  onlyMyLanguage   Boolean               @default(false)
   recipes          Recipe[]
   bakeLogs         BakeLog[]
   sessions            Session[]
@@ -63,6 +65,7 @@ model PendingSignup {
   email        String   @unique
   passwordHash String
   nextPath     String?
+  locale       String   @default("en")
   expiresAt    DateTime
   createdAt    DateTime @default(now())
 
@@ -76,6 +79,7 @@ model Recipe {
   author               User?           @relation(fields: [authorId], references: [id], onDelete: Cascade)
   title                String
   category             String
+  contentLocale        String          @default("pt")
   isPublic             Boolean         @default(false)
   currentVersionNumber Int             @default(1)
   forkedFromId         String?
@@ -91,6 +95,7 @@ model Recipe {
   @@index([authorId])
   @@index([authorId, isPublic])
   @@index([isPublic, updatedAt])
+  @@index([isPublic, contentLocale])
   @@index([forkedFromId])
   @@index([category])
   @@index([updatedAt])

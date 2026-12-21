@@ -2,7 +2,16 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Package, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import {
+  Check,
+  History,
+  Package,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { getIntlLocale, type AppLocale } from "@/i18n/routing";
 import {
@@ -22,6 +31,13 @@ import {
   deleteCatalogIngredientAction,
   upsertCatalogIngredientAction,
 } from "@/app/actions";
+import {
+  getIngredientPriceHistoryAction,
+  previewIngredientPriceImpactAction,
+  type IngredientPriceHistoryEntry,
+} from "@/app/pro-finance-actions";
+import type { IngredientPriceImpactPreview } from "@/lib/price-impact";
+import { IngredientPriceImpactAlert } from "@/components/IngredientPriceImpactAlert";
 
 interface IngredientCatalogManagerProps {
   initialItems: CatalogIngredientItem[];
@@ -38,6 +54,7 @@ export function IngredientCatalogManager({
   const t = useTranslations("catalog");
   const tCommon = useTranslations("common");
   const tTypes = useTranslations("ingredientTypes");
+  const tPriceImpact = useTranslations("priceImpact");
   const currencyMeta = useMemo(() => getCurrencyMeta(currency), [currency]);
 
   const [items, setItems] = useState<CatalogIngredientItem[]>(initialItems);
@@ -54,6 +71,26 @@ export function IngredientCatalogManager({
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  const [pendingImpact, setPendingImpact] = useState<{
+    editPayload: {
+      id: string;
+      name: string;
+      pricePerKg: number | null;
+      ingredientType: string | null;
+      hydrationContributionPct: number | null;
+    };
+    preview: IngredientPriceImpactPreview;
+    mode: "preview" | "saved";
+  } | null>(null);
+  const [impactHistory, setImpactHistory] = useState<
+    IngredientPriceHistoryEntry[] | undefined
+  >(undefined);
+  const [isLoadingImpactHistory, setIsLoadingImpactHistory] = useState(false);
+  const [historyPanel, setHistoryPanel] = useState<{
+    item: CatalogIngredientItem;
+    entries?: IngredientPriceHistoryEntry[];
+    isLoading: boolean;
+  } | null>(null);
 
   const getTypeLabel = (raw?: string | null): string => {
     const normalized = normalizeIngredientType(raw);
@@ -157,6 +194,39 @@ export function IngredientCatalogManager({
     setEditHydration("");
   };
 
+  const commitEdit = async (payload: {
+    id: string;
+    name: string;
+    pricePerKg: number | null;
+    ingredientType: string | null;
+    hydrationContributionPct: number | null;
+  }) => {
+    const res = await upsertCatalogIngredientAction(payload);
+
+    if (!res.ok || !res.data) {
+      setError(res.error ?? t("updateError"));
+      return false;
+    }
+
+    const saved = res.data;
+    setItems((prev) =>
+      prev
+        .map((item) => (item.id === saved.id ? saved : item))
+        .sort((a, b) => compareLocaleStrings(a.name, b.name, intlLocale))
+    );
+    setEditingId(null);
+    setFeedback(
+      saved.pricePerKg !== null
+        ? t("updatedNamedPrice", {
+            name: saved.name,
+            price: formatCurrency(saved.pricePerKg, currency, intlLocale),
+          })
+        : t("updatedNamed", { name: saved.name })
+    );
+    router.refresh();
+    return true;
+  };
+
   const handleSaveEdit = (id: string) => {
     setError(null);
     setFeedback(null);
@@ -188,37 +258,93 @@ export function IngredientCatalogManager({
       return;
     }
 
-    startTransition(async () => {
-      const res = await upsertCatalogIngredientAction({
-        id,
-        name: editName,
-        pricePerKg: parsedPrice,
-        ingredientType: editType || null,
-        hydrationContributionPct: parsedHydration,
-      });
+    const editPayload = {
+      id,
+      name: editName,
+      pricePerKg: parsedPrice,
+      ingredientType: editType || null,
+      hydrationContributionPct: parsedHydration,
+    };
 
-      if (!res.ok || !res.data) {
-        setError(res.error ?? t("updateError"));
-        return;
+    const existingItem = items.find((item) => item.id === id);
+    const priceChanged = (existingItem?.pricePerKg ?? null) !== parsedPrice;
+
+    startTransition(async () => {
+      if (priceChanged) {
+        const previewRes = await previewIngredientPriceImpactAction(
+          editName,
+          parsedPrice
+        );
+        if (
+          previewRes.ok &&
+          previewRes.data &&
+          previewRes.data.affectedRecipes.length > 0
+        ) {
+          setHistoryPanel(null);
+          setImpactHistory(undefined);
+          setPendingImpact({
+            editPayload,
+            preview: previewRes.data,
+            mode: "preview",
+          });
+          return;
+        }
       }
 
-      const saved = res.data;
-      setItems((prev) =>
-        prev
-          .map((item) => (item.id === saved.id ? saved : item))
-          .sort((a, b) => compareLocaleStrings(a.name, b.name, intlLocale))
-      );
-      setEditingId(null);
-      setFeedback(
-        saved.pricePerKg !== null
-          ? t("updatedNamedPrice", {
-              name: saved.name,
-              price: formatCurrency(saved.pricePerKg, currency, intlLocale),
-            })
-          : t("updatedNamed", { name: saved.name })
-      );
-      router.refresh();
+      await commitEdit(editPayload);
     });
+  };
+
+  const handleConfirmImpactSave = () => {
+    if (!pendingImpact) return;
+    setError(null);
+    const current = pendingImpact;
+    startTransition(async () => {
+      const ok = await commitEdit(current.editPayload);
+      if (ok) {
+        setPendingImpact({
+          ...current,
+          mode: "saved",
+        });
+      }
+    });
+  };
+
+  const handleLoadImpactHistory = () => {
+    if (!pendingImpact) return;
+    setIsLoadingImpactHistory(true);
+    const normalized = pendingImpact.preview.normalizedName;
+    getIngredientPriceHistoryAction(normalized)
+      .then((res) => {
+        setImpactHistory(res.ok && res.data ? res.data : []);
+      })
+      .finally(() => {
+        setIsLoadingImpactHistory(false);
+      });
+  };
+
+  const handleOpenItemHistory = (item: CatalogIngredientItem) => {
+    setPendingImpact(null);
+    setHistoryPanel({ item, entries: undefined, isLoading: true });
+    getIngredientPriceHistoryAction(item.normalizedName)
+      .then((res) => {
+        setHistoryPanel((prev) =>
+          prev && prev.item.id === item.id
+            ? {
+                item,
+                entries: res.ok && res.data ? res.data : [],
+                isLoading: false,
+              }
+            : prev
+        );
+      })
+      .catch(() => {
+        setHistoryPanel((prev) =>
+          prev && prev.item.id === item.id
+            ? { item, entries: [], isLoading: false }
+            : prev
+        );
+      });
   };
 
   const handleDelete = (item: CatalogIngredientItem) => {
@@ -370,6 +496,43 @@ export function IngredientCatalogManager({
         )}
       </form>
 
+      {/* Price Impact Preview / Saved Alert */}
+      {pendingImpact && (
+        <IngredientPriceImpactAlert
+          ingredientName={pendingImpact.preview.ingredientName}
+          previousPricePerKg={pendingImpact.preview.previousPricePerKg}
+          newPricePerKg={pendingImpact.preview.newPricePerKg}
+          currency={currency}
+          impacts={pendingImpact.preview.affectedRecipes}
+          history={impactHistory}
+          isLoadingHistory={isLoadingImpactHistory}
+          onLoadHistory={handleLoadImpactHistory}
+          onConfirmSave={
+            pendingImpact.mode === "preview"
+              ? handleConfirmImpactSave
+              : undefined
+          }
+          onDismiss={() => setPendingImpact(null)}
+          isSaving={isPending}
+          mode={pendingImpact.mode}
+        />
+      )}
+
+      {/* Standalone Price History Drawer */}
+      {historyPanel && (
+        <IngredientPriceImpactAlert
+          ingredientName={historyPanel.item.name}
+          previousPricePerKg={historyPanel.item.pricePerKg}
+          newPricePerKg={historyPanel.item.pricePerKg}
+          currency={currency}
+          impacts={[]}
+          history={historyPanel.entries}
+          isLoadingHistory={historyPanel.isLoading}
+          onDismiss={() => setHistoryPanel(null)}
+          mode="history"
+        />
+      )}
+
       {/* Catalog List (Cards on mobile, Table on md+) */}
       <section className="overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm">
         <div className="flex flex-col gap-3 border-b border-stone-200 bg-stone-50/80 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
@@ -515,6 +678,15 @@ export function IngredientCatalogManager({
                           </div>
                         </div>
                         <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={isPending}
+                            onClick={() => handleOpenItemHistory(item)}
+                            title={tPriceImpact("historyButtonTitle")}
+                            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-zinc-500 hover:bg-amber-50 hover:text-amber-800"
+                          >
+                            <History className="h-4 w-4" />
+                          </button>
                           <button
                             type="button"
                             disabled={isPending}
@@ -686,6 +858,15 @@ export function IngredientCatalogManager({
                             </div>
                           ) : (
                             <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={isPending}
+                                onClick={() => handleOpenItemHistory(item)}
+                                title={tPriceImpact("historyButtonTitle")}
+                                className="rounded-lg p-1.5 text-zinc-500 hover:bg-amber-50 hover:text-amber-800"
+                              >
+                                <History className="h-4 w-4" />
+                              </button>
                               <button
                                 type="button"
                                 disabled={isPending}

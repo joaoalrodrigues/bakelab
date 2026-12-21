@@ -192,9 +192,30 @@ export function normalizeUserPlan(plan?: string | null): UserPlan {
   return upper === "PRO" ? "PRO" : DEFAULT_USER_PLAN;
 }
 
-export function canUseCostFeatures(plan?: string | null): boolean {
+export function isProPlan(plan?: string | null): boolean {
   return normalizeUserPlan(plan) === "PRO";
 }
+
+export function canUseCostFeatures(plan?: string | null): boolean {
+  return isProPlan(plan);
+}
+
+export function canUseProFeatures(plan?: string | null): boolean {
+  return isProPlan(plan);
+}
+
+export const PLAN_LIMITS = {
+  FREE: {
+    maxPhotosPerBakeLog: 1,
+    maxPhotoDimension: 1200,
+    maxPhotoDataUrlLength: 700_000,
+  },
+  PRO: {
+    maxPhotosPerBakeLog: 6,
+    maxPhotoDimension: 1800,
+    maxPhotoDataUrlLength: 1_200_000,
+  },
+} as const;
 
 export function isDemoPlanSwitcherEnabled(): boolean {
   return (

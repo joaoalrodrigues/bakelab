@@ -1013,7 +1013,16 @@
     "metricScale": "Scale:",
     "photoAlt": "Bake result for v{version}",
     "lightboxAria": "Enlarged bake photo",
-    "closePhotoAria": "Close photo"
+    "closePhotoAria": "Close photo",
+    "photosLabelPro": "Bake photos (up to 6 HD · optional)",
+    "photoCounter": "{count}/{max} photos",
+    "addMorePhotos": "Add photos",
+    "addPhotoUrlButton": "Add",
+    "photoCaptionPlaceholder": "Optional caption (e.g., crumb, ear, cross-section)...",
+    "photoLimitReached": "Limit of {max} photo(s) reached for your plan.",
+    "proMultiPhotoHint": "Upload up to 6 HD photos with captions per bake on",
+    "prevPhotoAria": "Previous photo",
+    "nextPhotoAria": "Next photo"
   },
   "versionHistory": {
     "title": "Formula Revision History",
@@ -1519,5 +1528,16 @@
     "printHeaderMeta": "Generated in FornoLab · {date}",
     "printScheduledFor": "Scheduled bake: {date}",
     "noPlansYet": "No saved plans yet — build one below and click Save."
+  },
+  "export": {
+    "buttonLabel": "Export",
+    "backupButton": "JSON Backup",
+    "downloadBackupJson": "Download full backup (.json)",
+    "menuAria": "Export options",
+    "csvTitle": "Export CSV",
+    "csvDesc": "Compatible with Excel & spreadsheets",
+    "jsonTitle": "Export JSON",
+    "jsonDesc": "Complete structured data",
+    "proRequiredHint": "Available on FornoLab PRO"
   }
 }

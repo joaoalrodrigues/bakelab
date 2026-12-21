@@ -6,6 +6,7 @@ import {
   canWriteRecipeComment,
   formatBakeMinutes,
   formatTempC,
+  getEffectiveBakeLogPhotos,
   normalizeScaleInput,
   validateBakeLogPayload,
   validateRecipeCommentBody,
@@ -174,6 +175,119 @@ function run() {
   if (validComment.ok) {
     assert.equal(validComment.body, "Ficou incrível!");
   }
+
+  // 9. Multi-photo validation (FREE max 1 vs PRO max 6)
+  const sampleImg = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/";
+  const freeOnePhoto = validateBakeLogPayload(
+    {
+      versionNumber: 1,
+      outcome: "excelente",
+      photos: [{ url: sampleImg, caption: "  Miolo aberto  " }],
+    },
+    "pt",
+    { plan: "FREE" }
+  );
+  assert.equal(freeOnePhoto.ok, true);
+  if (freeOnePhoto.ok) {
+    assert.equal(freeOnePhoto.data.photos.length, 1);
+    assert.equal(freeOnePhoto.data.photos[0].caption, "Miolo aberto");
+    assert.equal(freeOnePhoto.data.photoUrl, sampleImg);
+  }
+
+  const freeTwoPhotos = validateBakeLogPayload(
+    {
+      versionNumber: 1,
+      outcome: "excelente",
+      photos: [
+        { url: sampleImg, caption: "Foto 1" },
+        { url: sampleImg, caption: "Foto 2" },
+      ],
+    },
+    "pt",
+    { plan: "FREE" }
+  );
+  assert.equal(freeTwoPhotos.ok, false);
+
+  const proSixPhotos = validateBakeLogPayload(
+    {
+      versionNumber: 1,
+      outcome: "excelente",
+      photos: Array.from({ length: 6 }, (_, i) => ({
+        url: sampleImg,
+        caption: `Etapa ${i + 1}`,
+      })),
+    },
+    "en",
+    { plan: "PRO" }
+  );
+  assert.equal(proSixPhotos.ok, true);
+  if (proSixPhotos.ok) {
+    assert.equal(proSixPhotos.data.photos.length, 6);
+    assert.equal(proSixPhotos.data.photos[5].sortOrder, 5);
+    assert.equal(proSixPhotos.data.photoUrl, sampleImg);
+  }
+
+  const proSevenPhotos = validateBakeLogPayload(
+    {
+      versionNumber: 1,
+      outcome: "excelente",
+      photos: Array.from({ length: 7 }, () => ({ url: sampleImg })),
+    },
+    "en",
+    { plan: "PRO" }
+  );
+  assert.equal(proSevenPhotos.ok, false);
+
+  // PRO allows larger HD data URL (> 700KB, <= 1.2MB) while FREE rejects it
+  const hdDataUrl = `data:image/jpeg;base64,${"A".repeat(800_000)}`;
+  assert.equal(
+    validateBakeLogPayload(
+      { versionNumber: 1, outcome: "sucesso", photos: [{ url: hdDataUrl }] },
+      "pt",
+      { plan: "FREE" }
+    ).ok,
+    false
+  );
+  assert.equal(
+    validateBakeLogPayload(
+      { versionNumber: 1, outcome: "sucesso", photos: [{ url: hdDataUrl }] },
+      "pt",
+      { plan: "PRO" }
+    ).ok,
+    true
+  );
+
+  // Caption max length
+  assert.equal(
+    validateBakeLogPayload(
+      {
+        versionNumber: 1,
+        outcome: "sucesso",
+        photos: [{ url: sampleImg, caption: "x".repeat(161) }],
+      },
+      "pt",
+      { plan: "PRO" }
+    ).ok,
+    false
+  );
+
+  // getEffectiveBakeLogPhotos fallback & sorting
+  const legacyOnly = getEffectiveBakeLogPhotos({
+    photoUrl: "https://example.com/old.jpg",
+  });
+  assert.equal(legacyOnly.length, 1);
+  assert.equal(legacyOnly[0].url, "https://example.com/old.jpg");
+
+  const multiSorted = getEffectiveBakeLogPhotos({
+    photoUrl: "https://example.com/old.jpg",
+    photos: [
+      { id: "p2", url: "https://example.com/2.jpg", caption: "2", sortOrder: 1 },
+      { id: "p1", url: "https://example.com/1.jpg", caption: "1", sortOrder: 0 },
+    ],
+  });
+  assert.equal(multiSorted.length, 2);
+  assert.equal(multiSorted[0].id, "p1");
+  assert.equal(multiSorted[1].id, "p2");
 
   console.log("All bake log & comment tests passed!");
 }

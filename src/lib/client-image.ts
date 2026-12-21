@@ -2,16 +2,38 @@ export interface ResizeImageOptions {
   maxDimension?: number;
   quality?: number;
   maxDataUrlLength?: number;
+  preferWebp?: boolean;
   locale?: "pt" | "en";
+}
+
+export const FREE_IMAGE_RESIZE_PRESET = {
+  maxDimension: 1200,
+  quality: 0.82,
+  maxDataUrlLength: 680_000,
+  preferWebp: true,
+} as const;
+
+export const PRO_IMAGE_RESIZE_PRESET = {
+  maxDimension: 1800,
+  quality: 0.86,
+  maxDataUrlLength: 1_150_000,
+  preferWebp: true,
+} as const;
+
+export function getBakePhotoResizePreset(isPro: boolean) {
+  return isPro ? PRO_IMAGE_RESIZE_PRESET : FREE_IMAGE_RESIZE_PRESET;
 }
 
 export async function resizeImageFileToDataUrl(
   file: File,
   options: ResizeImageOptions = {}
 ): Promise<string> {
-  const maxDimension = options.maxDimension ?? 1200;
-  const initialQuality = options.quality ?? 0.82;
-  const maxDataUrlLength = options.maxDataUrlLength ?? 680_000;
+  const maxDimension =
+    options.maxDimension ?? FREE_IMAGE_RESIZE_PRESET.maxDimension;
+  const initialQuality = options.quality ?? FREE_IMAGE_RESIZE_PRESET.quality;
+  const maxDataUrlLength =
+    options.maxDataUrlLength ?? FREE_IMAGE_RESIZE_PRESET.maxDataUrlLength;
+  const preferWebp = options.preferWebp ?? true;
   const isEn = options.locale === "en";
 
   const dataUrl = await new Promise<string>((resolve, reject) => {
@@ -56,10 +78,21 @@ export async function resizeImageFileToDataUrl(
     }
 
     ctx.drawImage(img, 0, 0, width, height);
+
+    if (preferWebp) {
+      const webp = canvas.toDataURL("image/webp", quality);
+      if (webp.startsWith("data:image/webp;base64,")) {
+        return webp;
+      }
+    }
+
     return canvas.toDataURL("image/jpeg", quality);
   };
 
   let result = renderAt(maxDimension, initialQuality);
+  if (result.length > maxDataUrlLength) {
+    result = renderAt(Math.round(maxDimension * 0.8), Math.min(initialQuality, 0.78));
+  }
   if (result.length > maxDataUrlLength) {
     result = renderAt(Math.min(maxDimension, 960), 0.72);
   }

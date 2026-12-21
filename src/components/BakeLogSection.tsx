@@ -10,14 +10,18 @@ import {
   ArrowDownUp,
   Camera,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Flame,
   GitCommitHorizontal,
   GitFork,
   Hourglass,
   Lock,
+  Plus,
   Scale,
   Send,
+  Sparkles,
   Thermometer,
   Trash2,
   User,
@@ -26,12 +30,18 @@ import {
 import type { AuthUser } from "@/lib/auth";
 import { addBakeLogAction, deleteBakeLogAction } from "@/app/actions";
 import {
+  BAKE_PHOTO_CAPTION_MAX_LENGTH,
   formatBakeMinutes,
   formatTempC,
+  getEffectiveBakeLogPhotos,
   type BakeLogEntry,
+  type BakeLogPhotoEntry,
 } from "@/lib/bake-log";
-import { resizeImageFileToDataUrl } from "@/lib/client-image";
-import { BAKE_OUTCOMES } from "@/lib/constants";
+import {
+  getBakePhotoResizePreset,
+  resizeImageFileToDataUrl,
+} from "@/lib/client-image";
+import { BAKE_OUTCOMES, isProPlan, PLAN_LIMITS } from "@/lib/constants";
 
 interface VersionOption {
   id: string;
@@ -79,6 +89,9 @@ export function BakeLogSection({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const submittingRef = useRef(false);
 
+  const isPro = isProPlan(currentUser?.plan);
+  const maxPhotos = PLAN_LIMITS[isPro ? "PRO" : "FREE"].maxPhotosPerBakeLog;
+
   // Form state (only used when isRecipeOwner is true)
   const [selectedVersionNumber, setSelectedVersionNumber] = useState<number>(
     activeVersionNumber
@@ -90,7 +103,10 @@ export function BakeLogSection({
   const [ambientTempC, setAmbientTempC] = useState("");
   const [doughTempC, setDoughTempC] = useState("");
   const [scaleUsed, setScaleUsed] = useState("");
-  const [photoUrl, setPhotoUrl] = useState("");
+  const [draftPhotos, setDraftPhotos] = useState<
+    Array<{ url: string; caption: string }>
+  >([]);
+  const [photoUrlInput, setPhotoUrlInput] = useState("");
   const [notes, setNotes] = useState("");
   const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
 
@@ -103,15 +119,46 @@ export function BakeLogSection({
     String(activeVersionNumber)
   );
   const [sortOrder, setSortOrder] = useState<"desc" | "asc">("desc");
-  const [lightboxPhoto, setLightboxPhoto] = useState<{
-    src: string;
-    caption: string;
+  const [lightbox, setLightbox] = useState<{
+    photos: BakeLogPhotoEntry[];
+    index: number;
+    header: string;
   } | null>(null);
 
   useEffect(() => {
     setSelectedVersionNumber(activeVersionNumber);
     setVersionFilter(String(activeVersionNumber));
   }, [activeVersionNumber]);
+
+  useEffect(() => {
+    if (!lightbox) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setLightbox(null);
+      } else if (event.key === "ArrowLeft" && lightbox.photos.length > 1) {
+        setLightbox((prev) =>
+          prev
+            ? {
+                ...prev,
+                index:
+                  (prev.index - 1 + prev.photos.length) % prev.photos.length,
+              }
+            : null
+        );
+      } else if (event.key === "ArrowRight" && lightbox.photos.length > 1) {
+        setLightbox((prev) =>
+          prev
+            ? {
+                ...prev,
+                index: (prev.index + 1) % prev.photos.length,
+              }
+            : null
+        );
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [lightbox]);
 
   const resetForm = () => {
     setOutcome("");
@@ -121,7 +168,8 @@ export function BakeLogSection({
     setAmbientTempC("");
     setDoughTempC("");
     setScaleUsed("");
-    setPhotoUrl("");
+    setDraftPhotos([]);
+    setPhotoUrlInput("");
     setNotes("");
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
@@ -131,25 +179,68 @@ export function BakeLogSection({
   const handlePhotoFileChange = async (
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
+
+    const remainingSlots = maxPhotos - draftPhotos.length;
+    if (remainingSlots <= 0) {
+      setError(t("photoLimitReached", { max: maxPhotos }));
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
 
     setError(null);
     setSuccessMessage(null);
     setIsProcessingPhoto(true);
     try {
-      const resizedDataUrl = await resizeImageFileToDataUrl(file, {
-        maxDimension: 1200,
-        quality: 0.82,
-        maxDataUrlLength: 680_000,
-        locale,
-      });
-      setPhotoUrl(resizedDataUrl);
+      const preset = getBakePhotoResizePreset(isPro);
+      const selectedFiles = files.slice(0, remainingSlots);
+      const processed: Array<{ url: string; caption: string }> = [];
+
+      for (const file of selectedFiles) {
+        const resizedDataUrl = await resizeImageFileToDataUrl(file, {
+          ...preset,
+          locale,
+        });
+        processed.push({ url: resizedDataUrl, caption: "" });
+      }
+
+      setDraftPhotos((prev) => [...prev, ...processed].slice(0, maxPhotos));
+      if (files.length > remainingSlots) {
+        setError(t("photoLimitReached", { max: maxPhotos }));
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : t("photoLoadError"));
     } finally {
       setIsProcessingPhoto(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
     }
+  };
+
+  const handleAddPhotoUrl = () => {
+    const trimmed = photoUrlInput.trim();
+    if (!trimmed) return;
+    if (draftPhotos.length >= maxPhotos) {
+      setError(t("photoLimitReached", { max: maxPhotos }));
+      return;
+    }
+    setError(null);
+    setSuccessMessage(null);
+    setDraftPhotos((prev) => [...prev, { url: trimmed, caption: "" }]);
+    setPhotoUrlInput("");
+  };
+
+  const handleRemoveDraftPhoto = (index: number) => {
+    setDraftPhotos((prev) => prev.filter((_, idx) => idx !== index));
+    setError(null);
+  };
+
+  const handleUpdateDraftCaption = (index: number, caption: string) => {
+    setDraftPhotos((prev) =>
+      prev.map((item, idx) => (idx === index ? { ...item, caption } : item))
+    );
   };
 
   const normalizeOptionalTemp = (raw: string): number | string | null => {
@@ -172,6 +263,12 @@ export function BakeLogSection({
       (v) => v.versionNumber === selectedVersionNumber
     );
 
+    const pendingPhotos = [...draftPhotos];
+    const extraUrl = photoUrlInput.trim();
+    if (extraUrl && pendingPhotos.length < maxPhotos) {
+      pendingPhotos.push({ url: extraUrl, caption: "" });
+    }
+
     submittingRef.current = true;
     startTransition(async () => {
       try {
@@ -185,7 +282,11 @@ export function BakeLogSection({
           ambientTempC: normalizeOptionalTemp(ambientTempC),
           doughTempC: normalizeOptionalTemp(doughTempC),
           scaleUsed,
-          photoUrl,
+          photoUrl: pendingPhotos[0]?.url ?? "",
+          photos: pendingPhotos.map((p) => ({
+            url: p.url,
+            caption: p.caption.trim() || null,
+          })),
           notes,
         });
 
@@ -526,71 +627,130 @@ export function BakeLogSection({
               </div>
             </div>
 
-            {/* Foto do resultado + Observações */}
+            {/* Foto(s) do resultado + Observações */}
             <div className="space-y-3">
               <div>
-                <span className="mb-1 block text-xs font-medium text-zinc-600">
-                  {t("photoLabel")}
-                </span>
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp,image/gif"
-                    onChange={handlePhotoFileChange}
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    disabled={isProcessingPhoto || isPending}
-                    onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-stone-100 disabled:opacity-50 sm:min-h-0"
-                  >
-                    <Camera className="h-3.5 w-3.5 text-amber-700" />
-                    {isProcessingPhoto ? t("processingPhoto") : t("uploadPhoto")}
-                  </button>
-
-                  <input
-                    type="url"
-                    value={photoUrl.startsWith("data:image/") ? "" : photoUrl}
-                    onChange={(e) => {
-                      setPhotoUrl(e.target.value);
-                      setSuccessMessage(null);
-                    }}
-                    placeholder={t("photoUrlPlaceholder")}
-                    className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-base text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none sm:min-h-0 sm:text-sm"
-                  />
-
-                  {photoUrl && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPhotoUrl("");
-                        if (fileInputRef.current) {
-                          fileInputRef.current.value = "";
-                        }
-                      }}
-                      className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 sm:min-h-0"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                      {t("removePhoto")}
-                    </button>
-                  )}
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="text-xs font-medium text-zinc-600">
+                    {isPro ? t("photosLabelPro") : t("photoLabel")}
+                  </span>
+                  <span className="font-mono text-[11px] text-zinc-500">
+                    {t("photoCounter", {
+                      count: draftPhotos.length,
+                      max: maxPhotos,
+                    })}
+                  </span>
                 </div>
 
-                {photoUrl && (
-                  <div className="mt-2 flex items-center gap-3 rounded-lg border border-stone-200 bg-white p-2">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={photoUrl}
-                      alt={t("photoPreviewAlt")}
-                      className="h-16 w-16 rounded-md object-cover"
+                {draftPhotos.length < maxPhotos && (
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      multiple={isPro}
+                      onChange={handlePhotoFileChange}
+                      className="hidden"
                     />
-                    <span className="text-xs text-zinc-600">
-                      {photoUrl.startsWith("data:image/")
-                        ? t("photoAttached")
-                        : t("photoUrlReady")}
-                    </span>
+                    <button
+                      type="button"
+                      disabled={isProcessingPhoto || isPending}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-stone-100 disabled:opacity-50 sm:min-h-0"
+                    >
+                      <Camera className="h-3.5 w-3.5 text-amber-700" />
+                      {isProcessingPhoto
+                        ? t("processingPhoto")
+                        : isPro && draftPhotos.length > 0
+                          ? t("addMorePhotos")
+                          : t("uploadPhoto")}
+                    </button>
+
+                    <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                      <input
+                        type="url"
+                        value={photoUrlInput}
+                        onChange={(e) => {
+                          setPhotoUrlInput(e.target.value);
+                          setSuccessMessage(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && photoUrlInput.trim()) {
+                            e.preventDefault();
+                            handleAddPhotoUrl();
+                          }
+                        }}
+                        placeholder={t("photoUrlPlaceholder")}
+                        className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-base text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none sm:min-h-0 sm:text-sm"
+                      />
+                      {photoUrlInput.trim().length > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleAddPhotoUrl}
+                          className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-stone-100 sm:min-h-0 sm:min-w-0"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>{t("addPhotoUrlButton")}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {!isPro && (
+                  <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500">
+                    <Sparkles className="h-3 w-3 shrink-0 text-amber-600" />
+                    <span>{t("proMultiPhotoHint")}</span>
+                    <Link
+                      href="/conta"
+                      className="font-semibold text-amber-800 underline hover:text-amber-900"
+                    >
+                      FornoLab PRO
+                    </Link>
+                  </p>
+                )}
+
+                {draftPhotos.length > 0 && (
+                  <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {draftPhotos.map((photo, idx) => (
+                      <div
+                        key={`${idx}-${photo.url.slice(0, 32)}`}
+                        className="flex items-start gap-2.5 rounded-lg border border-stone-200 bg-white p-2"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={photo.url}
+                          alt={t("photoPreviewAlt")}
+                          className="h-16 w-16 shrink-0 rounded-md object-cover"
+                        />
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <span className="block truncate text-[11px] text-zinc-500">
+                            {photo.url.startsWith("data:image/")
+                              ? t("photoAttached")
+                              : t("photoUrlReady")}
+                          </span>
+                          <input
+                            type="text"
+                            maxLength={BAKE_PHOTO_CAPTION_MAX_LENGTH}
+                            value={photo.caption}
+                            onChange={(e) =>
+                              handleUpdateDraftCaption(idx, e.target.value)
+                            }
+                            placeholder={t("photoCaptionPlaceholder")}
+                            className="min-h-[44px] w-full rounded-md border border-stone-200 bg-stone-50/60 px-2.5 py-1 text-base text-zinc-800 placeholder:text-zinc-400 focus:border-amber-600 focus:bg-white focus:outline-none sm:min-h-0 sm:text-xs"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveDraftPhoto(idx)}
+                          aria-label={t("removePhoto")}
+                          title={t("removePhoto")}
+                          className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-stone-200 bg-white text-rose-600 hover:bg-rose-50 sm:min-h-0 sm:min-w-0 sm:p-1.5"
+                        >
+                          <X className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
@@ -923,35 +1083,79 @@ export function BakeLogSection({
                     </div>
                   )}
 
-                  {/* Photo + Notes */}
-                  {(log.photoUrl || log.notes.trim().length > 0) && (
-                    <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-start">
-                      {log.photoUrl && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setLightboxPhoto({
-                              src: log.photoUrl!,
-                              caption: `v${log.versionNumber} · ${outcomeText} · ${formatDateTime(log.bakedAt, intlLocale)}`,
-                            })
-                          }
-                          className="group/img relative w-fit shrink-0 overflow-hidden rounded-lg border border-stone-200 bg-stone-100 focus:outline-none focus:ring-2 focus:ring-amber-600"
-                        >
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={log.photoUrl}
-                            alt={t("photoAlt", { version: log.versionNumber })}
-                            className="h-28 w-36 object-cover transition-transform group-hover/img:scale-105"
-                          />
-                        </button>
-                      )}
-                      {log.notes.trim().length > 0 && (
-                        <p className="min-w-0 flex-1 whitespace-pre-wrap text-sm leading-relaxed text-zinc-700">
-                          {log.notes}
-                        </p>
-                      )}
-                    </div>
-                  )}
+                  {/* Photos + Notes */}
+                  {(() => {
+                    const effectivePhotos = getEffectiveBakeLogPhotos(log);
+                    if (
+                      effectivePhotos.length === 0 &&
+                      log.notes.trim().length === 0
+                    ) {
+                      return null;
+                    }
+                    const lightboxHeader = `v${log.versionNumber} · ${outcomeText} · ${formatDateTime(log.bakedAt, intlLocale)}`;
+                    const isSinglePhoto = effectivePhotos.length === 1;
+
+                    return (
+                      <div
+                        className={`mt-3 flex flex-col gap-3 ${
+                          isSinglePhoto ? "sm:flex-row sm:items-start" : ""
+                        }`}
+                      >
+                        {effectivePhotos.length > 0 && (
+                          <div
+                            className={
+                              isSinglePhoto
+                                ? "w-fit shrink-0"
+                                : "grid grid-cols-2 gap-2 sm:grid-cols-3"
+                            }
+                          >
+                            {effectivePhotos.map((photo, photoIdx) => (
+                              <button
+                                key={photo.id || photoIdx}
+                                type="button"
+                                onClick={() =>
+                                  setLightbox({
+                                    photos: effectivePhotos,
+                                    index: photoIdx,
+                                    header: lightboxHeader,
+                                  })
+                                }
+                                className={`group/img relative overflow-hidden rounded-lg border border-stone-200 bg-stone-100 text-left focus:outline-none focus:ring-2 focus:ring-amber-600 ${
+                                  isSinglePhoto ? "block w-fit" : "block w-full"
+                                }`}
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={photo.url}
+                                  alt={
+                                    photo.caption ||
+                                    t("photoAlt", {
+                                      version: log.versionNumber,
+                                    })
+                                  }
+                                  className={
+                                    isSinglePhoto
+                                      ? "h-28 w-36 object-cover transition-transform group-hover/img:scale-105"
+                                      : "aspect-[4/3] w-full object-cover transition-transform group-hover/img:scale-105"
+                                  }
+                                />
+                                {photo.caption && (
+                                  <span className="absolute inset-x-0 bottom-0 truncate bg-black/60 px-2 py-0.5 text-[11px] text-white">
+                                    {photo.caption}
+                                  </span>
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        {log.notes.trim().length > 0 && (
+                          <p className="min-w-0 flex-1 whitespace-pre-wrap text-sm leading-relaxed text-zinc-700">
+                            {log.notes}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </article>
               );
             })
@@ -959,40 +1163,98 @@ export function BakeLogSection({
         </div>
       </div>
 
-      {/* Photo Lightbox Modal */}
-      {lightboxPhoto && (
+      {/* Photo Lightbox Modal with Gallery Navigation */}
+      {lightbox && lightbox.photos[lightbox.index] && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label={t("lightboxAria")}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
-          onClick={() => setLightboxPhoto(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-4"
+          onClick={() => setLightbox(null)}
         >
           <div
-            className="relative max-h-[90vh] max-w-3xl overflow-hidden rounded-xl bg-white shadow-xl"
+            className="relative flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-white shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-4 border-b border-stone-200 px-4 py-2.5">
-              <span className="text-xs font-medium text-zinc-700">
-                {lightboxPhoto.caption}
-              </span>
+            <div className="flex items-center justify-between gap-3 border-b border-stone-200 px-4 py-2.5">
+              <div className="min-w-0">
+                <span className="block truncate text-xs font-medium text-zinc-700">
+                  {lightbox.header}
+                </span>
+                {lightbox.photos.length > 1 && (
+                  <span className="font-mono text-[11px] text-zinc-500">
+                    {lightbox.index + 1} / {lightbox.photos.length}
+                  </span>
+                )}
+              </div>
               <button
                 type="button"
-                onClick={() => setLightboxPhoto(null)}
+                onClick={() => setLightbox(null)}
                 aria-label={t("closePhotoAria")}
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-zinc-500 hover:bg-stone-100 hover:text-zinc-900 sm:min-h-0 sm:min-w-0 sm:p-1"
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg text-zinc-500 hover:bg-stone-100 hover:text-zinc-900 sm:min-h-0 sm:min-w-0 sm:p-1"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="bg-stone-950 p-2">
+
+            <div className="relative flex flex-1 items-center justify-center bg-stone-950 p-2">
+              {lightbox.photos.length > 1 && (
+                <button
+                  type="button"
+                  aria-label={t("prevPhotoAria")}
+                  onClick={() =>
+                    setLightbox((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            index:
+                              (prev.index - 1 + prev.photos.length) %
+                              prev.photos.length,
+                          }
+                        : null
+                    )
+                  }
+                  className="absolute left-2 z-10 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-black/60 text-white transition-colors hover:bg-black/85"
+                >
+                  <ChevronLeft className="h-5 w-5" />
+                </button>
+              )}
+
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={lightboxPhoto.src}
-                alt={lightboxPhoto.caption}
-                className="max-h-[78vh] w-auto max-w-full rounded object-contain"
+                src={lightbox.photos[lightbox.index].url}
+                alt={
+                  lightbox.photos[lightbox.index].caption || lightbox.header
+                }
+                className="max-h-[72vh] w-auto max-w-full rounded object-contain"
               />
+
+              {lightbox.photos.length > 1 && (
+                <button
+                  type="button"
+                  aria-label={t("nextPhotoAria")}
+                  onClick={() =>
+                    setLightbox((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            index: (prev.index + 1) % prev.photos.length,
+                          }
+                        : null
+                    )
+                  }
+                  className="absolute right-2 z-10 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-black/60 text-white transition-colors hover:bg-black/85"
+                >
+                  <ChevronRight className="h-5 w-5" />
+                </button>
+              )}
             </div>
+
+            {lightbox.photos[lightbox.index].caption && (
+              <div className="border-t border-stone-200 bg-stone-50 px-4 py-2.5 text-center text-xs text-zinc-700">
+                {lightbox.photos[lightbox.index].caption}
+              </div>
+            )}
           </div>
         </div>
       )}

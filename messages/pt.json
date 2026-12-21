@@ -1013,7 +1013,16 @@
     "metricScale": "Escala:",
     "photoAlt": "Resultado da fornada v{version}",
     "lightboxAria": "Foto da fornada ampliada",
-    "closePhotoAria": "Fechar foto"
+    "closePhotoAria": "Fechar foto",
+    "photosLabelPro": "Fotos da fornada (até 6 em HD · opcional)",
+    "photoCounter": "{count}/{max} fotos",
+    "addMorePhotos": "Adicionar fotos",
+    "addPhotoUrlButton": "Adicionar",
+    "photoCaptionPlaceholder": "Legenda opcional (ex.: miolo, pestana, corte)...",
+    "photoLimitReached": "Limite de {max} foto(s) atingido para o seu plano.",
+    "proMultiPhotoHint": "Envie até 6 fotos em alta resolução com legenda por fornada no",
+    "prevPhotoAria": "Foto anterior",
+    "nextPhotoAria": "Próxima foto"
   },
   "versionHistory": {
     "title": "Histórico de Revisões da Fórmula",
@@ -1519,5 +1528,16 @@
     "printHeaderMeta": "Gerado no FornoLab · {date}",
     "printScheduledFor": "Fornada agendada: {date}",
     "noPlansYet": "Nenhum plano salvo ainda — monte abaixo e clique em Salvar."
+  },
+  "export": {
+    "buttonLabel": "Exportar",
+    "backupButton": "Backup JSON",
+    "downloadBackupJson": "Baixar backup completo (.json)",
+    "menuAria": "Opções de exportação",
+    "csvTitle": "Exportar CSV",
+    "csvDesc": "Compatível com Excel e planilhas",
+    "jsonTitle": "Exportar JSON",
+    "jsonDesc": "Dados completos e estruturados",
+    "proRequiredHint": "Disponível no plano FornoLab PRO"
   }
 }

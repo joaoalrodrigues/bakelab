@@ -25,6 +25,7 @@ import { formatLongDate } from "@/lib/locale-format";
 import { getPrivateAccountDetails } from "@/lib/profile-data";
 import { CurrencySettingsForm } from "@/components/CurrencySettingsForm";
 import { BakeryBrandingForm } from "@/components/BakeryBrandingForm";
+import { ProExportMenu } from "@/components/ProExportMenu";
 import { PlanSettingsForm } from "@/components/PlanSettingsForm";
 import { LanguagePreferencesForm } from "@/components/LanguagePreferencesForm";
 
@@ -344,15 +345,18 @@ export default async function AccountSettingsPage({
             <BookOpen className="h-3.5 w-3.5 text-amber-700" />
             {t("editAvatarHint")}
           </span>
-          <Link
-            href={{
-              pathname: "/perfil/[username]",
-              params: { username: account.username },
-            }}
-            className="font-medium text-zinc-700 hover:text-amber-800 hover:underline"
-          >
-            {t("editAvatarLink")}
-          </Link>
+          <div className="flex flex-wrap items-center gap-3">
+            <ProExportMenu variant="backup" isPro={account.plan === "PRO"} />
+            <Link
+              href={{
+                pathname: "/perfil/[username]",
+                params: { username: account.username },
+              }}
+              className="font-medium text-zinc-700 hover:text-amber-800 hover:underline"
+            >
+              {t("editAvatarLink")}
+            </Link>
+          </div>
         </div>
       </section>
     </div>

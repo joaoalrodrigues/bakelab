@@ -16,6 +16,7 @@ import {
   type FormulaIngredientInput,
 } from "@/lib/formula";
 import type { BakeLogEntry, RecipeCommentEntry } from "@/lib/bake-log";
+import type { RecipeEconomicsFields } from "@/lib/pricing";
 import {
   applyCatalogPricesToIngredients,
   buildCatalogPriceMap,
@@ -67,6 +68,7 @@ export interface RecipeDetailData {
   authorUsername: string | null;
   authorCurrency: CurrencyCode;
   authorPlan: UserPlan;
+  economics: RecipeEconomicsFields | null;
   title: string;
   category: string;
   contentLocale: AppLocale;
@@ -540,6 +542,9 @@ export async function getRecipeById(
                 username: true,
               },
             },
+            photos: {
+              orderBy: { sortOrder: "asc" },
+            },
           },
         },
         comments: {
@@ -597,6 +602,15 @@ export async function getRecipeById(
       authorUsername: row.author?.username ?? null,
       authorCurrency: normalizeCurrency(row.author?.currency),
       authorPlan: isOwner ? ownerPlan : "FREE",
+      economics: isOwnerPro
+        ? {
+            packagingCostPerBatch: row.packagingCostPerBatch ?? null,
+            laborCostPerBatch: row.laborCostPerBatch ?? null,
+            overheadPct: row.overheadPct ?? null,
+            targetMarginPct: row.targetMarginPct ?? null,
+            salePricePerUnit: row.salePricePerUnit ?? null,
+          }
+        : null,
       title: row.title,
       category: row.category,
       contentLocale: normalizeAppLocale(row.contentLocale, "pt"),
@@ -681,6 +695,12 @@ export async function getRecipeById(
         doughTempC: log.doughTempC ?? null,
         scaleUsed: log.scaleUsed ?? null,
         photoUrl: log.photoUrl ?? null,
+        photos: log.photos.map((photo) => ({
+          id: photo.id,
+          url: photo.url,
+          caption: photo.caption ?? null,
+          sortOrder: photo.sortOrder,
+        })),
         notes: log.notes,
         bakedAt: log.bakedAt.toISOString(),
       })),

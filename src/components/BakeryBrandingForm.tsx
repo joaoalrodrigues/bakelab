@@ -13,11 +13,9 @@ import {
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import type { AppLocale } from "@/i18n/routing";
+import { MAX_BAKERY_NAME_LENGTH } from "@/lib/constants";
 import { resizeImageFileToDataUrl } from "@/lib/client-image";
-import {
-  MAX_BAKERY_NAME_LENGTH,
-  updateBakeryBrandingAction,
-} from "@/app/pro-branding-actions";
+import { updateBakeryBrandingAction } from "@/app/pro-branding-actions";
 
 interface BakeryBrandingFormProps {
   initialBakeryName: string | null;

@@ -55,6 +55,7 @@ import {
   type UserSearchSummary,
 } from "@/lib/profile-data";
 import { validateImageInput } from "@/lib/media";
+import { deleteBakePhoto, storeBakePhoto } from "@/lib/storage";
 import {
   canDeleteBakeLog,
   canDeleteRecipeComment,
@@ -768,7 +769,9 @@ export async function addBakeLogAction(
     };
   }
 
-  const validation = validateBakeLogPayload(payload, locale);
+  const validation = validateBakeLogPayload(payload, locale, {
+    plan: user.plan,
+  });
   if (!validation.ok) {
     return { ok: false, error: validation.error };
   }
@@ -847,6 +850,22 @@ export async function addBakeLogAction(
       };
     }
 
+    const storedPhotos = await Promise.all(
+      data.photos.map(async (photo, idx) => {
+        const stored = await storeBakePhoto({
+          dataOrUrl: photo.url,
+          userId: user.id,
+          recipeId,
+          photoIndex: idx,
+        });
+        return {
+          url: stored.url,
+          caption: photo.caption ?? null,
+          sortOrder: idx,
+        };
+      })
+    );
+
     const log = await prisma.bakeLog.create({
       data: {
         recipeId,
@@ -860,7 +879,10 @@ export async function addBakeLogAction(
         ambientTempC: data.ambientTempC,
         doughTempC: data.doughTempC,
         scaleUsed: data.scaleUsed,
-        photoUrl: data.photoUrl,
+        photoUrl: storedPhotos[0]?.url ?? null,
+        ...(storedPhotos.length > 0
+          ? { photos: { create: storedPhotos } }
+          : {}),
         notes: data.notes,
       },
     });
@@ -903,6 +925,8 @@ export async function deleteBakeLogAction(
       select: {
         id: true,
         authorId: true,
+        photoUrl: true,
+        photos: { select: { url: true } },
         recipe: { select: { authorId: true } },
       },
     });
@@ -935,6 +959,19 @@ export async function deleteBakeLogAction(
     }
 
     await prisma.bakeLog.delete({ where: { id: log.id } });
+
+    const photoUrlsToDelete = Array.from(
+      new Set(
+        [log.photoUrl, ...log.photos.map((p) => p.url)].filter(
+          (u): u is string => typeof u === "string" && u.length > 0
+        )
+      )
+    );
+    if (photoUrlsToDelete.length > 0) {
+      await Promise.allSettled(
+        photoUrlsToDelete.map((url) => deleteBakePhoto(url))
+      );
+    }
 
     revalidatePath("/", "layout");
     return { ok: true };
@@ -2107,11 +2144,12 @@ export async function upsertCatalogIngredientAction(
 
   try {
     let saved;
+    let previousPricePerKg: number | null = null;
 
     if (payload.id) {
       const existingById = await prisma.userIngredientPrice.findUnique({
         where: { id: payload.id },
-        select: { id: true, userId: true },
+        select: { id: true, userId: true, pricePerKg: true },
       });
 
       if (!existingById || existingById.userId !== user.id) {
@@ -2120,6 +2158,8 @@ export async function upsertCatalogIngredientAction(
           error: tErr(locale, "Insumo não encontrado.", "Ingredient not found."),
         };
       }
+
+      previousPricePerKg = existingById.pricePerKg ?? null;
 
       const conflict = await prisma.userIngredientPrice.findUnique({
         where: {
@@ -2169,6 +2209,8 @@ export async function upsertCatalogIngredientAction(
         },
       });
 
+      previousPricePerKg = existingByName?.pricePerKg ?? null;
+
       saved = await prisma.userIngredientPrice.upsert({
         where: {
           userId_normalizedName: {
@@ -2195,6 +2237,19 @@ export async function upsertCatalogIngredientAction(
           pricePerKg: cleanPrice ?? existingByName?.pricePerKg ?? null,
           ingredientType: cleanType,
           hydrationContributionPct: cleanHydration,
+        },
+      });
+    }
+
+    if ((previousPricePerKg ?? null) !== (saved.pricePerKg ?? null)) {
+      await prisma.userIngredientPriceHistory.create({
+        data: {
+          userId: user.id,
+          catalogItemId: saved.id,
+          normalizedName: saved.normalizedName,
+          ingredientName: saved.name,
+          previousPricePerKg: previousPricePerKg ?? null,
+          newPricePerKg: saved.pricePerKg ?? null,
         },
       });
     }

@@ -204,6 +204,9 @@ export function canUseProFeatures(plan?: string | null): boolean {
   return isProPlan(plan);
 }
 
+export const MAX_BAKERY_NAME_LENGTH = 80;
+export const MAX_BAKERY_LOGO_DATA_URL_LENGTH = 350_000;
+
 export const PLAN_LIMITS = {
   FREE: {
     maxPhotosPerBakeLog: 1,

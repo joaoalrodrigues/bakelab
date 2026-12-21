@@ -5,6 +5,8 @@ import { Link } from "@/i18n/navigation";
 import { buildHreflangAlternates, type AppLocale } from "@/i18n/routing";
 import { getCurrentUser } from "@/lib/auth";
 import { getCategoryDisplayLabel } from "@/lib/categories";
+import { isProPlan } from "@/lib/constants";
+import { prisma } from "@/lib/prisma";
 import { getRecipeById } from "@/lib/recipes-data";
 import { RecipeWorkspace } from "@/components/RecipeWorkspace";
 
@@ -103,12 +105,30 @@ export default async function RecipeDetailPage({
     matchedVersion?.versionNumber ?? recipe.currentVersionNumber;
   const initialTab = user && rawTab === "historico" ? "history" : "formula";
 
+  let bakeryBranding: {
+    bakeryName: string | null;
+    bakeryLogoUrl: string | null;
+  } | null = null;
+  if (user && isProPlan(user.plan)) {
+    const brandingRow = await prisma.user.findUnique({
+      where: { id: user.id },
+      select: { bakeryName: true, bakeryLogoUrl: true },
+    });
+    if (brandingRow) {
+      bakeryBranding = {
+        bakeryName: brandingRow.bakeryName ?? null,
+        bakeryLogoUrl: brandingRow.bakeryLogoUrl ?? null,
+      };
+    }
+  }
+
   return (
     <RecipeWorkspace
       recipe={recipe}
       currentUser={user}
       initialVersionNumber={initialVersionNumber}
       initialTab={initialTab}
+      bakeryBranding={bakeryBranding}
     />
   );
 }

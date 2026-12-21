@@ -4,7 +4,11 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { isProPlan } from "@/lib/constants";
+import {
+  isProPlan,
+  MAX_BAKERY_LOGO_DATA_URL_LENGTH,
+  MAX_BAKERY_NAME_LENGTH,
+} from "@/lib/constants";
 import { validateImageInput } from "@/lib/media";
 import {
   DEFAULT_APP_LOCALE,
@@ -12,9 +16,6 @@ import {
   LOCALE_COOKIE_NAME,
   type AppLocale,
 } from "@/i18n/routing";
-
-export const MAX_BAKERY_NAME_LENGTH = 80;
-export const MAX_BAKERY_LOGO_DATA_URL_LENGTH = 350_000;
 
 export interface UpdateBakeryBrandingPayload {
   bakeryName: string | null;

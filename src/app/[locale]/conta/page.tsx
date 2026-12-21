@@ -24,6 +24,7 @@ import { isDemoPlanSwitcherEnabled } from "@/lib/constants";
 import { formatLongDate } from "@/lib/locale-format";
 import { getPrivateAccountDetails } from "@/lib/profile-data";
 import { CurrencySettingsForm } from "@/components/CurrencySettingsForm";
+import { BakeryBrandingForm } from "@/components/BakeryBrandingForm";
 import { PlanSettingsForm } from "@/components/PlanSettingsForm";
 import { LanguagePreferencesForm } from "@/components/LanguagePreferencesForm";
 
@@ -48,11 +49,12 @@ export default async function AccountSettingsPage({
 }: {
   params: Promise<{ locale: AppLocale }>;
 }) {
-  const [{ locale }, currentUser, t, tCommon] = await Promise.all([
+  const [{ locale }, currentUser, t, tCommon, tBranding] = await Promise.all([
     params,
     getCurrentUser(),
     getTranslations("account"),
     getTranslations("common"),
+    getTranslations("branding"),
   ]);
 
   if (!currentUser) {
@@ -249,6 +251,33 @@ export default async function AccountSettingsPage({
             </div>
           )}
           <CurrencySettingsForm initialCurrency={account.currency} />
+        </div>
+      </section>
+
+      {/* Bakery Branding & Custom Print Sheet (PRO) */}
+      <section className="overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 bg-stone-50/80 px-5 py-3.5">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold text-zinc-900">
+                {tBranding("sectionTitle")}
+              </h2>
+              <span className="rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-900">
+                {tCommon("pro")}
+              </span>
+            </div>
+            <p className="mt-0.5 text-xs text-zinc-500">
+              {tBranding("sectionDesc")}
+            </p>
+          </div>
+        </div>
+
+        <div className="p-5">
+          <BakeryBrandingForm
+            initialBakeryName={account.bakeryName}
+            initialBakeryLogoUrl={account.bakeryLogoUrl}
+            isPro={account.plan === "PRO"}
+          />
         </div>
       </section>
 

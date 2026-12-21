@@ -17,8 +17,21 @@ import {
   type ComputedIngredient,
 } from "@/lib/formula";
 import { formatPerUnitSuffix, formatShortDate } from "@/lib/locale-format";
+import { generateQrCode, MAX_QR_BYTE_LENGTH } from "@/lib/qr-svg";
 import type { RecipeDetailData } from "@/lib/recipes-data";
 import { MarkdownPreview } from "@/components/MarkdownPreview";
+
+export interface PrintSheetBranding {
+  bakeryName?: string | null;
+  bakeryLogoUrl?: string | null;
+}
+
+export interface PrintSheetEconomics {
+  totalCostPerBatch?: number | null;
+  costPerUnit?: number | null;
+  salePricePerUnit?: number | null;
+  marginPct?: number | null;
+}
 
 interface FormulaPrintSheetProps {
   recipe: Pick<
@@ -29,6 +42,10 @@ interface FormulaPrintSheetProps {
   scaleFactor: number;
   currency?: CurrencyCode;
   showCosts?: boolean;
+  branding?: PrintSheetBranding | null;
+  hidePlatformBrand?: boolean;
+  showQrCode?: boolean;
+  economics?: PrintSheetEconomics | null;
 }
 
 export function FormulaPrintSheet({
@@ -37,10 +54,15 @@ export function FormulaPrintSheet({
   scaleFactor,
   currency = DEFAULT_CURRENCY,
   showCosts = false,
+  branding = null,
+  hidePlatformBrand = false,
+  showQrCode = false,
+  economics = null,
 }: FormulaPrintSheetProps) {
   const locale = useLocale() as AppLocale;
   const intlLocale = getIntlLocale(locale);
   const t = useTranslations("recipe");
+  const tBranding = useTranslations("branding");
   const tCat = useTranslations("categories");
   const tHome = useTranslations("home");
   const tOutcomes = useTranslations("outcomes");
@@ -93,6 +115,41 @@ export function FormulaPrintSheet({
     `/recipes/${recipe.id}?v=${version.versionNumber}`
   );
   const fullUrl = origin ? `${origin}${relativeUrl}` : relativeUrl;
+
+  const bakeryName = branding?.bakeryName?.trim() || null;
+  const bakeryLogoUrl = branding?.bakeryLogoUrl?.trim() || null;
+  const hasCustomBakeryHeader = Boolean(bakeryName || bakeryLogoUrl);
+
+  const hasEconomicsSummary =
+    showCosts &&
+    Boolean(
+      economics &&
+        ((typeof economics.totalCostPerBatch === "number" &&
+          Number.isFinite(economics.totalCostPerBatch)) ||
+          (typeof economics.costPerUnit === "number" &&
+            Number.isFinite(economics.costPerUnit)) ||
+          (typeof economics.salePricePerUnit === "number" &&
+            Number.isFinite(economics.salePricePerUnit)) ||
+          (typeof economics.marginPct === "number" &&
+            Number.isFinite(economics.marginPct)))
+    );
+
+  const qrData = useMemo(() => {
+    if (!showQrCode) return null;
+    const candidate =
+      new TextEncoder().encode(fullUrl).length <= MAX_QR_BYTE_LENGTH
+        ? fullUrl
+        : relativeUrl;
+    if (new TextEncoder().encode(candidate).length > MAX_QR_BYTE_LENGTH) {
+      return null;
+    }
+    try {
+      return generateQrCode(candidate);
+    } catch {
+      return null;
+    }
+  }, [showQrCode, fullUrl, relativeUrl]);
+
   const colCount = hasVisiblePricing ? 5 : 4;
   const catKey = normalizeCategoryKey(recipe.category);
   const categoryLabel = catKey ? tCat(catKey) : recipe.category;
@@ -153,8 +210,37 @@ export function FormulaPrintSheet({
       {/* Document Header */}
       <header className="border-b-2 border-zinc-900 pb-2.5">
         <div className="flex items-center justify-between gap-4 text-[8.5pt] font-semibold tracking-wider text-zinc-600 uppercase">
-          <span>{t("printBenchSubtitle")}</span>
-          <span className="font-mono">
+          {hasCustomBakeryHeader ? (
+            <div className="flex items-center gap-2.5 normal-case tracking-normal">
+              {bakeryLogoUrl && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={bakeryLogoUrl}
+                  alt={bakeryName ?? tBranding("logoAlt")}
+                  className="h-8 max-w-[130px] shrink-0 object-contain"
+                />
+              )}
+              <div className="leading-tight">
+                {bakeryName && (
+                  <p className="text-[10pt] font-bold text-zinc-950">
+                    {bakeryName}
+                  </p>
+                )}
+                {!hidePlatformBrand && (
+                  <p className="text-[7.5pt] font-semibold tracking-wider text-zinc-500 uppercase">
+                    {t("printBenchSubtitle")}
+                  </p>
+                )}
+              </div>
+            </div>
+          ) : (
+            <span>
+              {hidePlatformBrand
+                ? tBranding("printCustomSheetSubtitle")
+                : t("printBenchSubtitle")}
+            </span>
+          )}
+          <span className="shrink-0 font-mono">
             v{version.versionNumber} ·{" "}
             {formatShortDate(version.createdAt, intlLocale)}
           </span>
@@ -269,6 +355,69 @@ export function FormulaPrintSheet({
           )}
         </div>
       </section>
+
+      {/* Management Economics Summary (PRO) */}
+      {hasEconomicsSummary && economics && (
+        <section className="print-avoid-break mt-2.5 rounded-md border border-amber-300 bg-amber-50/40 px-3 py-2">
+          <p className="text-[8pt] font-bold tracking-wider text-amber-950 uppercase">
+            {tBranding("printEconomicsTitle")}
+          </p>
+          <div className="mt-1 flex flex-wrap items-center gap-x-5 gap-y-1 text-[9pt]">
+            {typeof economics.totalCostPerBatch === "number" &&
+              Number.isFinite(economics.totalCostPerBatch) && (
+                <div>
+                  <span className="text-zinc-600">
+                    {tBranding("printEconomicsBatchCost")}{" "}
+                  </span>
+                  <strong className="font-mono text-zinc-950 tabular-nums">
+                    {formatCurrency(
+                      economics.totalCostPerBatch,
+                      currency,
+                      intlLocale
+                    )}
+                  </strong>
+                </div>
+              )}
+            {typeof economics.costPerUnit === "number" &&
+              Number.isFinite(economics.costPerUnit) && (
+                <div>
+                  <span className="text-zinc-600">
+                    {tBranding("printEconomicsUnitCost")}{" "}
+                  </span>
+                  <strong className="font-mono text-zinc-950 tabular-nums">
+                    {formatCurrency(economics.costPerUnit, currency, intlLocale)}
+                  </strong>
+                </div>
+              )}
+            {typeof economics.salePricePerUnit === "number" &&
+              Number.isFinite(economics.salePricePerUnit) && (
+                <div>
+                  <span className="text-zinc-600">
+                    {tBranding("printEconomicsSalePrice")}{" "}
+                  </span>
+                  <strong className="font-mono text-zinc-950 tabular-nums">
+                    {formatCurrency(
+                      economics.salePricePerUnit,
+                      currency,
+                      intlLocale
+                    )}
+                  </strong>
+                </div>
+              )}
+            {typeof economics.marginPct === "number" &&
+              Number.isFinite(economics.marginPct) && (
+                <div>
+                  <span className="text-zinc-600">
+                    {tBranding("printEconomicsMargin")}{" "}
+                  </span>
+                  <strong className="font-mono text-zinc-950 tabular-nums">
+                    {formatPct(economics.marginPct, intlLocale)}
+                  </strong>
+                </div>
+              )}
+          </div>
+        </section>
+      )}
 
       {/* Ingredients Table */}
       <section className="mt-3.5">
@@ -453,11 +602,41 @@ export function FormulaPrintSheet({
       </section>
 
       {/* Document Footer */}
-      <footer className="mt-5 flex items-center justify-between gap-4 border-t border-stone-300 pt-2 text-[8pt] text-zinc-600">
-        <span className="font-semibold text-zinc-800">
-          {t("printFooterBrand")}
-        </span>
-        <span className="truncate font-mono">{fullUrl}</span>
+      <footer className="print-avoid-break mt-5 flex items-center justify-between gap-4 border-t border-stone-300 pt-2.5 text-[8pt] text-zinc-600">
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <p className="font-semibold text-zinc-800">
+            {hidePlatformBrand
+              ? bakeryName ?? tBranding("printCustomSheetSubtitle")
+              : t("printFooterBrand")}
+          </p>
+          <p className="truncate font-mono">{fullUrl}</p>
+        </div>
+
+        {qrData && (
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="max-w-[90px] text-right text-[7pt] leading-tight text-zinc-500">
+              {tBranding("printQrCaption")}
+            </span>
+            <svg
+              width="56"
+              height="56"
+              viewBox={`-2 -2 ${qrData.size + 4} ${qrData.size + 4}`}
+              shapeRendering="crispEdges"
+              role="img"
+              aria-label={tBranding("printQrAlt")}
+              className="h-14 w-14 shrink-0 border border-stone-200 bg-white"
+            >
+              <rect
+                x="-2"
+                y="-2"
+                width={qrData.size + 4}
+                height={qrData.size + 4}
+                fill="#ffffff"
+              />
+              <path d={qrData.svgPath} fill="#09090b" />
+            </svg>
+          </div>
+        )}
       </footer>
     </article>
   );

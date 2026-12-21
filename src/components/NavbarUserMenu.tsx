@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   BookOpen,
   ChevronDown,
+  ClipboardList,
   LogOut,
   Package,
   Settings,
@@ -130,6 +131,21 @@ export function NavbarUserMenu({ user }: NavbarUserMenuProps) {
                   {tCommon("pro")}
                 </span>
               )}
+            </Link>
+
+            <Link
+              href="/planejador"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="flex min-h-[44px] items-center justify-between gap-2 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 hover:text-zinc-900 sm:min-h-0 sm:text-sm"
+            >
+              <span className="flex items-center gap-2.5">
+                <ClipboardList className="h-4 w-4 text-amber-700" />
+                {t("planner")}
+              </span>
+              <span className="rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-900">
+                {tCommon("pro")}
+              </span>
             </Link>
 
             <Link

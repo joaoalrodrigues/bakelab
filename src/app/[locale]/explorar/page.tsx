@@ -2,10 +2,16 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import {
   ArrowUpRight,
+  Calendar,
   Compass,
   Database,
+  Flame,
+  GitFork,
   Globe,
+  Heart,
+  MessageSquare,
   Plus,
+  SlidersHorizontal,
   TrendingUp,
   User,
   Users,
@@ -18,8 +24,18 @@ import {
   type AppLocale,
 } from "@/i18n/routing";
 import { getCurrentUser } from "@/lib/auth";
-import { getDashboardRecipes } from "@/lib/recipes-data";
+import { getDashboardRecipes, getTrendingRecipes } from "@/lib/recipes-data";
 import { searchUsersByHandle } from "@/lib/profile-data";
+import {
+  DEFAULT_TRENDING_PERIOD,
+  DEFAULT_TRENDING_SORT,
+  normalizeTrendingPeriod,
+  normalizeTrendingSort,
+  TRENDING_PERIODS,
+  TRENDING_SORTS,
+  type TrendingPeriod,
+  type TrendingSort,
+} from "@/lib/trending";
 import { RecipeDashboard } from "@/components/RecipeDashboard";
 
 export const dynamic = "force-dynamic";
@@ -47,6 +63,8 @@ interface ExplorarPageProps {
     categoria?: string;
     aba?: string;
     langOnly?: string;
+    periodo?: string;
+    ordem?: string;
   }>;
 }
 
@@ -54,11 +72,21 @@ function buildExploreQuery(
   tab: ExplorarTab,
   query: string,
   category: string,
-  langOnly: boolean
+  langOnly: boolean,
+  period: TrendingPeriod = DEFAULT_TRENDING_PERIOD,
+  sort: TrendingSort = DEFAULT_TRENDING_SORT
 ): Record<string, string> {
   const params: Record<string, string> = {};
   if (tab !== "geral") {
     params.aba = tab;
+  }
+  if (tab === "em-alta") {
+    if (period !== DEFAULT_TRENDING_PERIOD) {
+      params.periodo = period;
+    }
+    if (sort !== DEFAULT_TRENDING_SORT) {
+      params.ordem = sort;
+    }
   }
   if (query && tab === "geral") {
     params.q = query;
@@ -76,19 +104,26 @@ export default async function ExplorarPage({
   params,
   searchParams,
 }: ExplorarPageProps) {
-  const [{ locale }, { q, categoria, aba, langOnly }, user, t, tCommon] =
-    await Promise.all([
-      params,
-      searchParams,
-      getCurrentUser(),
-      getTranslations("explore"),
-      getTranslations("common"),
-    ]);
+  const [
+    { locale },
+    { q, categoria, aba, langOnly, periodo, ordem },
+    user,
+    t,
+    tCommon,
+  ] = await Promise.all([
+    params,
+    searchParams,
+    getCurrentUser(),
+    getTranslations("explore"),
+    getTranslations("common"),
+  ]);
 
   const query = q?.trim() ?? "";
   const category = categoria?.trim() ?? "all";
   const hasQuery = query.length > 0;
   const isHandleSearch = query.startsWith("@");
+  const trendingPeriod = normalizeTrendingPeriod(periodo);
+  const trendingSort = normalizeTrendingSort(ordem);
 
   // Filter is OFF by default; respects explicit URL override or saved account preference
   const onlyMyLanguage =
@@ -126,11 +161,12 @@ export default async function ExplorarPage({
             preferredLocale: locale,
             onlyMyLanguage,
           })
-        : getDashboardRecipes({
+        : getTrendingRecipes({
             currentUserId: user?.id ?? null,
-            sortBy: "trending7d",
             preferredLocale: locale,
             onlyMyLanguage,
+            period: trendingPeriod,
+            sort: trendingSort,
             limit: 100,
           }),
     isHandleSearch ? searchUsersByHandle(query, 8) : Promise.resolve([]),
@@ -164,14 +200,38 @@ export default async function ExplorarPage({
     "em-alta",
     query,
     category,
-    onlyMyLanguage
+    onlyMyLanguage,
+    trendingPeriod,
+    trendingSort
   );
   const toggleLangQuery = buildExploreQuery(
     activeTab,
     query,
     category,
-    !onlyMyLanguage
+    !onlyMyLanguage,
+    trendingPeriod,
+    trendingSort
   );
+
+  const trendingPeriodLabel: Record<TrendingPeriod, string> = {
+    "7d": t("trendingPeriod7d"),
+    "30d": t("trendingPeriod30d"),
+    all: t("trendingPeriodAll"),
+  };
+
+  const trendingBadgeLabel: Record<TrendingPeriod, string> = {
+    "7d": t("tabTrendingBadge7d"),
+    "30d": t("tabTrendingBadge30d"),
+    all: t("tabTrendingBadgeAll"),
+  };
+
+  const trendingSortLabel: Record<TrendingSort, string> = {
+    trending: t("trendingSortComposite"),
+    likes: t("trendingSortLikes"),
+    forks: t("trendingSortForks"),
+    bakes: t("trendingSortBakes"),
+    comments: t("trendingSortComments"),
+  };
 
   const emptyTitle = query
     ? t("emptySearchTitle", { query })
@@ -179,7 +239,9 @@ export default async function ExplorarPage({
       ? user
         ? t("emptyFollowingLoggedInTitle")
         : t("emptyFollowingGuestTitle")
-      : t("emptyDefaultTitle");
+      : activeTab === "em-alta"
+        ? t("emptyTrendingTitle")
+        : t("emptyDefaultTitle");
 
   const emptyDescription = query
     ? t("emptySearchDesc")
@@ -187,7 +249,9 @@ export default async function ExplorarPage({
       ? user
         ? t("emptyFollowingLoggedInDesc")
         : t("emptyFollowingGuestDesc")
-      : t("emptyDefaultDesc");
+      : activeTab === "em-alta"
+        ? t("emptyTrendingDesc")
+        : t("emptyDefaultDesc");
 
   const emptyAction =
     activeTab === "seguindo" && !query ? (
@@ -213,6 +277,73 @@ export default async function ExplorarPage({
         >
           <TrendingUp className="h-4 w-4 text-amber-700" />
           {t("emptyViewTrending")}
+        </Link>
+      </>
+    ) : activeTab === "em-alta" && !query ? (
+      <>
+        {trendingPeriod === "7d" && (
+          <Link
+            href={{
+              pathname: "/explorar",
+              query: buildExploreQuery(
+                "em-alta",
+                "",
+                category,
+                onlyMyLanguage,
+                "30d",
+                trendingSort
+              ),
+            }}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 sm:min-h-0"
+          >
+            <Calendar className="h-4 w-4 text-amber-300" />
+            {t("emptyTrendingTry30d")}
+          </Link>
+        )}
+        {trendingPeriod !== "all" && (
+          <Link
+            href={{
+              pathname: "/explorar",
+              query: buildExploreQuery(
+                "em-alta",
+                "",
+                category,
+                onlyMyLanguage,
+                "all",
+                trendingSort
+              ),
+            }}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-stone-50 sm:min-h-0"
+          >
+            <TrendingUp className="h-4 w-4 text-amber-700" />
+            {t("emptyTrendingTryAll")}
+          </Link>
+        )}
+        {trendingSort !== "trending" && (
+          <Link
+            href={{
+              pathname: "/explorar",
+              query: buildExploreQuery(
+                "em-alta",
+                "",
+                category,
+                onlyMyLanguage,
+                trendingPeriod,
+                "trending"
+              ),
+            }}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-stone-50 sm:min-h-0"
+          >
+            <SlidersHorizontal className="h-4 w-4 text-amber-700" />
+            {t("emptyTrendingTryComposite")}
+          </Link>
+        )}
+        <Link
+          href={{ pathname: "/explorar", query: geralQuery }}
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-stone-50 sm:min-h-0"
+        >
+          <Globe className="h-4 w-4 text-amber-700" />
+          {t("emptyViewAll")}
         </Link>
       </>
     ) : undefined;
@@ -305,7 +436,9 @@ export default async function ExplorarPage({
                   : "bg-amber-50 text-amber-800"
               }`}
             >
-              {t("tabTrendingBadge")}
+              {activeTab === "em-alta"
+                ? trendingBadgeLabel[trendingPeriod]
+                : t("tabTrendingBadge")}
             </span>
           </Link>
         </div>
@@ -336,6 +469,109 @@ export default async function ExplorarPage({
           <span>{t("onlyMyLanguage")}</span>
         </Link>
       </div>
+
+      {/* Trending Period & Ranking Criterion Controls (mobile-first, zero horizontal scroll) */}
+      {activeTab === "em-alta" && (
+        <section
+          aria-label={t("trendingControlsAria")}
+          className="space-y-3 rounded-xl border border-stone-200 bg-stone-50/70 p-3.5 sm:p-4"
+        >
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            {/* Period Filter */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 pr-1 text-xs font-semibold text-zinc-600">
+                <Calendar className="h-3.5 w-3.5 text-amber-700" />
+                {t("trendingPeriodLabel")}:
+              </span>
+              {TRENDING_PERIODS.map((periodOption) => {
+                const isSelected = trendingPeriod === periodOption;
+                return (
+                  <Link
+                    key={periodOption}
+                    href={{
+                      pathname: "/explorar",
+                      query: buildExploreQuery(
+                        "em-alta",
+                        "",
+                        category,
+                        onlyMyLanguage,
+                        periodOption,
+                        trendingSort
+                      ),
+                    }}
+                    aria-current={isSelected ? "page" : undefined}
+                    className={`inline-flex min-h-[44px] items-center rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors sm:min-h-0 ${
+                      isSelected
+                        ? "border-zinc-900 bg-zinc-900 text-white shadow-sm"
+                        : "border-stone-200 bg-white text-zinc-700 hover:border-stone-300 hover:bg-stone-100"
+                    }`}
+                  >
+                    {trendingPeriodLabel[periodOption]}
+                  </Link>
+                );
+              })}
+            </div>
+
+            {/* Sort / Criterion Filter */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 pr-1 text-xs font-semibold text-zinc-600">
+                <SlidersHorizontal className="h-3.5 w-3.5 text-amber-700" />
+                {t("trendingSortLabel")}:
+              </span>
+              {TRENDING_SORTS.map((sortOption) => {
+                const isSelected = trendingSort === sortOption;
+                const Icon =
+                  sortOption === "likes"
+                    ? Heart
+                    : sortOption === "forks"
+                      ? GitFork
+                      : sortOption === "bakes"
+                        ? Flame
+                        : sortOption === "comments"
+                          ? MessageSquare
+                          : TrendingUp;
+                return (
+                  <Link
+                    key={sortOption}
+                    href={{
+                      pathname: "/explorar",
+                      query: buildExploreQuery(
+                        "em-alta",
+                        "",
+                        category,
+                        onlyMyLanguage,
+                        trendingPeriod,
+                        sortOption
+                      ),
+                    }}
+                    aria-current={isSelected ? "page" : undefined}
+                    className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors sm:min-h-0 ${
+                      isSelected
+                        ? "border-amber-500 bg-amber-50 text-amber-950 ring-1 ring-amber-500/20"
+                        : "border-stone-200 bg-white text-zinc-700 hover:border-stone-300 hover:bg-stone-100"
+                    }`}
+                  >
+                    <Icon
+                      className={`h-3.5 w-3.5 shrink-0 ${
+                        isSelected ? "text-amber-700" : "text-zinc-400"
+                      }`}
+                    />
+                    <span>{trendingSortLabel[sortOption]}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+
+          <p className="text-xs leading-relaxed text-zinc-500">
+            {trendingSort === "trending"
+              ? t("trendingExplainComposite")
+              : t("trendingExplainSpecific", {
+                  criterion: trendingSortLabel[trendingSort],
+                })}
+          </p>
+        </section>
+      )}
 
       {!status.ready && (
         <div className="rounded-xl border border-amber-300 bg-amber-50/90 p-5 text-amber-950">

@@ -108,6 +108,7 @@ model Recipe {
   @@index([isPublic, updatedAt])
   @@index([isPublic, contentLocale])
   @@index([forkedFromId])
+  @@index([forkedFromId, createdAt])
   @@index([category])
   @@index([updatedAt])
 }
@@ -180,6 +181,7 @@ model BakeLog {
   bakedAt          DateTime       @default(now())
 
   @@index([recipeId, bakedAt])
+  @@index([bakedAt, recipeId])
   @@index([authorId])
 }
 
@@ -193,6 +195,7 @@ model RecipeComment {
   createdAt DateTime @default(now())
 
   @@index([recipeId, createdAt])
+  @@index([createdAt, recipeId])
   @@index([authorId])
 }
 
@@ -216,6 +219,7 @@ model RecipeLike {
 
   @@id([userId, recipeId])
   @@index([recipeId])
+  @@index([createdAt, recipeId])
 }
 
 model UserIngredientPrice {

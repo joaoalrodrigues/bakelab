@@ -27,6 +27,16 @@ import {
 } from "@/lib/categories";
 import { expandIngredientSearchTerms } from "@/lib/ingredient-defaults";
 import { normalizeAppLocale, type AppLocale } from "@/i18n/routing";
+import {
+  DEFAULT_TRENDING_PERIOD,
+  DEFAULT_TRENDING_SORT,
+  getTrendingWindowStart,
+  hasRequiredTrendingSignal,
+  rankTrendingCandidates,
+  type TrendingPeriod,
+  type TrendingSignals,
+  type TrendingSort,
+} from "@/lib/trending";
 
 export interface DashboardRecipeItem {
   id: string;
@@ -159,6 +169,8 @@ export interface GetRecipesOptions {
   followedByUserId?: string | null;
   onlyFollowed?: boolean;
   sortBy?: "recent" | "trending7d" | "explore";
+  trendingPeriod?: TrendingPeriod;
+  trendingSort?: TrendingSort;
   preferredLocale?: AppLocale | null;
   onlyMyLanguage?: boolean;
   query?: string;
@@ -205,16 +217,307 @@ export function computeRecipeQualityScore(item: {
 
 const LANGUAGE_MATCH_BOOST = 4;
 
+const DASHBOARD_RECIPE_INCLUDE = {
+  author: {
+    select: {
+      id: true,
+      name: true,
+      username: true,
+      currency: true,
+      plan: true,
+    },
+  },
+  versions: {
+    orderBy: { versionNumber: "desc" as const },
+    take: 1,
+    include: {
+      ingredients: {
+        orderBy: { sortOrder: "asc" as const },
+      },
+    },
+  },
+  bakeLogs: {
+    orderBy: { bakedAt: "desc" as const },
+    take: 1,
+    select: { outcome: true },
+  },
+  _count: {
+    select: {
+      versions: true,
+      bakeLogs: true,
+      likes: true,
+      forks: true,
+    },
+  },
+} as const;
+
+type DashboardRecipeRow = Awaited<
+  ReturnType<
+    typeof prisma.recipe.findMany<{ include: typeof DASHBOARD_RECIPE_INCLUDE }>
+  >
+>[number];
+
+function mapRecipeRowToDashboardItem(
+  recipe: DashboardRecipeRow,
+  likedRecipeIds: ReadonlySet<string>
+): DashboardRecipeItem {
+  const latestVersion = recipe.versions[0];
+  const summary = computeFormulaSummary(
+    latestVersion?.ingredients ?? [],
+    1,
+    latestVersion
+      ? {
+          percentageBaseMode: latestVersion.percentageBaseMode,
+          showHydration: latestVersion.showHydration,
+          prefermentGroups: latestVersion.prefermentGroups,
+        }
+      : undefined
+  );
+
+  return {
+    id: recipe.id,
+    authorId: recipe.authorId ?? null,
+    authorName: recipe.author?.name ?? null,
+    authorUsername: recipe.author?.username ?? null,
+    title: recipe.title,
+    category: recipe.category,
+    contentLocale: normalizeAppLocale(recipe.contentLocale, "pt"),
+    isPublic: recipe.isPublic,
+    currentVersionNumber: recipe.currentVersionNumber,
+    updatedAt: recipe.updatedAt.toISOString(),
+    latestCommitMessage: latestVersion?.commitMessage ?? null,
+    totalWeightGrams: summary.totalWeightGrams,
+    baseFlourGrams: summary.totalBaseFlourGrams,
+    ingredientCount: latestVersion?.ingredients.length ?? 0,
+    ingredientNames: (latestVersion?.ingredients ?? []).map((ing) => ing.name),
+    versionsCount: recipe._count.versions,
+    bakeLogsCount: recipe._count.bakeLogs,
+    likesCount: recipe._count.likes,
+    forksCount: recipe._count.forks,
+    likedByCurrentUser: likedRecipeIds.has(recipe.id),
+    lastOutcome: recipe.bakeLogs[0]?.outcome ?? null,
+    hasInstructions: Boolean(
+      latestVersion?.instructions &&
+        latestVersion.instructions.trim().length >= 20
+    ),
+    hasYield: Boolean(
+      latestVersion?.yieldUnits ||
+        latestVersion?.yieldUnitWeightGrams ||
+        latestVersion?.yieldPanSize
+    ),
+  };
+}
+
+export interface GetTrendingRecipesOptions {
+  currentUserId?: string | null;
+  preferredLocale?: AppLocale | null;
+  onlyMyLanguage?: boolean;
+  category?: string;
+  period?: TrendingPeriod;
+  sort?: TrendingSort;
+  limit?: number;
+}
+
+/**
+ * Two-stage PostgreSQL trending query:
+ * 1. Aggregates engagement signals (likes, forks, bake logs, comments) within
+ *    the requested time window and filters out all zero-signal recipes.
+ * 2. Hydrates heavy version/ingredient rows ONLY for the final Top N IDs.
+ */
+export async function getTrendingRecipes(
+  options: GetTrendingRecipesOptions = {}
+): Promise<{
+  status: DatabaseStatus;
+  recipes: DashboardRecipeItem[];
+}> {
+  try {
+    const period = options.period ?? DEFAULT_TRENDING_PERIOD;
+    const sort = options.sort ?? DEFAULT_TRENDING_SORT;
+    const limit =
+      typeof options.limit === "number" && options.limit > 0
+        ? options.limit
+        : 100;
+    const since = getTrendingWindowStart(period);
+    const categoryValues = expandCategoryFilterValues(options.category);
+    const filterByLocale =
+      options.onlyMyLanguage && options.preferredLocale
+        ? options.preferredLocale
+        : null;
+
+    // Stage 1: Lightweight parallel aggregations inside the selected window
+    const [likesGrouped, forksGrouped, bakesGrouped, commentsGrouped] =
+      await Promise.all([
+        prisma.recipeLike.groupBy({
+          by: ["recipeId"],
+          ...(since ? { where: { createdAt: { gte: since } } } : {}),
+          _count: { recipeId: true },
+        }),
+        prisma.recipe.groupBy({
+          by: ["forkedFromId"],
+          where: {
+            forkedFromId: { not: null },
+            ...(since ? { createdAt: { gte: since } } : {}),
+          },
+          _count: { forkedFromId: true },
+        }),
+        prisma.bakeLog.groupBy({
+          by: ["recipeId"],
+          ...(since ? { where: { bakedAt: { gte: since } } } : {}),
+          _count: { recipeId: true },
+        }),
+        prisma.recipeComment.groupBy({
+          by: ["recipeId"],
+          ...(since ? { where: { createdAt: { gte: since } } } : {}),
+          _count: { recipeId: true },
+        }),
+      ]);
+
+    const signalsByRecipeId = new Map<string, TrendingSignals>();
+    const ensureSignals = (recipeId: string): TrendingSignals => {
+      let entry = signalsByRecipeId.get(recipeId);
+      if (!entry) {
+        entry = { likes: 0, forks: 0, bakes: 0, comments: 0 };
+        signalsByRecipeId.set(recipeId, entry);
+      }
+      return entry;
+    };
+
+    for (const row of likesGrouped) {
+      ensureSignals(row.recipeId).likes = row._count.recipeId;
+    }
+    for (const row of forksGrouped) {
+      if (row.forkedFromId) {
+        ensureSignals(row.forkedFromId).forks = row._count.forkedFromId;
+      }
+    }
+    for (const row of bakesGrouped) {
+      ensureSignals(row.recipeId).bakes = row._count.recipeId;
+    }
+    for (const row of commentsGrouped) {
+      ensureSignals(row.recipeId).comments = row._count.recipeId;
+    }
+
+    const candidateIds: string[] = [];
+    for (const [recipeId, signals] of signalsByRecipeId) {
+      if (hasRequiredTrendingSignal(signals, sort)) {
+        candidateIds.push(recipeId);
+      }
+    }
+
+    if (candidateIds.length === 0) {
+      return { status: { ready: true }, recipes: [] };
+    }
+
+    // Lightweight eligibility filter (public + optional locale/category)
+    const eligibleRows = await prisma.recipe.findMany({
+      where: {
+        id: { in: candidateIds },
+        isPublic: true,
+        ...(filterByLocale ? { contentLocale: filterByLocale } : {}),
+        ...(categoryValues.length > 0
+          ? { category: { in: categoryValues } }
+          : {}),
+      },
+      select: {
+        id: true,
+        contentLocale: true,
+        updatedAt: true,
+        _count: { select: { likes: true } },
+      },
+    });
+
+    if (eligibleRows.length === 0) {
+      return { status: { ready: true }, recipes: [] };
+    }
+
+    const ranked = rankTrendingCandidates(
+      eligibleRows.map((row) => ({
+        id: row.id,
+        contentLocale: normalizeAppLocale(row.contentLocale, "pt"),
+        updatedAt: row.updatedAt,
+        totalLikesCount: row._count.likes,
+        signals: signalsByRecipeId.get(row.id) ?? {
+          likes: 0,
+          forks: 0,
+          bakes: 0,
+          comments: 0,
+        },
+      })),
+      {
+        sort,
+        preferredLocale: options.preferredLocale ?? null,
+      }
+    );
+
+    const topIds = ranked.slice(0, limit).map((item) => item.id);
+    if (topIds.length === 0) {
+      return { status: { ready: true }, recipes: [] };
+    }
+
+    // Stage 2: Hydrate versions & ingredients ONLY for the Top N IDs
+    const [hydratedRows, likedRows] = await Promise.all([
+      prisma.recipe.findMany({
+        where: { id: { in: topIds } },
+        include: DASHBOARD_RECIPE_INCLUDE,
+      }),
+      options.currentUserId
+        ? prisma.recipeLike.findMany({
+            where: {
+              userId: options.currentUserId,
+              recipeId: { in: topIds },
+            },
+            select: { recipeId: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const likedRecipeIds = new Set(likedRows.map((row) => row.recipeId));
+    const mappedById = new Map(
+      hydratedRows.map((row) => [
+        row.id,
+        mapRecipeRowToDashboardItem(row, likedRecipeIds),
+      ])
+    );
+
+    const recipes: DashboardRecipeItem[] = [];
+    for (const id of topIds) {
+      const item = mappedById.get(id);
+      if (item) recipes.push(item);
+    }
+
+    return { status: { ready: true }, recipes };
+  } catch (err) {
+    return { status: classifyPrismaError(err), recipes: [] };
+  }
+}
+
 export async function getDashboardRecipes(
   options: GetRecipesOptions = {}
 ): Promise<{
   status: DatabaseStatus;
   recipes: DashboardRecipeItem[];
 }> {
+  if (
+    options.sortBy === "trending7d" &&
+    !options.query?.trim() &&
+    !options.authorId &&
+    !options.onlyFollowed &&
+    !options.includePrivate
+  ) {
+    return getTrendingRecipes({
+      currentUserId: options.currentUserId,
+      preferredLocale: options.preferredLocale,
+      onlyMyLanguage: options.onlyMyLanguage,
+      category: options.category,
+      period: options.trendingPeriod ?? DEFAULT_TRENDING_PERIOD,
+      sort: options.trendingSort ?? DEFAULT_TRENDING_SORT,
+      limit: options.limit,
+    });
+  }
+
   try {
     const cleanQuery = options.query?.trim();
     const categoryValues = expandCategoryFilterValues(options.category);
-    const isTrending = options.sortBy === "trending7d";
     const isExploreRanked =
       options.sortBy === "explore" && Boolean(options.preferredLocale);
     const expandedIngredientTerms = cleanQuery
@@ -312,143 +615,32 @@ export async function getDashboardRecipes(
           : {}),
       },
       orderBy: { updatedAt: "desc" },
-      ...(options.limit && !isTrending && !isExploreRanked
+      ...(options.limit && !isExploreRanked
         ? { take: options.limit }
         : {}),
-      include: {
-        author: {
-          select: {
-            id: true,
-            name: true,
-            username: true,
-            currency: true,
-            plan: true,
-          },
-        },
-        versions: {
-          orderBy: { versionNumber: "desc" },
-          take: 1,
-          include: {
-            ingredients: {
-              orderBy: { sortOrder: "asc" },
-            },
-          },
-        },
-        bakeLogs: {
-          orderBy: { bakedAt: "desc" },
-          take: 1,
-          select: { outcome: true },
-        },
-        _count: {
-          select: {
-            versions: true,
-            bakeLogs: true,
-            likes: true,
-            forks: true,
-          },
-        },
-      },
+      include: DASHBOARD_RECIPE_INCLUDE,
     });
 
     const recipeIds = rows.map((r) => r.id);
 
-    const [likedRows, recentLikesGrouped] = await Promise.all([
+    const likedRows =
       options.currentUserId && recipeIds.length > 0
-        ? prisma.recipeLike.findMany({
+        ? await prisma.recipeLike.findMany({
             where: {
               userId: options.currentUserId,
               recipeId: { in: recipeIds },
             },
             select: { recipeId: true },
           })
-        : Promise.resolve([]),
-      isTrending && recipeIds.length > 0
-        ? prisma.recipeLike.groupBy({
-            by: ["recipeId"],
-            where: {
-              recipeId: { in: recipeIds },
-              createdAt: {
-                gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000),
-              },
-            },
-            _count: { recipeId: true },
-          })
-        : Promise.resolve([]),
-    ]);
+        : [];
 
     const likedRecipeIds = new Set(likedRows.map((row) => row.recipeId));
-    const recentLikesMap = new Map(
-      recentLikesGrouped.map((group) => [group.recipeId, group._count.recipeId])
+    const mapped: DashboardRecipeItem[] = rows.map((recipe) =>
+      mapRecipeRowToDashboardItem(recipe, likedRecipeIds)
     );
 
-    const mapped: DashboardRecipeItem[] = rows.map((recipe) => {
-      const latestVersion = recipe.versions[0];
-      const summary = computeFormulaSummary(
-        latestVersion?.ingredients ?? [],
-        1,
-        latestVersion
-          ? {
-              percentageBaseMode: latestVersion.percentageBaseMode,
-              showHydration: latestVersion.showHydration,
-              prefermentGroups: latestVersion.prefermentGroups,
-            }
-          : undefined
-      );
-
-      return {
-        id: recipe.id,
-        authorId: recipe.authorId ?? null,
-        authorName: recipe.author?.name ?? null,
-        authorUsername: recipe.author?.username ?? null,
-        title: recipe.title,
-        category: recipe.category,
-        contentLocale: normalizeAppLocale(recipe.contentLocale, "pt"),
-        isPublic: recipe.isPublic,
-        currentVersionNumber: recipe.currentVersionNumber,
-        updatedAt: recipe.updatedAt.toISOString(),
-        latestCommitMessage: latestVersion?.commitMessage ?? null,
-        totalWeightGrams: summary.totalWeightGrams,
-        baseFlourGrams: summary.totalBaseFlourGrams,
-        ingredientCount: latestVersion?.ingredients.length ?? 0,
-        ingredientNames: (latestVersion?.ingredients ?? []).map(
-          (ing) => ing.name
-        ),
-        versionsCount: recipe._count.versions,
-        bakeLogsCount: recipe._count.bakeLogs,
-        likesCount: recipe._count.likes,
-        forksCount: recipe._count.forks,
-        likedByCurrentUser: likedRecipeIds.has(recipe.id),
-        lastOutcome: recipe.bakeLogs[0]?.outcome ?? null,
-        hasInstructions: Boolean(
-          latestVersion?.instructions && latestVersion.instructions.trim().length >= 20
-        ),
-        hasYield: Boolean(
-          latestVersion?.yieldUnits ||
-            latestVersion?.yieldUnitWeightGrams ||
-            latestVersion?.yieldPanSize
-        ),
-      };
-    });
-
     let recipes = mapped;
-    if (isTrending) {
-      recipes = [...mapped].sort((a, b) => {
-        const recentDiff =
-          (recentLikesMap.get(b.id) ?? 0) - (recentLikesMap.get(a.id) ?? 0);
-        if (recentDiff !== 0) return recentDiff;
-        const totalDiff = b.likesCount - a.likesCount;
-        if (totalDiff !== 0) return totalDiff;
-        if (options.preferredLocale) {
-          const aMatch = a.contentLocale === options.preferredLocale ? 1 : 0;
-          const bMatch = b.contentLocale === options.preferredLocale ? 1 : 0;
-          if (bMatch !== aMatch) return bMatch - aMatch;
-        }
-        return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
-      });
-      if (options.limit) {
-        recipes = recipes.slice(0, options.limit);
-      }
-    } else if (isExploreRanked && options.preferredLocale) {
+    if (isExploreRanked && options.preferredLocale) {
       const targetLocale = options.preferredLocale;
       recipes = [...mapped].sort((a, b) => {
         const aScore =

@@ -537,83 +537,204 @@ export async function getDashboardRecipes(
         ? options.preferredLocale
         : null;
 
-    const rows = await prisma.recipe.findMany({
-      where: {
-        ...(!allowPrivateForOwner ? { isPublic: true } : {}),
-        ...(options.authorId ? { authorId: options.authorId } : {}),
-        ...(filterByLocale ? { contentLocale: filterByLocale } : {}),
-        ...(options.onlyFollowed
-          ? {
-              author: {
-                is: {
-                  followers: {
-                    some: {
-                      followerId: options.followedByUserId ?? "__none__",
-                    },
+    const recipeWhere = {
+      ...(!allowPrivateForOwner ? { isPublic: true } : {}),
+      ...(options.authorId ? { authorId: options.authorId } : {}),
+      ...(filterByLocale ? { contentLocale: filterByLocale } : {}),
+      ...(options.onlyFollowed
+        ? {
+            author: {
+              is: {
+                followers: {
+                  some: {
+                    followerId: options.followedByUserId ?? "__none__",
                   },
                 },
               },
-            }
-          : {}),
-        ...(categoryValues.length > 0
-          ? { category: { in: categoryValues } }
-          : {}),
-        ...(cleanQuery
-          ? {
-              OR: [
-                { title: { contains: cleanQuery, mode: "insensitive" } },
-                { category: { contains: cleanQuery, mode: "insensitive" } },
-                ...(matchedCategoryValues.length > 0
-                  ? [{ category: { in: matchedCategoryValues } }]
-                  : []),
-                {
-                  author: {
-                    is: {
-                      OR: [
-                        { name: { contains: cleanQuery, mode: "insensitive" } },
-                        {
-                          username: {
-                            contains: cleanQuery.replace(/^@/, ""),
-                            mode: "insensitive",
-                          },
+            },
+          }
+        : {}),
+      ...(categoryValues.length > 0
+        ? { category: { in: categoryValues } }
+        : {}),
+      ...(cleanQuery
+        ? {
+            OR: [
+              { title: { contains: cleanQuery, mode: "insensitive" as const } },
+              {
+                category: {
+                  contains: cleanQuery,
+                  mode: "insensitive" as const,
+                },
+              },
+              ...(matchedCategoryValues.length > 0
+                ? [{ category: { in: matchedCategoryValues } }]
+                : []),
+              {
+                author: {
+                  is: {
+                    OR: [
+                      {
+                        name: {
+                          contains: cleanQuery,
+                          mode: "insensitive" as const,
                         },
-                      ],
-                    },
+                      },
+                      {
+                        username: {
+                          contains: cleanQuery.replace(/^@/, ""),
+                          mode: "insensitive" as const,
+                        },
+                      },
+                    ],
                   },
                 },
-                {
-                  versions: {
-                    some: {
-                      OR: [
-                        {
-                          commitMessage: {
-                            contains: cleanQuery,
-                            mode: "insensitive",
+              },
+              {
+                versions: {
+                  some: {
+                    OR: [
+                      {
+                        commitMessage: {
+                          contains: cleanQuery,
+                          mode: "insensitive" as const,
+                        },
+                      },
+                      {
+                        ingredients: {
+                          some: {
+                            OR: (expandedIngredientTerms.length > 0
+                              ? expandedIngredientTerms
+                              : [cleanQuery]
+                            ).map((term) => ({
+                              name: {
+                                contains: term,
+                                mode: "insensitive" as const,
+                              },
+                            })),
                           },
                         },
-                        {
-                          ingredients: {
-                            some: {
-                              OR: (expandedIngredientTerms.length > 0
-                                ? expandedIngredientTerms
-                                : [cleanQuery]
-                              ).map((term) => ({
-                                name: {
-                                  contains: term,
-                                  mode: "insensitive" as const,
-                                },
-                              })),
-                            },
-                          },
-                        },
-                      ],
-                    },
+                      },
+                    ],
                   },
                 },
-              ],
-            }
-          : {}),
-      },
+              },
+            ],
+          }
+        : {}),
+    };
+
+    // Two-stage optimization for Explore ranking (Landing Page top 6 & /explorar feed):
+    // Rank lightweight metadata first, then hydrate versions/ingredients/author ONLY for Top N IDs.
+    if (isExploreRanked && options.preferredLocale && options.limit) {
+      const targetLocale = options.preferredLocale;
+      const candidates = await prisma.recipe.findMany({
+        where: recipeWhere,
+        select: {
+          id: true,
+          contentLocale: true,
+          updatedAt: true,
+          _count: {
+            select: {
+              versions: true,
+              bakeLogs: true,
+              likes: true,
+              forks: true,
+            },
+          },
+          versions: {
+            orderBy: { versionNumber: "desc" },
+            take: 1,
+            select: {
+              instructions: true,
+              yieldUnits: true,
+              yieldUnitWeightGrams: true,
+              yieldPanSize: true,
+              _count: { select: { ingredients: true } },
+            },
+          },
+        },
+      });
+
+      if (candidates.length === 0) {
+        return { status: { ready: true }, recipes: [] };
+      }
+
+      const scored = candidates.map((c) => {
+        const latestV = c.versions[0];
+        const locale = normalizeAppLocale(c.contentLocale, "pt");
+        const updatedAtIso = c.updatedAt.toISOString();
+        const quality = computeRecipeQualityScore({
+          forksCount: c._count.forks,
+          bakeLogsCount: c._count.bakeLogs,
+          likesCount: c._count.likes,
+          versionsCount: c._count.versions,
+          ingredientCount: latestV?._count.ingredients ?? 0,
+          hasInstructions: Boolean(
+            latestV?.instructions && latestV.instructions.trim().length >= 20
+          ),
+          hasYield: Boolean(
+            latestV?.yieldUnits ||
+              latestV?.yieldUnitWeightGrams ||
+              latestV?.yieldPanSize
+          ),
+          updatedAt: updatedAtIso,
+        });
+        const localeMatch = locale === targetLocale ? 1 : 0;
+        return {
+          id: c.id,
+          score: quality + (localeMatch ? LANGUAGE_MATCH_BOOST : 0),
+          localeMatch,
+          updatedAtMs: c.updatedAt.getTime(),
+        };
+      });
+
+      scored.sort((a, b) => {
+        if (Math.abs(b.score - a.score) > 0.001) return b.score - a.score;
+        if (b.localeMatch !== a.localeMatch) return b.localeMatch - a.localeMatch;
+        return b.updatedAtMs - a.updatedAtMs;
+      });
+
+      const topIds = scored.slice(0, options.limit).map((s) => s.id);
+      if (topIds.length === 0) {
+        return { status: { ready: true }, recipes: [] };
+      }
+
+      const [hydratedRows, likedRows] = await Promise.all([
+        prisma.recipe.findMany({
+          where: { id: { in: topIds } },
+          include: DASHBOARD_RECIPE_INCLUDE,
+        }),
+        options.currentUserId
+          ? prisma.recipeLike.findMany({
+              where: {
+                userId: options.currentUserId,
+                recipeId: { in: topIds },
+              },
+              select: { recipeId: true },
+            })
+          : Promise.resolve([]),
+      ]);
+
+      const likedRecipeIds = new Set(likedRows.map((row) => row.recipeId));
+      const mappedById = new Map(
+        hydratedRows.map((row) => [
+          row.id,
+          mapRecipeRowToDashboardItem(row, likedRecipeIds),
+        ])
+      );
+
+      const recipes: DashboardRecipeItem[] = [];
+      for (const id of topIds) {
+        const item = mappedById.get(id);
+        if (item) recipes.push(item);
+      }
+
+      return { status: { ready: true }, recipes };
+    }
+
+    const rows = await prisma.recipe.findMany({
+      where: recipeWhere,
       orderBy: { updatedAt: "desc" },
       ...(options.limit && !isExploreRanked
         ? { take: options.limit }

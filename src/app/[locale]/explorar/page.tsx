@@ -150,7 +150,7 @@ export default async function ExplorarPage({
           sortBy: "explore",
           preferredLocale: locale,
           onlyMyLanguage,
-          ...(hasQuery ? {} : { limit: 1000 }),
+          ...(hasQuery ? {} : { limit: 120 }),
         })
       : activeTab === "seguindo"
         ? getDashboardRecipes({

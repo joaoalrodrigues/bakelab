@@ -149,8 +149,8 @@ export default async function ProductionPlannerPage({
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
-      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end print:hidden">
+    <div className="mx-auto max-w-6xl space-y-5">
+      <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end print:hidden">
         <div>
           <Link
             href="/"
@@ -159,7 +159,7 @@ export default async function ProductionPlannerPage({
             <ArrowLeft className="h-3.5 w-3.5" />
             {t("backToRecipes")}
           </Link>
-          <div className="mt-1 flex flex-wrap items-center gap-2 sm:mt-2">
+          <div className="mt-1 flex flex-wrap items-center gap-2 sm:mt-1.5">
             <ClipboardList className="h-5 w-5 text-amber-700" />
             <h1 className="text-2xl font-bold tracking-tight text-zinc-900 sm:text-3xl">
               {t("title")}
@@ -174,7 +174,7 @@ export default async function ProductionPlannerPage({
 
         <Link
           href="/conta"
-          className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 shadow-sm hover:bg-stone-50 sm:min-h-0"
+          className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 self-start rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-600 shadow-sm hover:bg-stone-50 hover:text-zinc-900 sm:min-h-0 sm:self-auto"
         >
           {t("currencyBadge", { currency: user.currency })}
         </Link>

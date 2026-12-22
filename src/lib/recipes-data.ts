@@ -912,3 +912,183 @@ export async function getRecipeById(
     return { status: classifyPrismaError(err), recipe: null };
   }
 }
+
+export interface RecipeEditorSourceData {
+  id: string;
+  authorId: string | null;
+  authorUsername: string | null;
+  title: string;
+  category: string;
+  contentLocale: AppLocale;
+  isPublic: boolean;
+  currentVersionNumber: number;
+  version: {
+    id: string;
+    versionNumber: number;
+    instructions: string;
+    yieldUnits: number | null;
+    yieldUnitWeightGrams: number | null;
+    yieldPanSize: string | null;
+    percentageBaseMode: PercentageBaseMode;
+    showHydration: boolean | null;
+    prefermentGroups: string[];
+    ingredients: Array<FormulaIngredientInput & { id: string }>;
+  };
+}
+
+/**
+ * Lightweight query for /recipes/new (fork) and /recipes/[id]/edit.
+ * Fetches only the recipe metadata and a single target version + ingredients,
+ * skipping full version history, comments, and BakeLogs (which may contain base64 photos).
+ */
+export async function getRecipeVersionForEditor(
+  id: string,
+  viewerUserId?: string | null,
+  requestedVersionNumber?: number | null
+): Promise<{
+  status: DatabaseStatus;
+  recipe: RecipeEditorSourceData | null;
+}> {
+  try {
+    const validRequestedVersion =
+      typeof requestedVersionNumber === "number" &&
+      Number.isInteger(requestedVersionNumber) &&
+      requestedVersionNumber > 0
+        ? requestedVersionNumber
+        : null;
+
+    const row = await prisma.recipe.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        authorId: true,
+        title: true,
+        category: true,
+        contentLocale: true,
+        isPublic: true,
+        currentVersionNumber: true,
+        author: {
+          select: {
+            username: true,
+            plan: true,
+          },
+        },
+        versions: {
+          where: validRequestedVersion
+            ? { versionNumber: validRequestedVersion }
+            : undefined,
+          orderBy: { versionNumber: "desc" },
+          take: 1,
+          include: {
+            ingredients: {
+              orderBy: { sortOrder: "asc" },
+            },
+          },
+        },
+      },
+    });
+
+    if (!row || !canViewRecipe(row, viewerUserId)) {
+      return { status: { ready: true }, recipe: null };
+    }
+
+    let versionRow: (typeof row.versions)[number] | null =
+      row.versions[0] ?? null;
+
+    // Fallback to latest version if requested version number does not exist
+    if (!versionRow && validRequestedVersion) {
+      versionRow = await prisma.recipeVersion.findFirst({
+        where: { recipeId: row.id },
+        orderBy: { versionNumber: "desc" },
+        include: {
+          ingredients: {
+            orderBy: { sortOrder: "asc" },
+          },
+        },
+      });
+    }
+
+    if (!versionRow) {
+      return { status: { ready: true }, recipe: null };
+    }
+
+    const ownerPlan = normalizeUserPlan(row.author?.plan);
+    const isOwnerPro = canViewRecipeCosts({
+      authorId: row.authorId ?? null,
+      viewerUserId,
+      viewerPlan: ownerPlan,
+    });
+
+    let ownerCatalogMap: Map<string, number> | null = null;
+    if (
+      isOwnerPro &&
+      row.authorId &&
+      versionRow.versionNumber === row.currentVersionNumber
+    ) {
+      const catalogRows = await prisma.userIngredientPrice.findMany({
+        where: { userId: row.authorId },
+        select: { name: true, normalizedName: true, pricePerKg: true },
+      });
+      ownerCatalogMap = buildCatalogPriceMap(catalogRows);
+    }
+
+    const rawIngredients: Array<FormulaIngredientInput & { id: string }> =
+      versionRow.ingredients.map((ing) => ({
+        id: ing.id,
+        name: ing.name,
+        weightGrams: ing.weightGrams,
+        pricePerKg: isOwnerPro ? (ing.pricePerKg ?? null) : null,
+        isPriceOverride: isOwnerPro ? ing.isPriceOverride : false,
+        priceSource: null,
+        catalogPricePerKg: null,
+        groupName: ing.groupName ?? null,
+        ingredientType: normalizeIngredientType(ing.ingredientType),
+        isBaseFlour: ing.isBaseFlour,
+        isPreferment: ing.isPreferment,
+        prefermentType: normalizePrefermentType(ing.prefermentType),
+        prefermentHydrationPct: ing.prefermentHydrationPct ?? null,
+        prefermentFlourGrams: ing.prefermentFlourGrams ?? null,
+        prefermentWaterGrams: ing.prefermentWaterGrams ?? null,
+        hydrationContributionPct: ing.hydrationContributionPct ?? null,
+        isSalt: ing.isSalt ?? null,
+        sortOrder: ing.sortOrder,
+      }));
+
+    const resolvedIngredients =
+      isOwnerPro && ownerCatalogMap
+        ? applyCatalogPricesToIngredients(rawIngredients, ownerCatalogMap, "PRO")
+        : rawIngredients;
+
+    return {
+      status: { ready: true },
+      recipe: {
+        id: row.id,
+        authorId: row.authorId ?? null,
+        authorUsername: row.author?.username ?? null,
+        title: row.title,
+        category: row.category,
+        contentLocale: normalizeAppLocale(row.contentLocale, "pt"),
+        isPublic: row.isPublic,
+        currentVersionNumber: row.currentVersionNumber,
+        version: {
+          id: versionRow.id,
+          versionNumber: versionRow.versionNumber,
+          instructions: versionRow.instructions,
+          yieldUnits: versionRow.yieldUnits ?? null,
+          yieldUnitWeightGrams: versionRow.yieldUnitWeightGrams ?? null,
+          yieldPanSize: versionRow.yieldPanSize ?? null,
+          percentageBaseMode: normalizePercentageBaseMode(
+            versionRow.percentageBaseMode
+          ),
+          showHydration: versionRow.showHydration ?? null,
+          prefermentGroups: normalizePrefermentGroups(
+            versionRow.prefermentGroups
+          ),
+          ingredients: resolvedIngredients,
+        },
+      },
+    };
+  } catch (err) {
+    return { status: classifyPrismaError(err), recipe: null };
+  }
+}

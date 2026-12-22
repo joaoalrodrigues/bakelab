@@ -10,7 +10,7 @@ import {
 } from "@/i18n/routing";
 import { getCurrentUser } from "@/lib/auth";
 import { getUserIngredientCatalog } from "@/lib/catalog-data";
-import { getRecipeById } from "@/lib/recipes-data";
+import { getRecipeVersionForEditor } from "@/lib/recipes-data";
 import { FormulaEditor } from "@/components/FormulaEditor";
 
 export const dynamic = "force-dynamic";
@@ -50,7 +50,20 @@ export default async function EditRecipePage({
     redirect(buildLocalizedPath(locale, `/login?next=/recipes/${id}/edit`));
   }
 
-  const { status, recipe } = await getRecipeById(id, user.id);
+  const parsedFromVersion = fromVersion ? Number(fromVersion) : null;
+
+  const [{ status, recipe }, catalogResult] = await Promise.all([
+    getRecipeVersionForEditor(
+      id,
+      user.id,
+      parsedFromVersion && Number.isFinite(parsedFromVersion)
+        ? parsedFromVersion
+        : null
+    ),
+    user.plan === "PRO"
+      ? getUserIngredientCatalog(user.id)
+      : Promise.resolve(null),
+  ]);
 
   if (!status.ready) {
     return (
@@ -71,7 +84,7 @@ export default async function EditRecipePage({
     );
   }
 
-  if (!recipe || recipe.versions.length === 0) {
+  if (!recipe) {
     notFound();
   }
 
@@ -97,25 +110,20 @@ export default async function EditRecipePage({
     );
   }
 
-  const parsedFromVersion = fromVersion ? Number(fromVersion) : null;
-  const sourceVersion =
-    (parsedFromVersion
-      ? recipe.versions.find((v) => v.versionNumber === parsedFromVersion)
-      : null) ?? recipe.versions[0];
+  const sourceVersion = recipe.version;
 
   const isForked =
     parsedFromVersion !== null &&
     sourceVersion.versionNumber !== recipe.currentVersionNumber;
 
-  const catalogItems =
-    user.plan === "PRO"
-      ? (await getUserIngredientCatalog(user.id)).items.map((item) => ({
-          name: item.name,
-          pricePerKg: item.pricePerKg,
-          ingredientType: item.ingredientType ?? null,
-          hydrationContributionPct: item.hydrationContributionPct ?? null,
-        }))
-      : [];
+  const catalogItems = catalogResult
+    ? catalogResult.items.map((item) => ({
+        name: item.name,
+        pricePerKg: item.pricePerKg,
+        ingredientType: item.ingredientType ?? null,
+        hydrationContributionPct: item.hydrationContributionPct ?? null,
+      }))
+    : [];
 
   return (
     <FormulaEditor

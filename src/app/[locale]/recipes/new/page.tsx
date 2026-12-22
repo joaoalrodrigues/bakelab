@@ -10,7 +10,7 @@ import {
 import { getCurrentUser } from "@/lib/auth";
 import { getUserIngredientCatalog } from "@/lib/catalog-data";
 import { formatShortDate } from "@/lib/locale-format";
-import { getRecipeById } from "@/lib/recipes-data";
+import { getRecipeVersionForEditor } from "@/lib/recipes-data";
 import { FormulaEditor } from "@/components/FormulaEditor";
 
 export const dynamic = "force-dynamic";
@@ -61,15 +61,31 @@ export default async function NewRecipePage({
     );
   }
 
-  const catalogItems =
+  const requestedVersionNum = version ? Number(version) : null;
+
+  const [catalogResult, forkResult] = await Promise.all([
     user.plan === "PRO"
-      ? (await getUserIngredientCatalog(user.id)).items.map((item) => ({
-          name: item.name,
-          pricePerKg: item.pricePerKg,
-          ingredientType: item.ingredientType ?? null,
-          hydrationContributionPct: item.hydrationContributionPct ?? null,
-        }))
-      : [];
+      ? getUserIngredientCatalog(user.id)
+      : Promise.resolve(null),
+    cleanForkFrom
+      ? getRecipeVersionForEditor(
+          cleanForkFrom,
+          user.id,
+          requestedVersionNum && Number.isFinite(requestedVersionNum)
+            ? requestedVersionNum
+            : null
+        )
+      : Promise.resolve(null),
+  ]);
+
+  const catalogItems = catalogResult
+    ? catalogResult.items.map((item) => ({
+        name: item.name,
+        pricePerKg: item.pricePerKg,
+        ingredientType: item.ingredientType ?? null,
+        hydrationContributionPct: item.hydrationContributionPct ?? null,
+      }))
+    : [];
 
   if (!cleanForkFrom) {
     return (
@@ -84,7 +100,10 @@ export default async function NewRecipePage({
     );
   }
 
-  const { status, recipe } = await getRecipeById(cleanForkFrom, user.id);
+  const { status, recipe } = forkResult ?? {
+    status: { ready: true as const },
+    recipe: null,
+  };
 
   if (!status.ready) {
     return (
@@ -109,15 +128,7 @@ export default async function NewRecipePage({
     notFound();
   }
 
-  const requestedVersionNum = version ? Number(version) : null;
-  const sourceVersion =
-    (requestedVersionNum && Number.isFinite(requestedVersionNum)
-      ? recipe.versions.find((v) => v.versionNumber === requestedVersionNum)
-      : undefined) ?? recipe.versions[0];
-
-  if (!sourceVersion) {
-    notFound();
-  }
+  const sourceVersion = recipe.version;
 
   const authorHandle = recipe.authorUsername
     ? `@${recipe.authorUsername}`

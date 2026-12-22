@@ -15,6 +15,9 @@ model User {
   passwordHash String
   avatarUrl        String?
   bio              String?
+  bakeryName       String?
+  bakeryLogoUrl    String?               @db.Text
+  defaultTargetCmvPct Float?
   currency         String                @default("SEK")
   plan             String                @default("FREE")
   locale           String?
@@ -28,6 +31,8 @@ model User {
   likes            RecipeLike[]
   recipeComments   RecipeComment[]
   ingredientPrices UserIngredientPrice[]
+  ingredientPriceHistory UserIngredientPriceHistory[]
+  productionPlans  ProductionPlan[]
   createdAt        DateTime              @default(now())
   updatedAt    DateTime     @updatedAt
 }
@@ -82,6 +87,11 @@ model Recipe {
   contentLocale        String          @default("pt")
   isPublic             Boolean         @default(false)
   currentVersionNumber Int             @default(1)
+  packagingCostPerBatch Float?
+  laborCostPerBatch    Float?
+  overheadPct          Float?
+  targetMarginPct      Float?
+  salePricePerUnit     Float?
   forkedFromId         String?
   forkedFrom           Recipe?         @relation("RecipeForks", fields: [forkedFromId], references: [id], onDelete: SetNull)
   forks                Recipe[]        @relation("RecipeForks")
@@ -89,6 +99,7 @@ model Recipe {
   bakeLogs             BakeLog[]
   comments             RecipeComment[]
   likes                RecipeLike[]
+  productionPlanItems  ProductionPlanItem[]
   createdAt            DateTime        @default(now())
   updatedAt            DateTime        @updatedAt
 
@@ -97,6 +108,7 @@ model Recipe {
   @@index([isPublic, updatedAt])
   @@index([isPublic, contentLocale])
   @@index([forkedFromId])
+  @@index([forkedFromId, createdAt])
   @@index([category])
   @@index([updatedAt])
 }
@@ -164,10 +176,12 @@ model BakeLog {
   doughTempC       Float?
   scaleUsed        String?
   photoUrl         String?        @db.Text
+  photos           BakeLogPhoto[]
   notes            String         @default("") @db.Text
   bakedAt          DateTime       @default(now())
 
   @@index([recipeId, bakedAt])
+  @@index([bakedAt, recipeId])
   @@index([authorId])
 }
 
@@ -181,6 +195,7 @@ model RecipeComment {
   createdAt DateTime @default(now())
 
   @@index([recipeId, createdAt])
+  @@index([createdAt, recipeId])
   @@index([authorId])
 }
 
@@ -204,6 +219,7 @@ model RecipeLike {
 
   @@id([userId, recipeId])
   @@index([recipeId])
+  @@index([createdAt, recipeId])
 }
 
 model UserIngredientPrice {
@@ -215,9 +231,68 @@ model UserIngredientPrice {
   pricePerKg               Float?
   ingredientType           String?
   hydrationContributionPct Float?
+  priceHistory             UserIngredientPriceHistory[]
   createdAt                DateTime @default(now())
   updatedAt                DateTime @updatedAt
 
   @@unique([userId, normalizedName])
   @@index([userId])
+}
+
+model UserIngredientPriceHistory {
+  id                 String               @id @default(cuid())
+  userId             String
+  user               User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  catalogItemId      String?
+  catalogItem        UserIngredientPrice? @relation(fields: [catalogItemId], references: [id], onDelete: SetNull)
+  normalizedName     String
+  ingredientName     String
+  previousPricePerKg Float?
+  newPricePerKg      Float?
+  changedAt          DateTime             @default(now())
+
+  @@index([userId, normalizedName, changedAt])
+  @@index([catalogItemId, changedAt])
+}
+
+model ProductionPlan {
+  id           String               @id @default(cuid())
+  userId       String
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name         String
+  scheduledFor DateTime?
+  notes        String?              @db.Text
+  checkedKeys  String[]             @default([])
+  items        ProductionPlanItem[]
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+
+  @@index([userId, updatedAt])
+}
+
+model ProductionPlanItem {
+  id            String         @id @default(cuid())
+  planId        String
+  plan          ProductionPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  recipeId      String
+  recipe        Recipe         @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  versionNumber Int?
+  scaleFactor   Float          @default(1)
+  targetUnits   Int?
+  sortOrder     Int            @default(0)
+
+  @@index([planId, sortOrder])
+  @@index([recipeId])
+}
+
+model BakeLogPhoto {
+  id        String   @id @default(cuid())
+  bakeLogId String
+  bakeLog   BakeLog  @relation(fields: [bakeLogId], references: [id], onDelete: Cascade)
+  url       String   @db.Text
+  caption   String?
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([bakeLogId, sortOrder])
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import {
   useCallback,
   useEffect,
@@ -80,10 +81,20 @@ import {
   createRecipeAction,
   upsertCatalogIngredientAction,
 } from "@/app/actions";
-import { MarkdownPreview } from "@/components/MarkdownPreview";
 import { YieldSection } from "@/components/editor/YieldSection";
 import { IngredientsSection } from "@/components/editor/IngredientsSection";
 import { PublishFooter } from "@/components/editor/PublishFooter";
+
+const MarkdownPreview = dynamic(
+  () =>
+    import("@/components/MarkdownPreview").then((mod) => mod.MarkdownPreview),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-24 animate-pulse rounded-lg bg-stone-100" />
+    ),
+  }
+);
 
 type EditorIngredientRow = RecipeDraftIngredient;
 

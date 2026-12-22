@@ -35,6 +35,8 @@ export interface UserAccountDetails {
   email: string;
   avatarUrl: string | null;
   bio: string | null;
+  bakeryName: string | null;
+  bakeryLogoUrl: string | null;
   currency: CurrencyCode;
   plan: UserPlan;
   locale: AppLocale | null;
@@ -685,6 +687,8 @@ export async function getPrivateAccountDetails(
           email: true,
           avatarUrl: true,
           bio: true,
+          bakeryName: true,
+          bakeryLogoUrl: true,
           currency: true,
           plan: true,
           locale: true,
@@ -713,6 +717,8 @@ export async function getPrivateAccountDetails(
         email: userRow.email,
         avatarUrl: userRow.avatarUrl,
         bio: userRow.bio,
+        bakeryName: userRow.bakeryName,
+        bakeryLogoUrl: userRow.bakeryLogoUrl,
         currency: normalizeCurrency(userRow.currency),
         plan: normalizeUserPlan(userRow.plan),
         locale: isAppLocale(userRow.locale) ? userRow.locale : null,

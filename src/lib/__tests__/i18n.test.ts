@@ -54,6 +54,9 @@ function run() {
   assert.equal(buildLocalizedPath("en", "/conta"), "/en/account");
   assert.equal(buildLocalizedPath("pt", "/insumos"), "/pt/insumos");
   assert.equal(buildLocalizedPath("en", "/insumos"), "/en/ingredients");
+  assert.equal(buildLocalizedPath("pt", "/planejador"), "/pt/planejador");
+  assert.equal(buildLocalizedPath("en", "/planejador"), "/en/planner");
+  assert.equal(buildLocalizedPath("pt", "/planner"), "/pt/planejador");
   assert.equal(buildLocalizedPath("en", "/cadastro"), "/en/signup");
   assert.equal(buildLocalizedPath("en", "/confirmar-cadastro?token=xyz"), "/en/confirm-signup?token=xyz");
   assert.equal(buildLocalizedPath("en", "/esqueci-senha"), "/en/forgot-password");
@@ -68,6 +71,8 @@ function run() {
   assert.equal(resolveInternalPath("/pt/receitas/abc123/editar"), "/recipes/abc123/edit");
   assert.equal(resolveInternalPath("/en/profile/clara"), "/perfil/clara");
   assert.equal(resolveInternalPath("/en/recipes/new"), "/recipes/new");
+  assert.equal(resolveInternalPath("/en/planner"), "/planejador");
+  assert.equal(resolveInternalPath("/pt/planejador"), "/planejador");
 
   const hreflang = buildHreflangAlternates("/explorar");
   assert.equal(hreflang.languages["pt-BR"], "/pt/explorar");

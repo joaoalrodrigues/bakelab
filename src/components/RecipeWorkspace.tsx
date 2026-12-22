@@ -25,7 +25,9 @@ import { Link, useRouter } from "@/i18n/navigation";
 import { buildLocalizedPath, type AppLocale } from "@/i18n/routing";
 import { normalizeCategoryKey } from "@/lib/categories";
 import type { AuthUser } from "@/lib/auth";
-import { canUseCostFeatures } from "@/lib/constants";
+import { canUseCostFeatures, canUseProFeatures } from "@/lib/constants";
+import { computeFormulaSummary } from "@/lib/formula";
+import { computeRecipeEconomics } from "@/lib/pricing";
 import type { RecipeDetailData } from "@/lib/recipes-data";
 import {
   deleteRecipeAction,
@@ -38,12 +40,24 @@ import { BakeLogSection } from "@/components/BakeLogSection";
 import { RecipeCommentsSection } from "@/components/RecipeCommentsSection";
 import { RecipeMetadataForm } from "@/components/RecipeMetadataForm";
 import { RecipePriceEditorForm } from "@/components/RecipePriceEditorForm";
+import { RecipeEconomicsPanel } from "@/components/RecipeEconomicsPanel";
+import { DdtCalculator } from "@/components/DdtCalculator";
+import {
+  DEFAULT_PRINT_SHEET_CONFIG,
+  PrintSheetOptionsModal,
+  type PrintSheetConfig,
+} from "@/components/PrintSheetOptionsModal";
+import { ProExportMenu } from "@/components/ProExportMenu";
 
 interface RecipeWorkspaceProps {
   recipe: RecipeDetailData;
   currentUser: AuthUser | null;
   initialVersionNumber?: number;
   initialTab?: WorkspaceTab;
+  bakeryBranding?: {
+    bakeryName?: string | null;
+    bakeryLogoUrl?: string | null;
+  } | null;
 }
 
 type WorkspaceTab = "formula" | "history";
@@ -53,11 +67,13 @@ export function RecipeWorkspace({
   currentUser,
   initialVersionNumber,
   initialTab = "formula",
+  bakeryBranding = null,
 }: RecipeWorkspaceProps) {
   const isAuthenticated = Boolean(currentUser);
   const isOwner = Boolean(
     currentUser && recipe.authorId && recipe.authorId === currentUser.id
   );
+  const isPro = canUseProFeatures(currentUser?.plan);
   const canUseCosts = isOwner && canUseCostFeatures(currentUser?.plan);
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -115,6 +131,10 @@ export function RecipeWorkspace({
   const [isUpdatingVisibility, startVisibilityUpdate] = useTransition();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDeleting, startDelete] = useTransition();
+  const [printModalOpen, setPrintModalOpen] = useState(false);
+  const [printConfig, setPrintConfig] = useState<PrintSheetConfig>(
+    DEFAULT_PRINT_SHEET_CONFIG
+  );
 
   useEffect(() => {
     setIsPublic(recipe.isPublic);
@@ -204,8 +224,49 @@ export function RecipeWorkspace({
     }
   };
 
+  const activeFormulaSummary = useMemo(() => {
+    if (!activeVersion) return null;
+    return computeFormulaSummary(activeVersion.ingredients, 1, {
+      percentageBaseMode: activeVersion.percentageBaseMode,
+      showHydration: activeVersion.showHydration,
+      prefermentGroups: activeVersion.prefermentGroups,
+    });
+  }, [activeVersion]);
+
+  const computedEconomics = useMemo(() => {
+    if (!canUseCosts || !activeFormulaSummary || !activeVersion) return null;
+    const summary = computeRecipeEconomics({
+      ingredientCostPerBatch: activeFormulaSummary.totalCost,
+      yieldUnits: activeVersion.yieldUnits ?? null,
+      packagingCostPerBatch: recipe.economics?.packagingCostPerBatch ?? null,
+      laborCostPerBatch: recipe.economics?.laborCostPerBatch ?? null,
+      overheadPct: recipe.economics?.overheadPct ?? null,
+      targetMarginPct: recipe.economics?.targetMarginPct ?? null,
+      salePricePerUnit: recipe.economics?.salePricePerUnit ?? null,
+    });
+    return {
+      totalCostPerBatch: summary.totalBatchCost,
+      costPerUnit: summary.unitCost,
+      salePricePerUnit:
+        recipe.economics?.salePricePerUnit ?? summary.suggestedSalePricePerUnit,
+      marginPct: summary.realMarginPct ?? recipe.economics?.targetMarginPct ?? null,
+    };
+  }, [canUseCosts, activeFormulaSummary, activeVersion, recipe.economics]);
+
   const handlePrint = () => {
+    if (isPro) {
+      setPrintModalOpen(true);
+      return;
+    }
     window.print();
+  };
+
+  const handleConfirmPrint = (config: PrintSheetConfig) => {
+    setPrintConfig(config);
+    setPrintModalOpen(false);
+    window.requestAnimationFrame(() => {
+      window.print();
+    });
   };
 
   const handleUpdateVisibility = (nextPublic: boolean) => {
@@ -340,6 +401,14 @@ export function RecipeWorkspace({
                 </Link>
 
                 {printButton}
+
+                <ProExportMenu
+                  variant="recipe"
+                  isPro={isPro}
+                  recipeId={recipe.id}
+                  versionNumber={activeVersion.versionNumber}
+                  scaleFactor={scaleFactor}
+                />
 
                 {!confirmDelete ? (
                   <button
@@ -711,16 +780,41 @@ export function RecipeWorkspace({
 
         {/* Tab Content */}
         {!isAuthenticated || activeTab === "formula" ? (
-          <FormulaBenchView
-            key={activeVersion.id}
-            recipeId={recipe.id}
-            version={activeVersion}
-            currency={recipe.authorCurrency}
-            showCosts={canUseCosts}
-            canScale={isAuthenticated}
-            scaleFactor={isAuthenticated ? scaleFactor : 1}
-            onScaleFactorChange={isAuthenticated ? setScaleFactor : undefined}
-          />
+          <div className="space-y-6">
+            <FormulaBenchView
+              key={activeVersion.id}
+              recipeId={recipe.id}
+              version={activeVersion}
+              currency={recipe.authorCurrency}
+              showCosts={canUseCosts}
+              canScale={isAuthenticated}
+              scaleFactor={isAuthenticated ? scaleFactor : 1}
+              onScaleFactorChange={isAuthenticated ? setScaleFactor : undefined}
+            />
+
+            {canUseCosts && activeFormulaSummary && (
+              <RecipeEconomicsPanel
+                recipeId={recipe.id}
+                ingredientCostPerBatch={activeFormulaSummary.totalCost}
+                yieldUnits={activeVersion.yieldUnits ?? null}
+                scaleFactor={scaleFactor}
+                currency={recipe.authorCurrency}
+                initialEconomics={
+                  recipe.economics ?? {
+                    packagingCostPerBatch: null,
+                    laborCostPerBatch: null,
+                    overheadPct: null,
+                    targetMarginPct: null,
+                    salePricePerUnit: null,
+                  }
+                }
+              />
+            )}
+
+            {isAuthenticated && (
+              <DdtCalculator isPro={isPro} version={activeVersion} />
+            )}
+          </div>
         ) : (
           <VersionHistoryDiff
             recipeId={recipe.id}
@@ -759,6 +853,19 @@ export function RecipeWorkspace({
       </div>
 
       {isAuthenticated && (
+        <PrintSheetOptionsModal
+          isOpen={printModalOpen}
+          onClose={() => setPrintModalOpen(false)}
+          isPro={isPro}
+          canShowCosts={canUseCosts}
+          bakeryBranding={bakeryBranding}
+          value={printConfig}
+          onChange={setPrintConfig}
+          onConfirmPrint={handleConfirmPrint}
+        />
+      )}
+
+      {isAuthenticated && (
         <FormulaPrintSheet
           recipe={{
             id: recipe.id,
@@ -771,7 +878,19 @@ export function RecipeWorkspace({
           version={activeVersion}
           scaleFactor={scaleFactor}
           currency={recipe.authorCurrency}
-          showCosts={canUseCosts}
+          showCosts={
+            isPro
+              ? canUseCosts && printConfig.layout === "management_costs"
+              : canUseCosts
+          }
+          branding={isPro ? bakeryBranding : null}
+          hidePlatformBrand={isPro && printConfig.hidePlatformBrand}
+          showQrCode={isPro && printConfig.showQrCode}
+          economics={
+            canUseCosts && printConfig.layout === "management_costs"
+              ? computedEconomics
+              : null
+          }
         />
       )}
     </>

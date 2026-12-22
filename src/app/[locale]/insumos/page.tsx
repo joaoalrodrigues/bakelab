@@ -12,6 +12,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { isDemoPlanSwitcherEnabled } from "@/lib/constants";
 import { getUserIngredientCatalog } from "@/lib/catalog-data";
 import { IngredientCatalogManager } from "@/components/IngredientCatalogManager";
+import { ProExportMenu } from "@/components/ProExportMenu";
 
 export const dynamic = "force-dynamic";
 
@@ -147,12 +148,15 @@ export default async function IngredientsCatalogPage({
           <p className="mt-1 text-sm text-zinc-600">{t("subtitle")}</p>
         </div>
 
-        <Link
-          href="/conta"
-          className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 shadow-sm hover:bg-stone-50 sm:min-h-0"
-        >
-          {t("currencyBadge", { currency: user.currency })}
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <ProExportMenu variant="catalog" isPro={true} />
+          <Link
+            href="/conta"
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 shadow-sm hover:bg-stone-50 sm:min-h-0"
+          >
+            {t("currencyBadge", { currency: user.currency })}
+          </Link>
+        </div>
       </div>
 
       <IngredientCatalogManager

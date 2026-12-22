@@ -1,6 +1,20 @@
-import { BAKE_OUTCOMES, DEFAULT_LOCALE, type BakeOutcome } from "./constants";
+import {
+  BAKE_OUTCOMES,
+  DEFAULT_LOCALE,
+  normalizeUserPlan,
+  PLAN_LIMITS,
+  type BakeOutcome,
+  type UserPlan,
+} from "./constants";
 import { validateImageInput } from "./media";
 import { formatLocalizedTempC, parseLocaleNumber } from "./locale-format";
+
+export interface BakeLogPhotoEntry {
+  id: string;
+  url: string;
+  caption: string | null;
+  sortOrder: number;
+}
 
 export interface BakeLogEntry {
   id: string;
@@ -17,8 +31,28 @@ export interface BakeLogEntry {
   doughTempC: number | null;
   scaleUsed: string | null;
   photoUrl: string | null;
+  photos?: BakeLogPhotoEntry[];
   notes: string;
   bakedAt: string;
+}
+
+export function getEffectiveBakeLogPhotos(
+  log: Pick<BakeLogEntry, "photoUrl" | "photos">
+): BakeLogPhotoEntry[] {
+  if (log.photos && log.photos.length > 0) {
+    return [...log.photos].sort((a, b) => a.sortOrder - b.sortOrder);
+  }
+  if (log.photoUrl && log.photoUrl.trim()) {
+    return [
+      {
+        id: "legacy",
+        url: log.photoUrl.trim(),
+        caption: null,
+        sortOrder: 0,
+      },
+    ];
+  }
+  return [];
 }
 
 export interface RecipeCommentEntry {
@@ -29,6 +63,11 @@ export interface RecipeCommentEntry {
   authorAvatarUrl: string | null;
   body: string;
   createdAt: string;
+}
+
+export interface AddBakeLogPhotoInput {
+  url: string;
+  caption?: string | null;
 }
 
 export interface AddBakeLogPayload {
@@ -42,7 +81,14 @@ export interface AddBakeLogPayload {
   doughTempC?: number | string | null;
   scaleUsed?: string | null;
   photoUrl?: string | null;
+  photos?: AddBakeLogPhotoInput[] | null;
   notes?: string | null;
+}
+
+export interface NormalizedBakeLogPhoto {
+  url: string;
+  caption: string | null;
+  sortOrder: number;
 }
 
 export interface NormalizedBakeLogData {
@@ -56,11 +102,14 @@ export interface NormalizedBakeLogData {
   doughTempC: number | null;
   scaleUsed: string | null;
   photoUrl: string | null;
+  photos: NormalizedBakeLogPhoto[];
   notes: string;
 }
 
-export const BAKE_PHOTO_MAX_DATA_URL_LENGTH = 700_000;
+export const BAKE_PHOTO_MAX_DATA_URL_LENGTH =
+  PLAN_LIMITS.FREE.maxPhotoDataUrlLength;
 export const BAKE_PHOTO_MAX_URL_LENGTH = 1000;
+export const BAKE_PHOTO_CAPTION_MAX_LENGTH = 160;
 export const BAKE_NOTES_MAX_LENGTH = 2000;
 export const BAKE_FERMENTATION_MAX_LENGTH = 80;
 export const BAKE_SCALE_MAX_LENGTH = 40;
@@ -183,11 +232,18 @@ export function normalizeScaleInput(raw: string | null | undefined): string | nu
   return trimmed;
 }
 
+export interface ValidateBakeLogOptions {
+  plan?: UserPlan | string | null;
+}
+
 export function validateBakeLogPayload(
   payload: AddBakeLogPayload,
-  locale: "pt" | "en" = "pt"
+  locale: "pt" | "en" = "pt",
+  options: ValidateBakeLogOptions = {}
 ): { ok: true; data: NormalizedBakeLogData } | { ok: false; error: string } {
   const isEn = locale === "en";
+  const plan = normalizeUserPlan(options.plan);
+  const limits = PLAN_LIMITS[plan];
   if (
     !Number.isInteger(payload.versionNumber) ||
     payload.versionNumber < 1
@@ -274,18 +330,61 @@ export function validateBakeLogPayload(
     };
   }
 
-  const photoCheck = validateImageInput(payload.photoUrl, {
-    maxDataUrlLength: BAKE_PHOTO_MAX_DATA_URL_LENGTH,
-    maxHttpUrlLength: BAKE_PHOTO_MAX_URL_LENGTH,
-    label: isEn ? "for the photo" : "da foto",
-    locale,
-  });
-  if (!photoCheck.valid) {
+  const rawPhotos: AddBakeLogPhotoInput[] =
+    Array.isArray(payload.photos) && payload.photos.length > 0
+      ? payload.photos
+      : payload.photoUrl && payload.photoUrl.trim()
+        ? [{ url: payload.photoUrl, caption: null }]
+        : [];
+
+  const nonEmptyRawPhotos = rawPhotos.filter(
+    (item) => item && typeof item.url === "string" && item.url.trim().length > 0
+  );
+
+  if (nonEmptyRawPhotos.length > limits.maxPhotosPerBakeLog) {
     return {
       ok: false,
-      error: photoCheck.error ?? (isEn ? "Invalid photo." : "Foto inválida."),
+      error: isEn
+        ? `Your plan allows up to ${limits.maxPhotosPerBakeLog} photo(s) per bake log.`
+        : `Seu plano permite até ${limits.maxPhotosPerBakeLog} foto(s) por registro de fornada.`,
     };
   }
+
+  const normalizedPhotos: NormalizedBakeLogPhoto[] = [];
+  for (let i = 0; i < nonEmptyRawPhotos.length; i += 1) {
+    const item = nonEmptyRawPhotos[i];
+    const photoCheck = validateImageInput(item.url, {
+      maxDataUrlLength: limits.maxPhotoDataUrlLength,
+      maxHttpUrlLength: BAKE_PHOTO_MAX_URL_LENGTH,
+      label: isEn ? "for the photo" : "da foto",
+      locale,
+    });
+    if (!photoCheck.valid || !photoCheck.value) {
+      return {
+        ok: false,
+        error: photoCheck.error ?? (isEn ? "Invalid photo." : "Foto inválida."),
+      };
+    }
+
+    const cleanCaption =
+      (item.caption ?? "").trim().replace(/\s+/g, " ") || null;
+    if (cleanCaption && cleanCaption.length > BAKE_PHOTO_CAPTION_MAX_LENGTH) {
+      return {
+        ok: false,
+        error: isEn
+          ? `Photo caption must be at most ${BAKE_PHOTO_CAPTION_MAX_LENGTH} characters.`
+          : `A legenda da foto deve ter no máximo ${BAKE_PHOTO_CAPTION_MAX_LENGTH} caracteres.`,
+      };
+    }
+
+    normalizedPhotos.push({
+      url: photoCheck.value,
+      caption: cleanCaption,
+      sortOrder: i,
+    });
+  }
+
+  const primaryPhotoUrl = normalizedPhotos[0]?.url ?? null;
 
   const cleanNotes = (payload.notes ?? "").trim();
   if (cleanNotes.length > BAKE_NOTES_MAX_LENGTH) {
@@ -305,7 +404,7 @@ export function validateBakeLogPayload(
     ambientTemp.value !== null ||
     doughTemp.value !== null ||
     cleanScale !== null ||
-    photoCheck.value !== null;
+    normalizedPhotos.length > 0;
 
   if (!hasAnyContent) {
     return {
@@ -328,7 +427,8 @@ export function validateBakeLogPayload(
       ambientTempC: ambientTemp.value,
       doughTempC: doughTemp.value,
       scaleUsed: cleanScale,
-      photoUrl: photoCheck.value,
+      photoUrl: primaryPhotoUrl,
+      photos: normalizedPhotos,
       notes: cleanNotes,
     },
   };

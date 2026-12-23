@@ -125,10 +125,15 @@ export function NavbarUserMenu({ user }: NavbarUserMenuProps) {
               href="/importar"
               role="menuitem"
               onClick={() => setOpen(false)}
-              className="flex min-h-[44px] items-center gap-2.5 whitespace-nowrap px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 hover:text-zinc-900 sm:min-h-0 sm:text-sm"
+              className="flex min-h-[44px] items-center justify-between gap-2 whitespace-nowrap px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 hover:text-zinc-900 sm:min-h-0 sm:text-sm"
             >
-              <FileInput className="h-4 w-4 shrink-0 text-amber-700" />
-              <span className="truncate">{t("importRecipe")}</span>
+              <span className="flex min-w-0 items-center gap-2.5">
+                <FileInput className="h-4 w-4 shrink-0 text-amber-700" />
+                <span className="truncate">{t("importRecipe")}</span>
+              </span>
+              <span className="shrink-0 rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-900">
+                {tCommon("pro")}
+              </span>
             </Link>
 
             <Link
@@ -141,11 +146,9 @@ export function NavbarUserMenu({ user }: NavbarUserMenuProps) {
                 <Package className="h-4 w-4 shrink-0 text-amber-700" />
                 <span className="truncate">{t("myIngredients")}</span>
               </span>
-              {user.plan === "PRO" && (
-                <span className="shrink-0 rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-900">
-                  {tCommon("pro")}
-                </span>
-              )}
+              <span className="shrink-0 rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-900">
+                {tCommon("pro")}
+              </span>
             </Link>
 
             <Link

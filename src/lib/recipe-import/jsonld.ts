@@ -132,7 +132,11 @@ function extractInstructions(rawInstructions: unknown): string {
   if (!Array.isArray(rawInstructions)) {
     if (typeof rawInstructions === "object") {
       const obj = rawInstructions as Record<string, unknown>;
-      return cleanText(obj.text ?? obj.name);
+      const directText = cleanText(obj.text ?? obj.name);
+      if (directText) return directText;
+      if (obj.itemListElement) {
+        return extractInstructions(obj.itemListElement);
+      }
     }
     return "";
   }
@@ -148,18 +152,29 @@ function extractInstructions(rawInstructions: unknown): string {
     const obj = step as Record<string, unknown>;
     const typeVal = String(obj["@type"] ?? "").toLowerCase();
 
-    if (typeVal === "howtosection" || Array.isArray(obj.itemListElement)) {
+    if (typeVal === "howtosection") {
       const sectionTitle = cleanText(obj.name);
       if (sectionTitle) {
         lines.push(`${sectionTitle}:`);
       }
-      const subText = extractInstructions(obj.itemListElement);
-      if (subText) lines.push(subText);
+      if (obj.itemListElement) {
+        const subText = extractInstructions(obj.itemListElement);
+        if (subText) lines.push(subText);
+      }
       continue;
     }
 
-    const text = cleanText(obj.text ?? obj.name);
-    if (text) lines.push(text);
+    const directText = cleanText(obj.text ?? obj.name);
+    if (directText) {
+      lines.push(directText);
+      continue;
+    }
+
+    // Valid schema.org nested form: HowToStep -> itemListElement -> HowToDirection { text }
+    if (obj.itemListElement) {
+      const nestedText = extractInstructions(obj.itemListElement);
+      if (nestedText) lines.push(nestedText);
+    }
   }
 
   return lines.join("\n").trim();
@@ -212,7 +227,7 @@ export function extractRecipeFromJsonLdHtml(
   options: ExtractRecipeFromHtmlOptions
 ): ParsedImportDraft | null {
   const scriptRegex =
-    /<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+    /<script\b[^>]*\btype\s*=\s*(?:["']application\/ld\+json(?:\s*;[^"']*)?["']|application\/ld\+json(?=\s|\/?>))[^>]*>([\s\S]*?)<\/script>/gi;
   const recipeNodes: Array<Record<string, unknown>> = [];
 
   let match: RegExpExecArray | null;

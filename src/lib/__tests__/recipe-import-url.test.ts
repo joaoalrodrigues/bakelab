@@ -184,6 +184,37 @@ function runJsonLdExtractionTests() {
   // Ensure image URL was NEVER copied anywhere into the draft
   assert.equal(JSON.stringify(draft).includes("foto-terceiro.jpg"), false);
 
+  // Unquoted HTML5 minified type attribute + nested HowToDirection (e.g. Panelinha)
+  const unquotedHtml = `<!doctype html>
+<html>
+  <head>
+    <script id=js_recipe_schema type=application/ld+json>{"@context":"https://schema.org/","@type":"Recipe","name":"Salpicão de frango","author":{"@type":"Organization","name":"Panelinha"},"image":[{"@type":"ImageObject","url":"https://i.panelinha.com.br/photo.webp"}],"recipeIngredient":["2 xícaras de farinha de trigo"],"recipeInstructions":[{"@type":"HowToSection","name":"para o frango","itemListElement":[{"@type":"HowToStep","itemListElement":{"@type":"HowToDirection","text":"Preaqueça o forno a 200 ºC."}}]}]}</script>
+  </head>
+</html>`;
+  const unquotedDraft = extractRecipeFromJsonLdHtml(unquotedHtml, {
+    finalUrl: "https://panelinha.com.br/receita/salpicao",
+    plan: "PRO",
+    fallbackLocale: "pt",
+  });
+  assert.ok(unquotedDraft !== null);
+  assert.equal(unquotedDraft.title, "Salpicão de frango");
+  assert.equal(unquotedDraft.sourceAuthor, "Panelinha");
+  assert.equal(unquotedDraft.ingredients.length, 1);
+  assert.equal(unquotedDraft.ingredients[0].weightGrams, 240);
+  assert.ok(unquotedDraft.instructions.includes("para o frango:"));
+  assert.ok(unquotedDraft.instructions.includes("Preaqueça o forno a 200 ºC."));
+  assert.equal(JSON.stringify(unquotedDraft).includes("photo.webp"), false);
+
+  // Whitespace around '=' and charset parameter in quoted type attribute
+  const spacedCharsetHtml = `<html><head><script type = 'application/ld+json; charset=utf-8'>{"@type":"Recipe","name":"Brioche","recipeIngredient":["500 g de farinha de trigo"],"recipeInstructions":"Sove bem."}</script></head></html>`;
+  const spacedDraft = extractRecipeFromJsonLdHtml(spacedCharsetHtml, {
+    finalUrl: "https://example.com/brioche",
+    plan: "PRO",
+    fallbackLocale: "pt",
+  });
+  assert.ok(spacedDraft !== null);
+  assert.equal(spacedDraft.title, "Brioche");
+
   // Page without JSON-LD MUST return null (never scrapes visual HTML)
   const htmlWithoutJsonLd = `<html><body><h1>Bolo</h1><ul><li>2 ovos</li></ul></body></html>`;
   assert.equal(

@@ -33,6 +33,7 @@ model User {
   ingredientPrices UserIngredientPrice[]
   ingredientPriceHistory UserIngredientPriceHistory[]
   productionPlans  ProductionPlan[]
+  importEvents     RecipeImportEvent[]
   createdAt        DateTime              @default(now())
   updatedAt    DateTime     @updatedAt
 }
@@ -92,6 +93,10 @@ model Recipe {
   overheadPct          Float?
   targetMarginPct      Float?
   salePricePerUnit     Float?
+  importSource         String?
+  importSourceUrl      String?         @db.Text
+  importSourceAuthor   String?
+  importedAt           DateTime?
   forkedFromId         String?
   forkedFrom           Recipe?         @relation("RecipeForks", fields: [forkedFromId], references: [id], onDelete: SetNull)
   forks                Recipe[]        @relation("RecipeForks")
@@ -295,4 +300,15 @@ model BakeLogPhoto {
   createdAt DateTime @default(now())
 
   @@index([bakeLogId, sortOrder])
+}
+
+model RecipeImportEvent {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recipeId  String?
+  source    String
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
 }

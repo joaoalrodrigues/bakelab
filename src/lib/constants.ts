@@ -206,17 +206,21 @@ export function canUseProFeatures(plan?: string | null): boolean {
 
 export const MAX_BAKERY_NAME_LENGTH = 80;
 export const MAX_BAKERY_LOGO_DATA_URL_LENGTH = 350_000;
+export const FREE_MONTHLY_IMPORT_LIMIT = 3;
+export const URL_IMPORT_RATE_LIMIT_PER_HOUR = 15;
 
 export const PLAN_LIMITS = {
   FREE: {
     maxPhotosPerBakeLog: 1,
     maxPhotoDimension: 1200,
     maxPhotoDataUrlLength: 700_000,
+    maxImportsPerMonth: FREE_MONTHLY_IMPORT_LIMIT,
   },
   PRO: {
     maxPhotosPerBakeLog: 6,
     maxPhotoDimension: 1800,
     maxPhotoDataUrlLength: 1_200_000,
+    maxImportsPerMonth: null,
   },
 } as const;
 

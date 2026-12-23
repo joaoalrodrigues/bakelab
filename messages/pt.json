@@ -1723,6 +1723,26 @@
     "urlNoPhotoNotice": "Fotos de terceiros nunca são copiadas. Você poderá adicionar sua própria foto no Diário de Fornada.",
     "urlFetchButton": "Buscar receita",
     "urlFetching": "Buscando...",
-    "urlFallbackPasteButton": "Colar o texto desta receita"
+    "urlFallbackPasteButton": "Colar o texto desta receita",
+    "backupTitle": "Importar arquivo de backup JSON",
+    "backupSubtitle": "Aceita arquivos no formato exportado por \"Baixar backup completo (.json)\". Receitas duplicadas são sinalizadas e nunca sobrescritas.",
+    "backupDropHint": "Selecione o arquivo .json exportado da sua conta FornoLab.",
+    "backupSelectFile": "Selecionar arquivo .json",
+    "backupFileTooLarge": "O arquivo JSON é muito grande para envio direto (máximo 1,8 MB).",
+    "backupReadError": "Não foi possível ler o arquivo selecionado.",
+    "backupInvalidError": "Arquivo de backup inválido.",
+    "backupLegacyTag": "legado sem versão",
+    "backupPreviewCount": "{count, plural, one {# receita encontrada no arquivo} other {# receitas encontradas no arquivo}}",
+    "backupSelectAll": "Selecionar todas",
+    "backupClearSelection": "Limpar",
+    "backupIngredientsCount": "{count, plural, one {# ingrediente} other {# ingredientes}}",
+    "backupDuplicateBadge": "Duplicada (mesmo título)",
+    "backupReviewOne": "Revisar",
+    "backupColItems": "Ingred.",
+    "backupColOriginalVis": "Visib. original",
+    "backupColAction": "Revisão",
+    "backupCopiesPrivateNote": "Todas as receitas selecionadas serão criadas como novas cópias privadas com fonte \"backup JSON\".",
+    "backupImportSelectedButton": "Importar {count} como privada(s)",
+    "backupImportSuccess": "{count, plural, one {# receita importada como privada!} other {# receitas importadas como privadas!}}"
   }
 }

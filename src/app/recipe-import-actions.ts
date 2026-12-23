@@ -13,6 +13,10 @@ import { normalizeGroupName, normalizeIngredientName } from "@/lib/formula";
 import { detectRecipeContentLocale } from "@/lib/language-detect";
 import { formatShortDate } from "@/lib/locale-format";
 import { prisma } from "@/lib/prisma";
+import {
+  validateBackupJson,
+  type ValidatedBackupRecipe,
+} from "@/lib/recipe-import/backup-validator";
 import { extractRecipeFromJsonLdHtml } from "@/lib/recipe-import/jsonld";
 import { parseRecipeText } from "@/lib/recipe-import/parser";
 import {
@@ -347,6 +351,283 @@ export async function fetchRecipeFromUrlAction(payload: {
   }
 
   return { ok: true, data: draft };
+}
+
+export async function previewBackupImportAction(payload: {
+  rawJson: string;
+  locale: AppLocale;
+}): Promise<
+  ImportActionResult<{
+    schemaVersion: number;
+    isLegacyVersionless: boolean;
+    exportedAt: string | null;
+    recipes: ValidatedBackupRecipe[];
+  }>
+> {
+  const user = await getCurrentUser();
+  const locale: AppLocale = isAppLocale(payload.locale)
+    ? payload.locale
+    : user?.locale ?? "pt";
+
+  if (!user) {
+    return {
+      ok: false,
+      error: tErr(
+        locale,
+        "Você precisa estar autenticado para importar um backup.",
+        "You must be signed in to import a backup."
+      ),
+    };
+  }
+
+  const existingRows = await prisma.recipe.findMany({
+    where: { authorId: user.id },
+    select: { title: true },
+  });
+
+  const validated = validateBackupJson(payload.rawJson, {
+    existingTitles: existingRows.map((r) => r.title),
+    fallbackLocale: locale,
+  });
+
+  if (!validated.ok) {
+    const errorMap: Record<typeof validated.code, string> = {
+      empty_file: tErr(
+        locale,
+        "O arquivo selecionado está vazio.",
+        "The selected file is empty."
+      ),
+      file_too_large: tErr(
+        locale,
+        "O arquivo JSON excede o tamanho máximo suportado.",
+        "The JSON file exceeds the maximum supported size."
+      ),
+      invalid_json: tErr(
+        locale,
+        "Arquivo corrompido ou JSON inválido. Nenhuma receita foi importada.",
+        "Corrupted file or invalid JSON. No recipes were imported."
+      ),
+      invalid_root: tErr(
+        locale,
+        "Formato de backup inválido. Esperava-se um objeto JSON do FornoLab.",
+        "Invalid backup format. Expected a FornoLab JSON object."
+      ),
+      unsupported_version: tErr(
+        locale,
+        `Versão de formato não suportada (${validated.detail ?? "?"}). Nenhuma receita foi importada.`,
+        `Unsupported backup schema version (${validated.detail ?? "?"}). No recipes were imported.`
+      ),
+      missing_recipes: tErr(
+        locale,
+        "Este arquivo não contém receitas válidas para importar.",
+        "This file does not contain valid recipes to import."
+      ),
+      invalid_recipe_entry: tErr(
+        locale,
+        `Uma receita no arquivo está incompleta ou inválida (${validated.detail ?? ""}). Importação recusada sem alterações parciais.`,
+        `A recipe in the file is incomplete or invalid (${validated.detail ?? ""}). Import rejected with no partial changes.`
+      ),
+    };
+    return { ok: false, error: errorMap[validated.code] };
+  }
+
+  return {
+    ok: true,
+    data: {
+      schemaVersion: validated.schemaVersion,
+      isLegacyVersionless: validated.isLegacyVersionless,
+      exportedAt: validated.exportedAt,
+      recipes: validated.recipes,
+    },
+  };
+}
+
+export async function confirmBackupImportAction(payload: {
+  rawJson: string;
+  selectedIndices: number[];
+  locale: AppLocale;
+}): Promise<
+  ImportActionResult<{
+    createdRecipes: Array<{ id: string; title: string }>;
+    quota: ImportQuotaStatus;
+  }>
+> {
+  const user = await getCurrentUser();
+  const locale: AppLocale = isAppLocale(payload.locale)
+    ? payload.locale
+    : user?.locale ?? "pt";
+
+  if (!user) {
+    return {
+      ok: false,
+      error: tErr(
+        locale,
+        "Você precisa estar autenticado para importar receitas do backup.",
+        "You must be signed in to import recipes from a backup."
+      ),
+    };
+  }
+
+  const uniqueIndices = Array.from(
+    new Set(
+      (payload.selectedIndices ?? []).filter(
+        (n) => Number.isInteger(n) && n >= 0
+      )
+    )
+  );
+
+  if (uniqueIndices.length === 0) {
+    return {
+      ok: false,
+      error: tErr(
+        locale,
+        "Selecione pelo menos uma receita para importar.",
+        "Select at least one recipe to import."
+      ),
+    };
+  }
+
+  // Re-validate full file on the server before creating anything (zero trust in client)
+  const validated = validateBackupJson(payload.rawJson, {
+    fallbackLocale: locale,
+  });
+  if (!validated.ok) {
+    return {
+      ok: false,
+      error: tErr(
+        locale,
+        "O arquivo de backup não é válido. Nenhuma receita foi criada.",
+        "The backup file is invalid. No recipes were created."
+      ),
+    };
+  }
+
+  const selectedRecipes = uniqueIndices
+    .map((idx) => validated.recipes.find((r) => r.index === idx))
+    .filter((r): r is ValidatedBackupRecipe => Boolean(r));
+
+  if (selectedRecipes.length === 0) {
+    return {
+      ok: false,
+      error: tErr(
+        locale,
+        "Nenhuma receita válida foi selecionada.",
+        "No valid recipe was selected."
+      ),
+    };
+  }
+
+  // Enforce monthly quota for FREE users across the full batch
+  const quotaBefore = await getUserImportQuota(user.id, user.plan);
+  if (
+    quotaBefore.monthlyLimit !== null &&
+    quotaBefore.remaining !== null &&
+    selectedRecipes.length > quotaBefore.remaining
+  ) {
+    return {
+      ok: false,
+      error: tErr(
+        locale,
+        `Você tem ${quotaBefore.remaining} importação(ões) gratuita(s) restante(s) este mês, mas selecionou ${selectedRecipes.length} receita(s). Reduza a seleção ou faça upgrade para o PRO.`,
+        `You have ${quotaBefore.remaining} free import(s) remaining this month, but selected ${selectedRecipes.length} recipe(s). Select fewer recipes or upgrade to PRO.`
+      ),
+    };
+  }
+
+  const now = new Date();
+  const formattedDate = formatShortDate(now, locale);
+  const commitMessage = buildImportCommitMessage("backup", locale, formattedDate);
+
+  try {
+    const createdRecipes = await prisma.$transaction(async (tx) => {
+      const results: Array<{ id: string; title: string }> = [];
+
+      for (const rec of selectedRecipes) {
+        const storedCategory = toStoredCategory(rec.category || "breads");
+        const created = await tx.recipe.create({
+          data: {
+            authorId: user.id,
+            title: rec.title,
+            category: storedCategory,
+            contentLocale: rec.contentLocale,
+            // Always created as NEW PRIVATE copies — never overwrites existing recipes
+            isPublic: false,
+            currentVersionNumber: 1,
+            importSource: "backup",
+            importSourceUrl: null,
+            importSourceAuthor: null,
+            importedAt: now,
+            versions: {
+              create: {
+                versionNumber: 1,
+                title: rec.title,
+                category: storedCategory,
+                commitMessage,
+                instructions: rec.instructions,
+                yieldUnits: rec.yieldUnits,
+                yieldUnitWeightGrams: rec.yieldUnitWeightGrams,
+                yieldPanSize: rec.yieldPanSize,
+                percentageBaseMode: rec.percentageBaseMode,
+                showHydration: rec.showHydration,
+                prefermentGroups: rec.prefermentGroups,
+                ingredients: {
+                  create: rec.ingredients.map((ing, idx) => ({
+                    name: ing.name,
+                    weightGrams: ing.weightGrams,
+                    groupName: ing.groupName,
+                    ingredientType: ing.ingredientType,
+                    isBaseFlour: ing.isBaseFlour,
+                    isPreferment: ing.isPreferment,
+                    prefermentType: ing.prefermentType,
+                    prefermentHydrationPct: ing.prefermentHydrationPct,
+                    prefermentFlourGrams: ing.prefermentFlourGrams,
+                    prefermentWaterGrams: ing.prefermentWaterGrams,
+                    hydrationContributionPct: ing.hydrationContributionPct,
+                    isSalt: ing.isSalt,
+                    sortOrder: idx,
+                  })),
+                },
+              },
+            },
+          },
+          select: { id: true, title: true },
+        });
+
+        await tx.recipeImportEvent.create({
+          data: {
+            userId: user.id,
+            recipeId: created.id,
+            source: "backup",
+          },
+        });
+
+        results.push(created);
+      }
+
+      return results;
+    });
+
+    const quotaAfter = await getUserImportQuota(user.id, user.plan);
+    revalidatePath("/", "layout");
+
+    return {
+      ok: true,
+      data: {
+        createdRecipes,
+        quota: quotaAfter,
+      },
+    };
+  } catch (err) {
+    console.error("Erro ao importar backup JSON:", err);
+    return {
+      ok: false,
+      error: tErr(
+        locale,
+        "Não foi possível importar as receitas do backup.",
+        "Could not import recipes from backup."
+      ),
+    };
+  }
 }
 
 export interface ConfirmImportedIngredientInput {

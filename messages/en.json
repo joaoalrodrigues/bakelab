@@ -1723,6 +1723,26 @@
     "urlNoPhotoNotice": "Third-party photos are never copied. You can add your own photo later in the Bake Diary.",
     "urlFetchButton": "Fetch recipe",
     "urlFetching": "Fetching...",
-    "urlFallbackPasteButton": "Paste this recipe's text instead"
+    "urlFallbackPasteButton": "Paste this recipe's text instead",
+    "backupTitle": "Import backup JSON file",
+    "backupSubtitle": "Accepts files in the format produced by \"Download full backup (.json)\". Duplicates are flagged and never overwritten.",
+    "backupDropHint": "Choose the .json file exported from your FornoLab account.",
+    "backupSelectFile": "Select .json file",
+    "backupFileTooLarge": "The JSON file is too large for direct upload (max 1.8 MB).",
+    "backupReadError": "Could not read the selected file.",
+    "backupInvalidError": "Invalid backup file.",
+    "backupLegacyTag": "legacy versionless",
+    "backupPreviewCount": "{count, plural, one {# recipe found in file} other {# recipes found in file}}",
+    "backupSelectAll": "Select all",
+    "backupClearSelection": "Clear",
+    "backupIngredientsCount": "{count, plural, one {# ingredient} other {# ingredients}}",
+    "backupDuplicateBadge": "Duplicate (same title)",
+    "backupReviewOne": "Review",
+    "backupColItems": "Items",
+    "backupColOriginalVis": "Original vis.",
+    "backupColAction": "Review",
+    "backupCopiesPrivateNote": "All selected recipes will be created as new private copies attributed to \"backup JSON\".",
+    "backupImportSelectedButton": "Import {count} as private",
+    "backupImportSuccess": "{count, plural, one {# recipe imported as private!} other {# recipes imported as private!}}"
   }
 }

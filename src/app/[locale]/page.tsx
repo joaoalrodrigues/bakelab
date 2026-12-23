@@ -1,4 +1,4 @@
-import { BookOpen, Compass, Database, FileInput, Plus } from "lucide-react";
+import { BookOpen, Database, FileInput, Plus } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 import { Link } from "@/i18n/navigation";
 import type { AppLocale } from "@/i18n/routing";
@@ -91,24 +91,17 @@ export default async function HomePage({
           </p>
         </div>
 
-        <div className="grid shrink-0 grid-cols-2 gap-2 sm:flex sm:flex-nowrap sm:items-center sm:gap-2.5">
-          <Link
-            href="/explorar"
-            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 shadow-sm transition-colors hover:bg-stone-50 sm:min-h-[38px] sm:text-sm"
-          >
-            <Compass className="h-4 w-4 shrink-0 text-amber-700" />
-            <span>{tHome("exploreCommunity")}</span>
-          </Link>
+        <div className="flex shrink-0 flex-wrap items-center gap-2 sm:flex-nowrap sm:gap-2.5">
           <Link
             href="/importar"
-            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 shadow-sm transition-colors hover:bg-stone-50 sm:min-h-[38px] sm:text-sm"
+            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 shadow-sm transition-colors hover:bg-stone-50 sm:min-h-[38px] sm:flex-none sm:text-sm"
           >
             <FileInput className="h-4 w-4 shrink-0 text-amber-700" />
             <span>{tHome("importRecipe")}</span>
           </Link>
           <Link
             href="/recipes/new"
-            className="col-span-2 inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-zinc-800 sm:col-span-1 sm:min-h-[38px]"
+            className="inline-flex min-h-[44px] flex-1 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-zinc-900 px-4 py-2 text-xs font-medium text-white shadow-sm transition-colors hover:bg-zinc-800 sm:min-h-[38px] sm:flex-none sm:text-sm"
           >
             <Plus className="h-4 w-4 shrink-0" />
             <span>{tHome("newFormula")}</span>

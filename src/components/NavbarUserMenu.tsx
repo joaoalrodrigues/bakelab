@@ -5,6 +5,7 @@ import {
   BookOpen,
   ChevronDown,
   ClipboardList,
+  FileInput,
   LogOut,
   Package,
   Settings,
@@ -114,6 +115,16 @@ export function NavbarUserMenu({ user }: NavbarUserMenuProps) {
             >
               <BookOpen className="h-4 w-4 text-amber-700" />
               {t("myNotebook")}
+            </Link>
+
+            <Link
+              href="/importar"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="flex min-h-[44px] items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 hover:text-zinc-900 sm:min-h-0 sm:text-sm"
+            >
+              <FileInput className="h-4 w-4 text-amber-700" />
+              {t("importRecipe")}
             </Link>
 
             <Link

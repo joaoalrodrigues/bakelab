@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
+import { FileInput } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 import { Link } from "@/i18n/navigation";
 import {
@@ -89,14 +90,26 @@ export default async function NewRecipePage({
 
   if (!cleanForkFrom) {
     return (
-      <FormulaEditor
-        mode="create"
-        userId={user.id}
-        currency={user.currency}
-        userPlan={user.plan}
-        catalogItems={catalogItems}
-        initialContentLocale={locale}
-      />
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/80 bg-amber-50/50 px-4 py-2.5 text-xs text-amber-950">
+          <span>{t("importShortcutHint")}</span>
+          <Link
+            href="/importar"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-semibold text-amber-950 shadow-sm hover:bg-amber-50 sm:min-h-[32px]"
+          >
+            <FileInput className="h-3.5 w-3.5 text-amber-700" />
+            {t("importShortcutButton")}
+          </Link>
+        </div>
+        <FormulaEditor
+          mode="create"
+          userId={user.id}
+          currency={user.currency}
+          userPlan={user.plan}
+          catalogItems={catalogItems}
+          initialContentLocale={locale}
+        />
+      </div>
     );
   }
 

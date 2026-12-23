@@ -492,6 +492,31 @@ export function FormulaBenchView({
             </div>
           </div>
 
+          {(() => {
+            const undefinedHydrationItems = scaledSummary.ingredients.filter(
+              (ing) =>
+                !ing.isPreferment &&
+                ing.hydrationContributionPct === null &&
+                ing.effectiveIngredientType !== "flour" &&
+                ing.effectiveIngredientType !== "salt" &&
+                ing.effectiveIngredientType !== "yeast"
+            );
+            if (undefinedHydrationItems.length === 0) return null;
+            return (
+              <div className="mb-3 flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                <div className="min-w-0">
+                  <p className="font-semibold">{t("partialHydrationTitle")}</p>
+                  <p className="mt-0.5 text-amber-900/90">
+                    {t("partialHydrationDesc", {
+                      items: undefinedHydrationItems.map((i) => i.name).join(", "),
+                    })}
+                  </p>
+                </div>
+              </div>
+            );
+          })()}
+
           <div
             className={`grid grid-cols-2 gap-3 ${
               scaledSummary.hasPreferment ? "sm:grid-cols-4" : "sm:grid-cols-3"

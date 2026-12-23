@@ -1,4 +1,4 @@
-import { BookOpen, Compass, Database, Plus } from "lucide-react";
+import { BookOpen, Compass, Database, FileInput, Plus } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 import { Link } from "@/i18n/navigation";
 import type { AppLocale } from "@/i18n/routing";
@@ -96,6 +96,13 @@ export default async function HomePage({
           >
             <Compass className="h-4 w-4 text-amber-700" />
             {tHome("exploreCommunity")}
+          </Link>
+          <Link
+            href="/importar"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3.5 py-2 text-sm font-medium text-zinc-700 shadow-sm transition-colors hover:bg-stone-50 sm:min-h-0"
+          >
+            <FileInput className="h-4 w-4 text-amber-700" />
+            {tHome("importRecipe")}
           </Link>
           <Link
             href="/recipes/new"

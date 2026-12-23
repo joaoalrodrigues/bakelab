@@ -1716,6 +1716,13 @@
     "errorMissingWeight": "Enter a valid weight (> 0 g) for \"{name}\".",
     "saveError": "Could not save the imported recipe.",
     "savingPrivate": "Saving...",
-    "confirmSavePrivate": "Save as private"
+    "confirmSavePrivate": "Save as private",
+    "urlLabel": "Paste the recipe URL",
+    "urlHint": "We only read structured schema.org/Recipe (JSON-LD) data. If unavailable, you can paste the text while keeping the URL as source.",
+    "urlSecurityNotice": "Safe fetch: public http/https links only, respects robots.txt, sends no cookies or credentials, and never scrapes visual HTML.",
+    "urlNoPhotoNotice": "Third-party photos are never copied. You can add your own photo later in the Bake Diary.",
+    "urlFetchButton": "Fetch recipe",
+    "urlFetching": "Fetching...",
+    "urlFallbackPasteButton": "Paste this recipe's text instead"
   }
 }

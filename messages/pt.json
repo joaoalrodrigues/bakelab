@@ -1716,6 +1716,13 @@
     "errorMissingWeight": "Informe um peso válido (> 0 g) para \"{name}\".",
     "saveError": "Não foi possível salvar a receita importada.",
     "savingPrivate": "Salvando...",
-    "confirmSavePrivate": "Salvar como privada"
+    "confirmSavePrivate": "Salvar como privada",
+    "urlLabel": "Cole o link (URL) da receita",
+    "urlHint": "Lemos apenas dados estruturados schema.org/Recipe (JSON-LD). Se a página não tiver, você pode colar o texto mantendo a URL como fonte.",
+    "urlSecurityNotice": "Busca segura: apenas links públicos http/https, respeitamos robots.txt, não enviamos seus cookies/login e nunca raspamos HTML visual.",
+    "urlNoPhotoNotice": "Fotos de terceiros nunca são copiadas. Você poderá adicionar sua própria foto no Diário de Fornada.",
+    "urlFetchButton": "Buscar receita",
+    "urlFetching": "Buscando...",
+    "urlFallbackPasteButton": "Colar o texto desta receita"
   }
 }

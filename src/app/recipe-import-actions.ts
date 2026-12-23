@@ -13,8 +13,17 @@ import { normalizeGroupName, normalizeIngredientName } from "@/lib/formula";
 import { detectRecipeContentLocale } from "@/lib/language-detect";
 import { formatShortDate } from "@/lib/locale-format";
 import { prisma } from "@/lib/prisma";
+import { extractRecipeFromJsonLdHtml } from "@/lib/recipe-import/jsonld";
 import { parseRecipeText } from "@/lib/recipe-import/parser";
-import { getUserImportQuota } from "@/lib/recipe-import/quota";
+import {
+  checkAndRecordUrlFetchRateLimit,
+  getUserImportQuota,
+} from "@/lib/recipe-import/quota";
+import { checkRobotsTxtAllowsUrl } from "@/lib/recipe-import/robots";
+import {
+  assertSafePublicUrl,
+  safeFetchPublicText,
+} from "@/lib/recipe-import/url-safety";
 import type {
   ImportQuotaStatus,
   ImportSource,
@@ -142,6 +151,200 @@ export async function parseRecipeTextAction(payload: {
     plan: user.plan,
     userCatalogMap,
   });
+
+  return { ok: true, data: draft };
+}
+
+export type UrlFetchErrorCode =
+  | "unauthenticated"
+  | "invalid_url"
+  | "blocked_private_address"
+  | "robots_disallowed"
+  | "rate_limited"
+  | "timeout"
+  | "response_too_large"
+  | "too_many_redirects"
+  | "http_blocked"
+  | "no_structured_data"
+  | "network_error";
+
+export async function fetchRecipeFromUrlAction(payload: {
+  url: string;
+  locale: AppLocale;
+}): Promise<
+  | { ok: true; data: ParsedImportDraft }
+  | { ok: false; code: UrlFetchErrorCode; error: string; intendedUrl: string }
+> {
+  const user = await getCurrentUser();
+  const locale: AppLocale = isAppLocale(payload.locale)
+    ? payload.locale
+    : user?.locale ?? "pt";
+  const rawUrl = (payload.url ?? "").trim();
+
+  if (!user) {
+    return {
+      ok: false,
+      code: "unauthenticated",
+      intendedUrl: rawUrl,
+      error: tErr(
+        locale,
+        "Você precisa estar autenticado para importar receitas por URL.",
+        "You must be signed in to import recipes from a URL."
+      ),
+    };
+  }
+
+  // Validate URL format & block private/internal addresses BEFORE any outbound fetch
+  const safetyCheck = await assertSafePublicUrl(rawUrl);
+  if (!safetyCheck.ok) {
+    if (safetyCheck.code === "blocked_private_address") {
+      return {
+        ok: false,
+        code: "blocked_private_address",
+        intendedUrl: rawUrl,
+        error: tErr(
+          locale,
+          "Por segurança, endereços internos ou privados não podem ser buscados pelo servidor.",
+          "For security reasons, internal or private addresses cannot be fetched by the server."
+        ),
+      };
+    }
+    return {
+      ok: false,
+      code: "invalid_url",
+      intendedUrl: rawUrl,
+      error: tErr(
+        locale,
+        "Informe uma URL pública válida iniciando com http:// ou https://.",
+        "Enter a valid public URL starting with http:// or https://."
+      ),
+    };
+  }
+
+  const cleanUrl = safetyCheck.url.toString();
+
+  // Check per-account hourly rate limit
+  const rateCheck = await checkAndRecordUrlFetchRateLimit(user.id);
+  if (!rateCheck.allowed) {
+    return {
+      ok: false,
+      code: "rate_limited",
+      intendedUrl: cleanUrl,
+      error: tErr(
+        locale,
+        `Você atingiu o limite de ${rateCheck.limit} buscas por URL nesta hora. Aguarde um pouco ou cole o texto da receita.`,
+        `You reached the limit of ${rateCheck.limit} URL fetches this hour. Please wait a bit or paste the recipe text instead.`
+      ),
+    };
+  }
+
+  // Respect robots.txt for the target path
+  const allowedByRobots = await checkRobotsTxtAllowsUrl(cleanUrl);
+  if (!allowedByRobots) {
+    return {
+      ok: false,
+      code: "robots_disallowed",
+      intendedUrl: cleanUrl,
+      error: tErr(
+        locale,
+        "Este site restringe acesso automatizado a esta página (robots.txt). Você pode colar o texto da receita manualmente.",
+        "This website restricts automated access to this page (robots.txt). You can paste the recipe text manually."
+      ),
+    };
+  }
+
+  const fetched = await safeFetchPublicText(cleanUrl);
+  if (!fetched.ok) {
+    const map: Record<typeof fetched.code, string> = {
+      invalid_url: tErr(
+        locale,
+        "URL inválida ou não encontrada.",
+        "Invalid or unreachable URL."
+      ),
+      blocked_private_address: tErr(
+        locale,
+        "Por segurança, bloqueamos um redirecionamento para endereço interno ou privado.",
+        "For security reasons, we blocked a redirect to an internal or private address."
+      ),
+      too_many_redirects: tErr(
+        locale,
+        "O site fez redirecionamentos demais. Tente abrir a página no navegador e colar o texto.",
+        "The site redirected too many times. Open the page in your browser and paste the text instead."
+      ),
+      timeout: tErr(
+        locale,
+        "O site demorou demais para responder. Cole o texto da receita para continuar.",
+        "The website took too long to respond. Paste the recipe text to continue."
+      ),
+      response_too_large: tErr(
+        locale,
+        "A página é muito grande para análise automática. Cole o texto da receita para continuar.",
+        "The page is too large for automatic parsing. Paste the recipe text to continue."
+      ),
+      http_blocked: tErr(
+        locale,
+        "A página bloqueou o acesso automático ou exige login. Cole o texto da receita para continuar.",
+        "The page blocked automated access or requires sign-in. Paste the recipe text to continue."
+      ),
+      network_error: tErr(
+        locale,
+        "Não foi possível acessar a página informada. Verifique a URL ou cole o texto da receita.",
+        "Could not reach the provided page. Check the URL or paste the recipe text instead."
+      ),
+    };
+
+    return {
+      ok: false,
+      code: fetched.code,
+      intendedUrl: fetched.finalUrl || cleanUrl,
+      error: map[fetched.code],
+    };
+  }
+
+  // Load user's PRO catalog if applicable so inference respects active plan
+  const userCatalogMap = new Map<
+    string,
+    {
+      ingredientType?: IngredientType | null;
+      hydrationContributionPct?: number | null;
+    }
+  >();
+  if (isProPlan(user.plan)) {
+    const catalogRows = await prisma.userIngredientPrice.findMany({
+      where: { userId: user.id },
+      select: {
+        normalizedName: true,
+        ingredientType: true,
+        hydrationContributionPct: true,
+      },
+    });
+    for (const row of catalogRows) {
+      userCatalogMap.set(row.normalizedName, {
+        ingredientType: normalizeIngredientType(row.ingredientType),
+        hydrationContributionPct: row.hydrationContributionPct ?? null,
+      });
+    }
+  }
+
+  const draft = extractRecipeFromJsonLdHtml(fetched.body, {
+    finalUrl: fetched.finalUrl,
+    fallbackLocale: locale,
+    plan: user.plan,
+    userCatalogMap,
+  });
+
+  if (!draft) {
+    return {
+      ok: false,
+      code: "no_structured_data",
+      intendedUrl: fetched.finalUrl,
+      error: tErr(
+        locale,
+        "Esta página não possui dados estruturados de receita (schema.org/Recipe). Não fazemos raspagem visual — cole o texto da receita abaixo com a URL já registrada como fonte.",
+        "This page has no structured recipe data (schema.org/Recipe). We don't scrape visual HTML — paste the recipe text below with the URL already saved as source."
+      ),
+    };
+  }
 
   return { ok: true, data: draft };
 }

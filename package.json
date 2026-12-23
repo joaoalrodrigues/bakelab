@@ -18,7 +18,7 @@
     "db:seed": "tsx prisma/seed.ts",
     "db:backfill:i18n": "tsx prisma/backfill-i18n.ts",
     "db:studio": "prisma studio",
-    "test:core": "tsx scripts/check-i18n-keys.ts && tsx src/lib/__tests__/formula.test.ts && tsx src/lib/__tests__/auth.test.ts && tsx src/lib/__tests__/recipe-draft.test.ts && tsx src/lib/__tests__/visibility.test.ts && tsx src/lib/__tests__/bake-log.test.ts && tsx src/lib/__tests__/i18n.test.ts && tsx src/lib/__tests__/pricing.test.ts && tsx src/lib/__tests__/price-impact.test.ts && tsx src/lib/__tests__/production-plan.test.ts && tsx src/lib/__tests__/ddt.test.ts && tsx src/lib/__tests__/qr-svg.test.ts && tsx src/lib/__tests__/storage.test.ts && tsx src/lib/__tests__/export.test.ts && tsx src/lib/__tests__/trending.test.ts"
+    "test:core": "tsx scripts/check-i18n-keys.ts && tsx src/lib/__tests__/formula.test.ts && tsx src/lib/__tests__/auth.test.ts && tsx src/lib/__tests__/recipe-draft.test.ts && tsx src/lib/__tests__/visibility.test.ts && tsx src/lib/__tests__/bake-log.test.ts && tsx src/lib/__tests__/i18n.test.ts && tsx src/lib/__tests__/pricing.test.ts && tsx src/lib/__tests__/price-impact.test.ts && tsx src/lib/__tests__/production-plan.test.ts && tsx src/lib/__tests__/ddt.test.ts && tsx src/lib/__tests__/qr-svg.test.ts && tsx src/lib/__tests__/storage.test.ts && tsx src/lib/__tests__/export.test.ts && tsx src/lib/__tests__/trending.test.ts && tsx src/lib/__tests__/recipe-import-parser.test.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.5.0",

@@ -7,6 +7,7 @@ import {
   BookOpen,
   Check,
   Coins,
+  FileInput,
   GitCommitHorizontal,
   GitFork,
   Globe,
@@ -23,6 +24,7 @@ import {
 import { useLocale, useTranslations } from "next-intl";
 import { Link, useRouter } from "@/i18n/navigation";
 import { buildLocalizedPath, type AppLocale } from "@/i18n/routing";
+import { formatShortDate } from "@/lib/locale-format";
 import { normalizeCategoryKey } from "@/lib/categories";
 import type { AuthUser } from "@/lib/auth";
 import { canUseCostFeatures, canUseProFeatures } from "@/lib/constants";
@@ -635,6 +637,39 @@ export function RecipeWorkspace({
                       @{recipe.forkedFrom.authorUsername}
                     </Link>
                   </>
+                )}
+              </div>
+            )}
+
+            {recipe.importSource && (
+              <div className="mt-2 inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50/70 px-2.5 py-1 text-xs text-amber-950">
+                <FileInput className="h-3.5 w-3.5 shrink-0 text-amber-700" />
+                <span>
+                  {recipe.importSource === "url"
+                    ? t("importedFromUrl")
+                    : recipe.importSource === "backup"
+                      ? t("importedFromBackup")
+                      : t("importedFromText")}
+                </span>
+                {recipe.importSourceAuthor && (
+                  <span className="font-medium">
+                    · {recipe.importSourceAuthor}
+                  </span>
+                )}
+                {recipe.importSourceUrl && (
+                  <a
+                    href={recipe.importSourceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium underline decoration-amber-400 underline-offset-2 hover:text-amber-800"
+                  >
+                    {t("importedSourceLink")}
+                  </a>
+                )}
+                {recipe.importedAt && (
+                  <span className="text-amber-900/80">
+                    · {formatShortDate(recipe.importedAt, locale)}
+                  </span>
                 )}
               </div>
             )}

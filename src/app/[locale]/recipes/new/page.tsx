@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
+import { FileInput } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 import { Link } from "@/i18n/navigation";
 import {
@@ -9,7 +10,9 @@ import {
 } from "@/i18n/routing";
 import { getCurrentUser } from "@/lib/auth";
 import { getUserIngredientCatalog } from "@/lib/catalog-data";
+import { isProPlan } from "@/lib/constants";
 import { formatShortDate } from "@/lib/locale-format";
+import { prisma } from "@/lib/prisma";
 import { getRecipeVersionForEditor } from "@/lib/recipes-data";
 import { FormulaEditor } from "@/components/FormulaEditor";
 
@@ -63,10 +66,10 @@ export default async function NewRecipePage({
 
   const requestedVersionNum = version ? Number(version) : null;
 
-  const [catalogResult, forkResult] = await Promise.all([
-    user.plan === "PRO"
-      ? getUserIngredientCatalog(user.id)
-      : Promise.resolve(null),
+  const isPro = isProPlan(user.plan);
+
+  const [catalogResult, forkResult, privateRecipesCount] = await Promise.all([
+    isPro ? getUserIngredientCatalog(user.id) : Promise.resolve(null),
     cleanForkFrom
       ? getRecipeVersionForEditor(
           cleanForkFrom,
@@ -75,6 +78,11 @@ export default async function NewRecipePage({
             ? requestedVersionNum
             : null
         )
+      : Promise.resolve(null),
+    !isPro
+      ? prisma.recipe.count({
+          where: { authorId: user.id, isPublic: false },
+        })
       : Promise.resolve(null),
   ]);
 
@@ -89,14 +97,32 @@ export default async function NewRecipePage({
 
   if (!cleanForkFrom) {
     return (
-      <FormulaEditor
-        mode="create"
-        userId={user.id}
-        currency={user.currency}
-        userPlan={user.plan}
-        catalogItems={catalogItems}
-        initialContentLocale={locale}
-      />
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/80 bg-amber-50/50 px-4 py-2.5 text-xs text-amber-950">
+          <span>{t("importShortcutHint")}</span>
+          <Link
+            href="/importar"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-semibold text-amber-950 shadow-sm hover:bg-amber-50 sm:min-h-[32px]"
+          >
+            <FileInput className="h-3.5 w-3.5 text-amber-700" />
+            <span>{t("importShortcutButton")}</span>
+            {!isPro && (
+              <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-900">
+                {tCommon("pro")}
+              </span>
+            )}
+          </Link>
+        </div>
+        <FormulaEditor
+          mode="create"
+          userId={user.id}
+          currency={user.currency}
+          userPlan={user.plan}
+          privateRecipesCount={privateRecipesCount}
+          catalogItems={catalogItems}
+          initialContentLocale={locale}
+        />
+      </div>
     );
   }
 
@@ -141,6 +167,7 @@ export default async function NewRecipePage({
       userId={user.id}
       currency={user.currency}
       userPlan={user.plan}
+      privateRecipesCount={privateRecipesCount}
       catalogItems={catalogItems}
       initialTitle={t("forkCopyTitle", { title: recipe.title })}
       initialCategory={recipe.category}

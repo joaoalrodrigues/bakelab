@@ -5,9 +5,11 @@ import {
   BookOpen,
   ChevronDown,
   ClipboardList,
+  FileInput,
   LogOut,
   Package,
   Settings,
+  Sparkles,
   User,
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
@@ -79,7 +81,7 @@ export function NavbarUserMenu({ user }: NavbarUserMenuProps) {
         <div
           role="menu"
           aria-label={t("menuAria")}
-          className="absolute right-0 z-40 mt-1.5 w-56 rounded-xl border border-stone-200 bg-white py-1.5 shadow-lg"
+          className="absolute right-0 z-40 mt-1.5 w-64 max-w-[calc(100vw-1rem)] rounded-xl border border-stone-200 bg-white py-1.5 shadow-lg"
         >
           <Link
             href={{ pathname: "/perfil/[username]", params: { username: user.username } }}
@@ -100,62 +102,75 @@ export function NavbarUserMenu({ user }: NavbarUserMenuProps) {
               href={{ pathname: "/perfil/[username]", params: { username: user.username } }}
               role="menuitem"
               onClick={() => setOpen(false)}
-              className="flex min-h-[44px] items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 hover:text-zinc-900 sm:min-h-0 sm:text-sm"
+              className="flex min-h-[44px] items-center gap-2.5 whitespace-nowrap px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 hover:text-zinc-900 sm:min-h-0 sm:text-sm"
             >
-              <User className="h-4 w-4 text-amber-700" />
-              {t("myProfile")}
+              <User className="h-4 w-4 shrink-0 text-amber-700" />
+              <span className="truncate">{t("myProfile")}</span>
             </Link>
 
             <Link
               href="/"
               role="menuitem"
               onClick={() => setOpen(false)}
-              className="flex min-h-[44px] items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 hover:text-zinc-900 sm:min-h-0 sm:text-sm"
+              className="flex min-h-[44px] items-center gap-2.5 whitespace-nowrap px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 hover:text-zinc-900 sm:min-h-0 sm:text-sm"
             >
-              <BookOpen className="h-4 w-4 text-amber-700" />
-              {t("myNotebook")}
+              <BookOpen className="h-4 w-4 shrink-0 text-amber-700" />
+              <span className="truncate">{t("myNotebook")}</span>
+            </Link>
+          </div>
+
+          <div className="my-1 border-t border-stone-100" />
+
+          <div className="py-1">
+            <div className="flex items-center justify-between gap-2 px-3.5 pb-1 pt-1.5">
+              <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-amber-800">
+                <Sparkles className="h-3 w-3 text-amber-600" />
+                {t("proToolsHeader")}
+              </span>
+            </div>
+
+            <Link
+              href="/importar"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="flex min-h-[44px] items-center gap-2.5 whitespace-nowrap px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 hover:text-zinc-900 sm:min-h-0 sm:text-sm"
+            >
+              <FileInput className="h-4 w-4 shrink-0 text-amber-700" />
+              <span className="truncate">{t("importRecipe")}</span>
             </Link>
 
             <Link
               href="/insumos"
               role="menuitem"
               onClick={() => setOpen(false)}
-              className="flex min-h-[44px] items-center justify-between gap-2 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 hover:text-zinc-900 sm:min-h-0 sm:text-sm"
+              className="flex min-h-[44px] items-center gap-2.5 whitespace-nowrap px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 hover:text-zinc-900 sm:min-h-0 sm:text-sm"
             >
-              <span className="flex items-center gap-2.5">
-                <Package className="h-4 w-4 text-amber-700" />
-                {t("myIngredients")}
-              </span>
-              {user.plan === "PRO" && (
-                <span className="rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-900">
-                  {tCommon("pro")}
-                </span>
-              )}
+              <Package className="h-4 w-4 shrink-0 text-amber-700" />
+              <span className="truncate">{t("myIngredients")}</span>
             </Link>
 
             <Link
               href="/planejador"
               role="menuitem"
               onClick={() => setOpen(false)}
-              className="flex min-h-[44px] items-center justify-between gap-2 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 hover:text-zinc-900 sm:min-h-0 sm:text-sm"
+              className="flex min-h-[44px] items-center gap-2.5 whitespace-nowrap px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 hover:text-zinc-900 sm:min-h-0 sm:text-sm"
             >
-              <span className="flex items-center gap-2.5">
-                <ClipboardList className="h-4 w-4 text-amber-700" />
-                {t("planner")}
-              </span>
-              <span className="rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-900">
-                {tCommon("pro")}
-              </span>
+              <ClipboardList className="h-4 w-4 shrink-0 text-amber-700" />
+              <span className="truncate">{t("planner")}</span>
             </Link>
+          </div>
 
+          <div className="my-1 border-t border-stone-100" />
+
+          <div className="py-1">
             <Link
               href="/conta"
               role="menuitem"
               onClick={() => setOpen(false)}
-              className="flex min-h-[44px] items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 hover:text-zinc-900 sm:min-h-0 sm:text-sm"
+              className="flex min-h-[44px] items-center gap-2.5 whitespace-nowrap px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-50 hover:text-zinc-900 sm:min-h-0 sm:text-sm"
             >
-              <Settings className="h-4 w-4 text-amber-700" />
-              {t("accountSettings")}
+              <Settings className="h-4 w-4 shrink-0 text-amber-700" />
+              <span className="truncate">{t("accountSettings")}</span>
             </Link>
           </div>
 
@@ -165,10 +180,10 @@ export function NavbarUserMenu({ user }: NavbarUserMenuProps) {
             <button
               type="submit"
               role="menuitem"
-              className="flex min-h-[44px] w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-rose-700 transition-colors hover:bg-rose-50 sm:min-h-0 sm:text-sm"
+              className="flex min-h-[44px] w-full items-center gap-2.5 whitespace-nowrap px-3.5 py-2 text-left text-xs font-medium text-rose-700 transition-colors hover:bg-rose-50 sm:min-h-0 sm:text-sm"
             >
-              <LogOut className="h-4 w-4" />
-              {t("logout")}
+              <LogOut className="h-4 w-4 shrink-0" />
+              <span className="truncate">{t("logout")}</span>
             </button>
           </form>
         </div>

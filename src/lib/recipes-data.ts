@@ -79,6 +79,10 @@ export interface RecipeDetailData {
   authorCurrency: CurrencyCode;
   authorPlan: UserPlan;
   economics: RecipeEconomicsFields | null;
+  importSource: string | null;
+  importSourceUrl: string | null;
+  importSourceAuthor: string | null;
+  importedAt: string | null;
   title: string;
   category: string;
   contentLocale: AppLocale;
@@ -924,6 +928,10 @@ export async function getRecipeById(
             salePricePerUnit: row.salePricePerUnit ?? null,
           }
         : null,
+      importSource: row.importSource ?? null,
+      importSourceUrl: row.importSourceUrl ?? null,
+      importSourceAuthor: row.importSourceAuthor ?? null,
+      importedAt: row.importedAt ? row.importedAt.toISOString() : null,
       title: row.title,
       category: row.category,
       contentLocale: normalizeAppLocale(row.contentLocale, "pt"),

@@ -30,7 +30,9 @@ function tErr(locale: AppLocale, pt: string, en: string): string {
 }
 import {
   canUseCostFeatures,
+  FREE_MAX_PRIVATE_RECIPES,
   isDemoPlanSwitcherEnabled,
+  isProPlan,
   normalizeIngredientType,
   normalizePercentageBaseMode,
   normalizePrefermentType,
@@ -522,6 +524,15 @@ export async function createRecipeAction(
 
   try {
     const created = await prisma.$transaction(async (tx) => {
+      if (!Boolean(payload.isPublic) && !isProPlan(user.plan)) {
+        const privateCount = await tx.recipe.count({
+          where: { authorId: user.id, isPublic: false },
+        });
+        if (privateCount >= FREE_MAX_PRIVATE_RECIPES) {
+          throw new Error("PRIVATE_RECIPE_LIMIT_REACHED");
+        }
+      }
+
       if (cleanForkedFromId) {
         const source = await tx.recipe.findUnique({
           where: { id: cleanForkedFromId },
@@ -581,6 +592,16 @@ export async function createRecipeAction(
       data: { recipeId: created.id, versionNumber: 1 },
     };
   } catch (err) {
+    if (err instanceof Error && err.message === "PRIVATE_RECIPE_LIMIT_REACHED") {
+      return {
+        ok: false,
+        error: tErr(
+          locale,
+          `O plano gratuito permite no máximo ${FREE_MAX_PRIVATE_RECIPES} receitas privadas. Salve como pública ou faça upgrade para o PRO para receitas privadas ilimitadas.`,
+          `The Free plan allows up to ${FREE_MAX_PRIVATE_RECIPES} private recipes. Save as public or upgrade to PRO for unlimited private recipes.`
+        ),
+      };
+    }
     if (err instanceof Error && err.message === "FORK_SOURCE_INVALID") {
       return {
         ok: false,
@@ -668,6 +689,20 @@ export async function commitNewVersionAction(
         throw new Error("FORBIDDEN");
       }
 
+      if (
+        typeof payload.isPublic === "boolean" &&
+        !payload.isPublic &&
+        existing.isPublic &&
+        !isProPlan(user.plan)
+      ) {
+        const privateCount = await tx.recipe.count({
+          where: { authorId: user.id, isPublic: false },
+        });
+        if (privateCount >= FREE_MAX_PRIVATE_RECIPES) {
+          throw new Error("PRIVATE_RECIPE_LIMIT_REACHED");
+        }
+      }
+
       const latestVersion = existing.versions[0];
       const latestNum =
         latestVersion?.versionNumber ?? existing.currentVersionNumber;
@@ -722,6 +757,16 @@ export async function commitNewVersionAction(
     revalidatePath("/", "layout");
     return { ok: true, data: result };
   } catch (err) {
+    if (err instanceof Error && err.message === "PRIVATE_RECIPE_LIMIT_REACHED") {
+      return {
+        ok: false,
+        error: tErr(
+          locale,
+          `O plano gratuito permite no máximo ${FREE_MAX_PRIVATE_RECIPES} receitas privadas. Mantenha como pública ou faça upgrade para o PRO.`,
+          `The Free plan allows up to ${FREE_MAX_PRIVATE_RECIPES} private recipes. Keep it public or upgrade to PRO.`
+        ),
+      };
+    }
     if (err instanceof Error && err.message === "RECIPE_NOT_FOUND") {
       return {
         ok: false,
@@ -1637,7 +1682,7 @@ export async function updateRecipeVisibilityAction(
   try {
     const existing = await prisma.recipe.findUnique({
       where: { id: recipeId },
-      select: { authorId: true },
+      select: { authorId: true, isPublic: true },
     });
 
     if (!existing) {
@@ -1656,6 +1701,22 @@ export async function updateRecipeVisibilityAction(
           "Only the formula author can change visibility."
         ),
       };
+    }
+
+    if (!Boolean(isPublic) && existing.isPublic && !isProPlan(user.plan)) {
+      const privateCount = await prisma.recipe.count({
+        where: { authorId: user.id, isPublic: false },
+      });
+      if (privateCount >= FREE_MAX_PRIVATE_RECIPES) {
+        return {
+          ok: false,
+          error: tErr(
+            locale,
+            `Você atingiu o limite de ${FREE_MAX_PRIVATE_RECIPES} receitas privadas no plano gratuito. Publique uma receita existente ou faça upgrade para o PRO.`,
+            `You reached the limit of ${FREE_MAX_PRIVATE_RECIPES} private recipes on the Free plan. Publish an existing recipe or upgrade to PRO.`
+          ),
+        };
+      }
     }
 
     const updated = await prisma.recipe.update({
@@ -2021,6 +2082,16 @@ export async function updateRecipePricesAction(
 
     return { ok: true };
   } catch (err) {
+    if (err instanceof Error && err.message === "PRIVATE_RECIPE_LIMIT_REACHED") {
+      return {
+        ok: false,
+        error: tErr(
+          locale,
+          `O plano gratuito permite no máximo ${FREE_MAX_PRIVATE_RECIPES} receitas privadas. Mantenha como pública ou faça upgrade para o PRO.`,
+          `The Free plan allows up to ${FREE_MAX_PRIVATE_RECIPES} private recipes. Keep it public or upgrade to PRO.`
+        ),
+      };
+    }
     if (err instanceof Error && err.message === "RECIPE_NOT_FOUND") {
       return {
         ok: false,

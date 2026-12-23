@@ -1,7 +1,20 @@
 import assert from "node:assert/strict";
+import {
+  FREE_MAX_PRIVATE_RECIPES,
+  FREE_MONTHLY_IMPORT_LIMIT,
+  PLAN_LIMITS,
+} from "../constants";
 import { canViewRecipe, canViewRecipeCosts } from "../recipes-data";
 
 function run() {
+  // Plan limits invariants
+  assert.equal(FREE_MONTHLY_IMPORT_LIMIT, 0);
+  assert.equal(FREE_MAX_PRIVATE_RECIPES, 5);
+  assert.equal(PLAN_LIMITS.FREE.maxImportsPerMonth, 0);
+  assert.equal(PLAN_LIMITS.FREE.maxPrivateRecipes, 5);
+  assert.equal(PLAN_LIMITS.PRO.maxImportsPerMonth, null);
+  assert.equal(PLAN_LIMITS.PRO.maxPrivateRecipes, null);
+
   // Public recipes are visible to visitors, other users, and owners
   assert.equal(canViewRecipe({ isPublic: true, authorId: "u1" }, null), true);
   assert.equal(canViewRecipe({ isPublic: true, authorId: "u1" }, "u2"), true);

@@ -1,8 +1,9 @@
-import { BookOpen, Database, FileInput, Plus } from "lucide-react";
+import { BookOpen, Database, FileInput, Lock, Plus, Sparkles } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 import { Link } from "@/i18n/navigation";
 import type { AppLocale } from "@/i18n/routing";
 import { getCurrentUser } from "@/lib/auth";
+import { FREE_MAX_PRIVATE_RECIPES, isProPlan } from "@/lib/constants";
 import { getDashboardRecipes } from "@/lib/recipes-data";
 import { RecipeDashboard } from "@/components/RecipeDashboard";
 import { LandingPage } from "@/components/LandingPage";
@@ -63,6 +64,15 @@ export default async function HomePage({
     );
   }
 
+  const isPro = isProPlan(user.plan);
+  const privateRecipesCount = recipes.filter((r) => !r.isPublic).length;
+  const isPrivateLimitReached =
+    !isPro && privateRecipesCount >= FREE_MAX_PRIVATE_RECIPES;
+  const privateUsagePct = Math.min(
+    100,
+    Math.round((privateRecipesCount / FREE_MAX_PRIVATE_RECIPES) * 100)
+  );
+
   return (
     <div className="space-y-6">
       {/* Authenticated Dashboard Header */}
@@ -98,6 +108,11 @@ export default async function HomePage({
           >
             <FileInput className="h-4 w-4 shrink-0 text-amber-700" />
             <span>{tHome("importRecipe")}</span>
+            {!isPro && (
+              <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-900">
+                {tCommon("pro")}
+              </span>
+            )}
           </Link>
           <Link
             href="/recipes/new"
@@ -108,6 +123,50 @@ export default async function HomePage({
           </Link>
         </div>
       </div>
+
+      {!isPro && (
+        <div
+          className={`flex flex-col gap-2.5 rounded-xl border px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between ${
+            isPrivateLimitReached
+              ? "border-amber-300 bg-amber-50/80 text-amber-950"
+              : "border-stone-200 bg-white text-zinc-700"
+          }`}
+        >
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+            <Lock
+              className={`h-4 w-4 shrink-0 ${
+                isPrivateLimitReached ? "text-amber-700" : "text-zinc-500"
+              }`}
+            />
+            <span className="font-semibold tabular-nums">
+              {tHome("privateQuotaLabel", {
+                used: privateRecipesCount,
+                limit: FREE_MAX_PRIVATE_RECIPES,
+              })}
+            </span>
+            <div className="h-1.5 w-24 overflow-hidden rounded-full bg-stone-200/90">
+              <div
+                className={`h-full rounded-full transition-all ${
+                  isPrivateLimitReached ? "bg-amber-600" : "bg-zinc-700"
+                }`}
+                style={{ width: `${privateUsagePct}%` }}
+              />
+            </div>
+            <span className="text-[11px] opacity-85">
+              {isPrivateLimitReached
+                ? tHome("privateQuotaLimitReached")
+                : tHome("privateQuotaPublicUnlimited")}
+            </span>
+          </div>
+          <Link
+            href="/conta"
+            className="inline-flex min-h-[36px] shrink-0 items-center gap-1 self-start font-semibold text-amber-900 hover:underline sm:min-h-0 sm:self-auto"
+          >
+            <Sparkles className="h-3.5 w-3.5 text-amber-700" />
+            <span>{tHome("privateQuotaUpgrade")}</span>
+          </Link>
+        </div>
+      )}
 
       {dbBanner}
 

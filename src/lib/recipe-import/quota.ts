@@ -43,7 +43,7 @@ export async function getUserImportQuota(
     usedThisMonth,
     monthlyLimit: FREE_MONTHLY_IMPORT_LIMIT,
     remaining,
-    canImport: remaining > 0,
+    canImport: FREE_MONTHLY_IMPORT_LIMIT > 0 && remaining > 0,
   };
 }
 

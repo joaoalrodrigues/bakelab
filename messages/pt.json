@@ -87,7 +87,8 @@
     "loggingOut": "Saindo...",
     "languageLabel": "Idioma",
     "planner": "Planejador de Produção",
-    "importRecipe": "Importar receita"
+    "importRecipe": "Importar receita",
+    "proToolsHeader": "Ferramentas PRO"
   },
   "categories": {
     "breads": "Pães",
@@ -200,7 +201,7 @@
     "landingFreeTitle": "Gratuito",
     "landingFreeTagline": "Para padeiros caseiros, estudantes e comunidade",
     "landingFreeBadge": "Grátis para sempre",
-    "landingFreeItem1": "Fórmulas públicas e privadas com Porcentagem do Padeiro, grupos e pré-fermentos",
+    "landingFreeItem1": "Até 5 fórmulas privadas e públicas ilimitadas com Porcentagem do Padeiro, grupos e pré-fermentos",
     "landingFreeItem2": "Hidratação total/final e escala por peso, unidades ou multiplicador",
     "landingFreeItem3": "Histórico de revisões (v1, v2, v3) com comparativo lado a lado",
     "landingFreeItem4": "Diário de Fornada estruturado com 1 foto por registro",
@@ -219,7 +220,7 @@
     "landingProPillarLabTitle": "Laboratório",
     "landingProPillarLab1": "Calculadora DDT (temperatura ideal da água com fator de fricção)",
     "landingProPillarLab2": "Até 6 fotos em alta resolução por fornada com galeria no Diário",
-    "landingProPillarLab3": "Exportação CSV/JSON de receitas, insumos e backup completo",
+    "landingProPillarLab3": "Importação de receitas (texto, URL e backup JSON) e exportação CSV/JSON completa",
     "landingProPrivacyNote": "Custos, margens e insumos são sempre privados e visíveis apenas para você.",
     "landingProCta": "Começar grátis e testar o PRO",
     "landingFeaturedTitle": "Fórmulas publicadas por outros padeiros",
@@ -229,7 +230,11 @@
     "landingVersionTooltip": "Versão atual da fórmula: v{version}",
     "landingVersionBadge": "Versão",
     "landingItemsCount": "{count, plural, =0 {0 itens} one {# item} other {# itens}}",
-    "importRecipe": "Importar receita"
+    "importRecipe": "Importar receita",
+    "privateQuotaLabel": "Receitas privadas: {used} / {limit}",
+    "privateQuotaLimitReached": "Limite do plano gratuito atingido. Novas receitas devem ser públicas ou faça upgrade para o PRO.",
+    "privateQuotaPublicUnlimited": "Receitas públicas são ilimitadas no plano gratuito.",
+    "privateQuotaUpgrade": "Ver plano PRO"
   },
   "explore": {
     "metaTitle": "Explorar fórmulas",
@@ -339,8 +344,8 @@
     "planTitle": "Plano da Conta",
     "planDescDemo": "Compare o fluxo essencial (Gratuito) e os recursos de Custos & Catálogo Meus Insumos (PRO).",
     "planDesc": "Seu plano atual no FornoLab.",
-    "planProInfo": "Seu plano PRO inclui cálculo de custos por receita/unidade e o catálogo global Meus Insumos sincronizado.",
-    "planFreeInfo": "Seu plano Gratuito inclui fórmulas com Porcentagem do Padeiro, Rendimento, Grupos, Escala de bancada e Histórico.",
+    "planProInfo": "Seu plano PRO inclui receitas privadas ilimitadas, Importação de receitas, cálculo de custos por receita/unidade e catálogo global Meus Insumos sincronizado.",
+    "planFreeInfo": "Seu plano Gratuito inclui até 5 receitas privadas, públicas ilimitadas, Porcentagem do Padeiro, Rendimento, Grupos, Escala e Histórico.",
     "openIngredients": "Abrir Meus Insumos",
     "currencyTitle": "Moeda & Custo das Fórmulas",
     "currencyDesc": "Define o símbolo usado nos preços por kg e no cálculo de custo das suas receitas. Os valores são formatados no idioma atual sem conversão.",
@@ -360,16 +365,18 @@
     "editAvatarHint": "Para editar sua foto de perfil ou bio pública, acesse seu perfil.",
     "editAvatarLink": "Editar foto e bio →",
     "planFreeLabel": "Gratuito (FREE)",
-    "planFreeDesc": "Fórmulas com Porcentagem do Padeiro, Rendimento, Grupos de ingredientes, Escala de bancada, Histórico e Diário de Fornada.",
+    "planFreeDesc": "Até 5 receitas privadas e públicas ilimitadas, com Porcentagem do Padeiro, Rendimento, Grupos, Escala, Histórico e Diário de Fornada.",
     "planProLabel": "PRO",
-    "planProDesc": "Tudo do Gratuito + Custos & Precificação (preço/kg, custo por fornada e por unidade) e catálogo Meus Insumos sincronizado em todas as receitas.",
+    "planProDesc": "Tudo do Gratuito + receitas privadas ilimitadas, Importação de receitas (texto, URL e JSON), Custos & Precificação e catálogo Meus Insumos sincronizado.",
     "planActiveBadge": "Ativo",
     "planDemoHint": "Seletor temporário de demonstração para testar os modos Gratuito e PRO antes da integração de pagamentos.",
     "planGoIngredients": "Ir para Meus Insumos",
     "planSwitchError": "Não foi possível alterar o plano.",
     "planSwitchProSuccess": "Plano PRO ativado para testes! Precificação de receitas e catálogo global Meus Insumos liberados.",
     "planSwitchFreeSuccess": "Plano Gratuito ativado. Fórmulas com rendimento, grupos e escala continuam disponíveis.",
-    "planSwitchSuccess": "Plano atualizado para {plan}."
+    "planSwitchSuccess": "Plano atualizado para {plan}.",
+    "privateLimitHint": "Limite do plano gratuito: até {limit} receitas privadas (públicas ilimitadas).",
+    "privateLimitReached": "Limite de {limit} receitas privadas atingido. Publique uma receita existente ou ative o PRO para ilimitadas."
   },
   "auth": {
     "loginMetaTitle": "Entrar",
@@ -867,8 +874,11 @@
     "tabWrite": "Escrever",
     "tabPreview": "Pré-visualizar",
     "methodPlaceholder": "Descreva autólise, temperatura da água, séries de dobras, fermentação fria e cocção...",
-    "importShortcutHint": "Já tem a receita anotada? Cole o texto inteiro e revise cada ingrediente antes de salvar.",
-    "importShortcutButton": "Importar receita"
+    "importShortcutHint": "Recurso PRO: já tem a receita anotada? Cole o texto, importe por URL ou envie um backup JSON.",
+    "importShortcutButton": "Importar receita",
+    "privateQuotaCounter": "{used} / {limit} privadas",
+    "privateQuotaLimitHint": "Você atingiu o limite de {limit} receitas privadas do plano gratuito. Altere para Pública ou faça upgrade para o PRO.",
+    "privateQuotaUpgradeLink": "Fazer upgrade"
   },
   "legal": {
     "termsMetaTitle": "Termos de Uso",
@@ -1646,10 +1656,10 @@
     "quotaProUnlimited": "Plano PRO: importações ilimitadas.",
     "importedBornPrivateShort": "Toda importação nasce privada",
     "quotaFreeRemaining": "{used} de {limit} importações usadas este mês (plano gratuito).",
-    "quotaFreeExhaustedTitle": "Limite gratuito atingido ({limit}/mês).",
-    "quotaFreeExhaustedDesc": "Faça upgrade para o PRO para importações ilimitadas ou continue criando receitas manualmente de graça.",
+    "quotaFreeExhaustedTitle": "Importação disponível apenas no plano PRO.",
+    "quotaFreeExhaustedDesc": "Faça upgrade para o PRO para importar receitas por texto, URL ou backup JSON. O cadastro manual continua gratuito.",
     "quotaCancelFreeHint": "Cancelar na revisão não cria receita nem consome sua cota mensal.",
-    "quotaExceededError": "Você atingiu o limite gratuito de {limit} importações neste mês. Faça upgrade para o PRO ou cadastre manualmente.",
+    "quotaExceededError": "A importação de receitas está disponível apenas no plano PRO. Faça upgrade ou cadastre manualmente.",
     "manualCreateLink": "Cadastrar manualmente",
     "pasteLabel": "Cole o texto da receita",
     "pasteHint": "Inclua título, rendimento, seções (ex.: Massa:, Cobertura:), ingredientes e modo de preparo. Suporta português e inglês.",
@@ -1743,6 +1753,13 @@
     "backupColAction": "Revisão",
     "backupCopiesPrivateNote": "Todas as receitas selecionadas serão criadas como novas cópias privadas com fonte \"backup JSON\".",
     "backupImportSelectedButton": "Importar {count} como privada(s)",
-    "backupImportSuccess": "{count, plural, one {# receita importada como privada!} other {# receitas importadas como privadas!}}"
+    "backupImportSuccess": "{count, plural, one {# receita importada como privada!} other {# receitas importadas como privadas!}}",
+    "lockedTitle": "Importação de receitas exclusiva do plano PRO",
+    "lockedDesc": "Traga fórmulas externas para o FornoLab com revisão linha a linha antes de salvar. O cadastro manual continua gratuito e completo.",
+    "lockedFeature1": "Colar texto em português ou inglês com conversão curada para gramas e aviso de dúvida",
+    "lockedFeature2": "Importar por URL lendo dados estruturados schema.org/Recipe (sem copiar fotos de terceiros)",
+    "lockedFeature3": "Importar backup JSON com prévia e detecção de duplicadas (sem sobrescrever receitas)",
+    "upgradeCta": "Ativar / ver plano PRO",
+    "createManuallyCta": "Criar fórmula manualmente"
   }
 }

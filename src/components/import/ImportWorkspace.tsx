@@ -100,7 +100,7 @@ export function ImportWorkspace({
     setError(null);
 
     if (!quota.canImport) {
-      setError(t("quotaExceededError", { limit: quota.monthlyLimit ?? 3 }));
+      setError(t("quotaExceededError", { limit: quota.monthlyLimit ?? 0 }));
       return;
     }
 
@@ -126,7 +126,7 @@ export function ImportWorkspace({
     setUrlFallbackOffer(null);
 
     if (!quota.canImport) {
-      setError(t("quotaExceededError", { limit: quota.monthlyLimit ?? 3 }));
+      setError(t("quotaExceededError", { limit: quota.monthlyLimit ?? 0 }));
       return;
     }
 
@@ -278,10 +278,10 @@ export function ImportWorkspace({
               {quota.canImport
                 ? t("quotaFreeRemaining", {
                     used: quota.usedThisMonth,
-                    limit: quota.monthlyLimit ?? 3,
+                    limit: quota.monthlyLimit ?? 0,
                   })
                 : t("quotaFreeExhaustedTitle", {
-                    limit: quota.monthlyLimit ?? 3,
+                    limit: quota.monthlyLimit ?? 0,
                   })}
             </p>
             <p className="text-zinc-600">

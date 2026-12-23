@@ -20,7 +20,11 @@ import {
   type AppLocale,
 } from "@/i18n/routing";
 import { getCurrentUser } from "@/lib/auth";
-import { isDemoPlanSwitcherEnabled } from "@/lib/constants";
+import {
+  FREE_MAX_PRIVATE_RECIPES,
+  isDemoPlanSwitcherEnabled,
+  isProPlan,
+} from "@/lib/constants";
 import { formatLongDate } from "@/lib/locale-format";
 import { getPrivateAccountDetails } from "@/lib/profile-data";
 import { CurrencySettingsForm } from "@/components/CurrencySettingsForm";
@@ -301,23 +305,66 @@ export default async function AccountSettingsPage({
         </div>
 
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <div className="flex items-center justify-between rounded-xl border border-stone-200 bg-stone-50/70 p-4">
-            <div className="flex items-center gap-2.5">
-              <span className="flex h-9 w-9 items-center justify-center rounded-lg border border-stone-200 bg-white text-zinc-700">
-                <Lock className="h-4 w-4" />
+          <div
+            className={`rounded-xl border p-4 ${
+              !isProPlan(account.plan) &&
+              account.privateRecipesCount >= FREE_MAX_PRIVATE_RECIPES
+                ? "border-amber-300 bg-amber-50/70"
+                : "border-stone-200 bg-stone-50/70"
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-stone-200 bg-white text-zinc-700">
+                  <Lock className="h-4 w-4" />
+                </span>
+                <div>
+                  <p className="text-xs font-semibold text-zinc-900">
+                    {tCommon("privatePlural")}
+                  </p>
+                  <p className="text-[11px] text-zinc-500">
+                    {t("privateRecipesDesc")}
+                  </p>
+                </div>
+              </div>
+              <span className="shrink-0 font-mono text-xl font-bold text-zinc-900 tabular-nums">
+                {isProPlan(account.plan)
+                  ? account.privateRecipesCount
+                  : `${account.privateRecipesCount} / ${FREE_MAX_PRIVATE_RECIPES}`}
               </span>
-              <div>
-                <p className="text-xs font-semibold text-zinc-900">
-                  {tCommon("privatePlural")}
-                </p>
-                <p className="text-[11px] text-zinc-500">
-                  {t("privateRecipesDesc")}
+            </div>
+            {!isProPlan(account.plan) && (
+              <div className="mt-3 space-y-1.5">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-200/90">
+                  <div
+                    className={`h-full rounded-full ${
+                      account.privateRecipesCount >= FREE_MAX_PRIVATE_RECIPES
+                        ? "bg-amber-600"
+                        : "bg-zinc-700"
+                    }`}
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round(
+                          (account.privateRecipesCount /
+                            FREE_MAX_PRIVATE_RECIPES) *
+                            100
+                        )
+                      )}%`,
+                    }}
+                  />
+                </div>
+                <p className="text-[11px] text-zinc-600">
+                  {account.privateRecipesCount >= FREE_MAX_PRIVATE_RECIPES
+                    ? t("privateLimitReached", {
+                        limit: FREE_MAX_PRIVATE_RECIPES,
+                      })
+                    : t("privateLimitHint", {
+                        limit: FREE_MAX_PRIVATE_RECIPES,
+                      })}
                 </p>
               </div>
-            </div>
-            <span className="font-mono text-xl font-bold text-zinc-900 tabular-nums">
-              {account.privateRecipesCount}
-            </span>
+            )}
           </div>
 
           <div className="flex items-center justify-between rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-4">

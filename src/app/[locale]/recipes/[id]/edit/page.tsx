@@ -10,6 +10,8 @@ import {
 } from "@/i18n/routing";
 import { getCurrentUser } from "@/lib/auth";
 import { getUserIngredientCatalog } from "@/lib/catalog-data";
+import { isProPlan } from "@/lib/constants";
+import { prisma } from "@/lib/prisma";
 import { getRecipeVersionForEditor } from "@/lib/recipes-data";
 import { FormulaEditor } from "@/components/FormulaEditor";
 
@@ -52,18 +54,24 @@ export default async function EditRecipePage({
 
   const parsedFromVersion = fromVersion ? Number(fromVersion) : null;
 
-  const [{ status, recipe }, catalogResult] = await Promise.all([
-    getRecipeVersionForEditor(
-      id,
-      user.id,
-      parsedFromVersion && Number.isFinite(parsedFromVersion)
-        ? parsedFromVersion
-        : null
-    ),
-    user.plan === "PRO"
-      ? getUserIngredientCatalog(user.id)
-      : Promise.resolve(null),
-  ]);
+  const isPro = isProPlan(user.plan);
+
+  const [{ status, recipe }, catalogResult, privateRecipesCount] =
+    await Promise.all([
+      getRecipeVersionForEditor(
+        id,
+        user.id,
+        parsedFromVersion && Number.isFinite(parsedFromVersion)
+          ? parsedFromVersion
+          : null
+      ),
+      isPro ? getUserIngredientCatalog(user.id) : Promise.resolve(null),
+      !isPro
+        ? prisma.recipe.count({
+            where: { authorId: user.id, isPublic: false },
+          })
+        : Promise.resolve(null),
+    ]);
 
   if (!status.ready) {
     return (
@@ -131,6 +139,7 @@ export default async function EditRecipePage({
       userId={user.id}
       currency={user.currency}
       userPlan={user.plan}
+      privateRecipesCount={privateRecipesCount}
       catalogItems={catalogItems}
       recipeId={recipe.id}
       currentVersionNumber={recipe.currentVersionNumber}

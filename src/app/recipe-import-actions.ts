@@ -4,7 +4,6 @@ import { revalidatePath } from "next/cache";
 import { getCurrentUser } from "@/lib/auth";
 import { toStoredCategory } from "@/lib/categories";
 import {
-  FREE_MONTHLY_IMPORT_LIMIT,
   isProPlan,
   normalizeIngredientType,
   type IngredientType,
@@ -92,6 +91,17 @@ export async function parseRecipeTextAction(payload: {
         locale,
         "Você precisa estar autenticado para importar receitas.",
         "You must be signed in to import recipes."
+      ),
+    };
+  }
+
+  if (!isProPlan(user.plan)) {
+    return {
+      ok: false,
+      error: tErr(
+        locale,
+        "A importação de receitas está disponível apenas no plano PRO.",
+        "Recipe import is available exclusively on the PRO plan."
       ),
     };
   }
@@ -194,6 +204,19 @@ export async function fetchRecipeFromUrlAction(payload: {
         locale,
         "Você precisa estar autenticado para importar receitas por URL.",
         "You must be signed in to import recipes from a URL."
+      ),
+    };
+  }
+
+  if (!isProPlan(user.plan)) {
+    return {
+      ok: false,
+      code: "unauthenticated",
+      intendedUrl: rawUrl,
+      error: tErr(
+        locale,
+        "A importação de receitas por URL está disponível apenas no plano PRO.",
+        "URL recipe import is available exclusively on the PRO plan."
       ),
     };
   }
@@ -380,6 +403,17 @@ export async function previewBackupImportAction(payload: {
     };
   }
 
+  if (!isProPlan(user.plan)) {
+    return {
+      ok: false,
+      error: tErr(
+        locale,
+        "A importação de backup JSON está disponível apenas no plano PRO.",
+        "Backup JSON import is available exclusively on the PRO plan."
+      ),
+    };
+  }
+
   const existingRows = await prisma.recipe.findMany({
     where: { authorId: user.id },
     select: { title: true },
@@ -468,6 +502,17 @@ export async function confirmBackupImportAction(payload: {
     };
   }
 
+  if (!isProPlan(user.plan)) {
+    return {
+      ok: false,
+      error: tErr(
+        locale,
+        "A importação de backup JSON está disponível apenas no plano PRO.",
+        "Backup JSON import is available exclusively on the PRO plan."
+      ),
+    };
+  }
+
   const uniqueIndices = Array.from(
     new Set(
       (payload.selectedIndices ?? []).filter(
@@ -513,23 +558,6 @@ export async function confirmBackupImportAction(payload: {
         locale,
         "Nenhuma receita válida foi selecionada.",
         "No valid recipe was selected."
-      ),
-    };
-  }
-
-  // Enforce monthly quota for FREE users across the full batch
-  const quotaBefore = await getUserImportQuota(user.id, user.plan);
-  if (
-    quotaBefore.monthlyLimit !== null &&
-    quotaBefore.remaining !== null &&
-    selectedRecipes.length > quotaBefore.remaining
-  ) {
-    return {
-      ok: false,
-      error: tErr(
-        locale,
-        `Você tem ${quotaBefore.remaining} importação(ões) gratuita(s) restante(s) este mês, mas selecionou ${selectedRecipes.length} receita(s). Reduza a seleção ou faça upgrade para o PRO.`,
-        `You have ${quotaBefore.remaining} free import(s) remaining this month, but selected ${selectedRecipes.length} recipe(s). Select fewer recipes or upgrade to PRO.`
       ),
     };
   }
@@ -778,15 +806,14 @@ export async function confirmImportedRecipeAction(
     }
   }
 
-  // Enforce monthly quota for FREE users (cancel never reaches this action)
-  const quotaBefore = await getUserImportQuota(user.id, user.plan);
-  if (!quotaBefore.canImport) {
+  // Enforce PRO-only recipe imports
+  if (!isProPlan(user.plan)) {
     return {
       ok: false,
       error: tErr(
         locale,
-        `Você atingiu o limite gratuito de ${FREE_MONTHLY_IMPORT_LIMIT} importações neste mês. Faça upgrade para o PRO para importações ilimitadas ou cadastre manualmente.`,
-        `You reached the free limit of ${FREE_MONTHLY_IMPORT_LIMIT} imports this month. Upgrade to PRO for unlimited imports or create manually.`
+        "A importação de receitas está disponível apenas no plano PRO. Faça upgrade para importar ou cadastre manualmente.",
+        "Recipe import is available exclusively on the PRO plan. Upgrade to import or create recipes manually."
       ),
     };
   }

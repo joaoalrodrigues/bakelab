@@ -31,7 +31,9 @@ import {
   DEFAULT_CURRENCY,
   DEFAULT_PERCENTAGE_BASE_MODE,
   DEFAULT_USER_PLAN,
+  FREE_MAX_PRIVATE_RECIPES,
   getCurrencyMeta,
+  isProPlan,
   normalizeIngredientType,
   normalizePercentageBaseMode,
   normalizePrefermentType,
@@ -116,6 +118,7 @@ interface FormulaEditorProps {
   userId: string;
   currency?: CurrencyCode;
   userPlan?: UserPlan;
+  privateRecipesCount?: number | null;
   catalogItems?: CatalogEditorItem[];
   recipeId?: string;
   currentVersionNumber?: number;
@@ -227,6 +230,7 @@ export function FormulaEditor({
   userId,
   currency = DEFAULT_CURRENCY,
   userPlan = DEFAULT_USER_PLAN,
+  privateRecipesCount = null,
   catalogItems = [],
   recipeId,
   currentVersionNumber = 0,
@@ -1917,6 +1921,10 @@ export function FormulaEditor({
         forkSourceId={forkSource?.id}
         nextVersionNumber={nextVersionNumber}
         isPublic={isPublic}
+        initialWasPublic={Boolean(initialIsPublic)}
+        isPro={isProPlan(userPlan)}
+        privateRecipesCount={privateRecipesCount}
+        maxPrivateRecipes={FREE_MAX_PRIVATE_RECIPES}
         onChangePublic={(nextPublic) => {
           setIsPublic(nextPublic);
           setConfirmMakePublic(false);

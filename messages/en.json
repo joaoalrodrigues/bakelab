@@ -87,7 +87,8 @@
     "loggingOut": "Signing out...",
     "languageLabel": "Language",
     "planner": "Production Planner",
-    "importRecipe": "Import recipe"
+    "importRecipe": "Import recipe",
+    "proToolsHeader": "PRO Tools"
   },
   "categories": {
     "breads": "Breads",
@@ -200,7 +201,7 @@
     "landingFreeTitle": "Free",
     "landingFreeTagline": "For home bakers, learners, and the community",
     "landingFreeBadge": "Free forever",
-    "landingFreeItem1": "Public and private formulas with baker's percentage, groups, and preferments",
+    "landingFreeItem1": "Up to 5 private formulas and unlimited public ones with baker's percentage, groups, and preferments",
     "landingFreeItem2": "True total/final hydration and scaling by weight, units, or multiplier",
     "landingFreeItem3": "Revision history (v1, v2, v3) with side-by-side diffs",
     "landingFreeItem4": "Structured Bake Diary with 1 photo per bake entry",
@@ -219,7 +220,7 @@
     "landingProPillarLabTitle": "Lab",
     "landingProPillarLab1": "DDT calculator (desired dough water temperature with friction factor)",
     "landingProPillarLab2": "Up to 6 high-resolution photos per bake with gallery lightbox",
-    "landingProPillarLab3": "CSV/JSON export for recipes, ingredient catalog, and full account backup",
+    "landingProPillarLab3": "Recipe import (text, URL, and backup JSON) and full CSV/JSON export",
     "landingProPrivacyNote": "Costs, margins, and ingredient prices stay strictly private and visible only to you.",
     "landingProCta": "Start free & explore PRO",
     "landingFeaturedTitle": "Formulas shared by other bakers",
@@ -229,7 +230,11 @@
     "landingVersionTooltip": "Current formula version: v{version}",
     "landingVersionBadge": "Version",
     "landingItemsCount": "{count, plural, =0 {0 items} one {# item} other {# items}}",
-    "importRecipe": "Import recipe"
+    "importRecipe": "Import recipe",
+    "privateQuotaLabel": "Private recipes: {used} / {limit}",
+    "privateQuotaLimitReached": "Free plan limit reached. Save new recipes as public or upgrade to PRO.",
+    "privateQuotaPublicUnlimited": "Public recipes are unlimited on the Free plan.",
+    "privateQuotaUpgrade": "View PRO plan"
   },
   "explore": {
     "metaTitle": "Explore formulas",
@@ -339,8 +344,8 @@
     "planTitle": "Account Plan",
     "planDescDemo": "Compare the core workflow (Free) and Costing & My Ingredients Catalog features (PRO).",
     "planDesc": "Your current FornoLab plan.",
-    "planProInfo": "Your PRO plan includes per-recipe and per-unit costing plus the synced global My Ingredients catalog.",
-    "planFreeInfo": "Your Free plan includes baker's percentage formulas, yield, sections, bench scaling, and version history.",
+    "planProInfo": "Your PRO plan includes unlimited private recipes, Recipe Import, per-recipe and per-unit costing, plus the synced global My Ingredients catalog.",
+    "planFreeInfo": "Your Free plan includes up to 5 private recipes, unlimited public formulas, baker's percentage, yield, sections, bench scaling, and history.",
     "openIngredients": "Open My Ingredients",
     "currencyTitle": "Currency & Formula Costing",
     "currencyDesc": "Sets the currency symbol used for prices per kg and recipe cost calculations. Values are formatted in the active language without conversion.",
@@ -360,16 +365,18 @@
     "editAvatarHint": "To edit your profile photo or public bio, visit your profile.",
     "editAvatarLink": "Edit photo & bio →",
     "planFreeLabel": "Free (FREE)",
-    "planFreeDesc": "Formulas with baker's percentage, yield, ingredient sections, bench scaling, version history, and bake diary.",
+    "planFreeDesc": "Up to 5 private recipes and unlimited public ones, with baker's percentage, yield, ingredient sections, bench scaling, history, and bake diary.",
     "planProLabel": "PRO",
-    "planProDesc": "Everything in Free + Costing & Pricing (price/kg, cost per batch and per unit) plus the synced My Ingredients catalog.",
+    "planProDesc": "Everything in Free + unlimited private recipes, Recipe Import (text, URL, and JSON), Costing & Pricing, and synced My Ingredients catalog.",
     "planActiveBadge": "Active",
     "planDemoHint": "Temporary demo switcher for testing Free and PRO modes before billing integration.",
     "planGoIngredients": "Go to My Ingredients",
     "planSwitchError": "Could not change plan.",
     "planSwitchProSuccess": "PRO plan enabled for testing! Recipe costing and the global My Ingredients catalog are unlocked.",
     "planSwitchFreeSuccess": "Free plan enabled. Formulas with yield, sections, and scaling remain available.",
-    "planSwitchSuccess": "Plan updated to {plan}."
+    "planSwitchSuccess": "Plan updated to {plan}.",
+    "privateLimitHint": "Free plan limit: up to {limit} private recipes (unlimited public).",
+    "privateLimitReached": "You reached the {limit} private recipe limit. Publish an existing recipe or enable PRO for unlimited private formulas."
   },
   "auth": {
     "loginMetaTitle": "Sign in",
@@ -867,8 +874,11 @@
     "tabWrite": "Write",
     "tabPreview": "Preview",
     "methodPlaceholder": "Describe autolyse, water temperature, fold schedule, cold proof, and baking...",
-    "importShortcutHint": "Already have the recipe written down? Paste the full text and review every ingredient before saving.",
-    "importShortcutButton": "Import recipe"
+    "importShortcutHint": "PRO feature: already have a recipe written down? Paste text, import from URL, or upload a backup JSON.",
+    "importShortcutButton": "Import recipe",
+    "privateQuotaCounter": "{used} / {limit} private",
+    "privateQuotaLimitHint": "You reached the Free plan limit of {limit} private recipes. Switch to Public or upgrade to PRO.",
+    "privateQuotaUpgradeLink": "Upgrade"
   },
   "legal": {
     "termsMetaTitle": "Terms of Use",
@@ -1646,10 +1656,10 @@
     "quotaProUnlimited": "PRO plan: unlimited imports.",
     "importedBornPrivateShort": "Every import starts private",
     "quotaFreeRemaining": "{used} of {limit} imports used this month (free plan).",
-    "quotaFreeExhaustedTitle": "Free monthly limit reached ({limit}/month).",
-    "quotaFreeExhaustedDesc": "Upgrade to PRO for unlimited imports or continue creating recipes manually for free.",
+    "quotaFreeExhaustedTitle": "Recipe import is available exclusively on the PRO plan.",
+    "quotaFreeExhaustedDesc": "Upgrade to PRO to import recipes from text, URL, or backup JSON. Manual creation remains free.",
     "quotaCancelFreeHint": "Cancelling on the review screen creates nothing and does not use your monthly quota.",
-    "quotaExceededError": "You reached the free limit of {limit} imports this month. Upgrade to PRO or create manually.",
+    "quotaExceededError": "Recipe import is available exclusively on the PRO plan. Upgrade or create recipes manually.",
     "manualCreateLink": "Create manually",
     "pasteLabel": "Paste recipe text",
     "pasteHint": "Include title, yield, sections (e.g., For the dough:, Frosting:), ingredients, and instructions. Supports English and Portuguese.",
@@ -1743,6 +1753,13 @@
     "backupColAction": "Review",
     "backupCopiesPrivateNote": "All selected recipes will be created as new private copies attributed to \"backup JSON\".",
     "backupImportSelectedButton": "Import {count} as private",
-    "backupImportSuccess": "{count, plural, one {# recipe imported as private!} other {# recipes imported as private!}}"
+    "backupImportSuccess": "{count, plural, one {# recipe imported as private!} other {# recipes imported as private!}}",
+    "lockedTitle": "Recipe import is exclusive to the PRO plan",
+    "lockedDesc": "Bring external formulas into FornoLab with line-by-line human review before saving. Manual recipe creation stays completely free.",
+    "lockedFeature1": "Paste text in Portuguese or English with curated gram conversions and uncertainty flags",
+    "lockedFeature2": "Import from URL using schema.org/Recipe structured data (never copies third-party photos)",
+    "lockedFeature3": "Import backup JSON with preview and duplicate detection (never overwrites existing recipes)",
+    "upgradeCta": "Enable / view PRO plan",
+    "createManuallyCta": "Create formula manually"
   }
 }

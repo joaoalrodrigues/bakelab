@@ -1,5 +1,4 @@
 import Image from "next/image";
-import NextLink from "next/link";
 import {
   ArrowRight,
   BookOpen,
@@ -129,12 +128,12 @@ export async function LandingPage({ featuredRecipes }: LandingPageProps) {
             >
               {t("landingCtaLogin")}
             </Link>
-            <NextLink
-              href="/pricing"
+            <Link
+              href="/planos"
               className="text-xs text-zinc-500 underline-offset-4 transition-colors hover:text-amber-800 hover:underline"
             >
               {t("landingPricingLink")}
-            </NextLink>
+            </Link>
           </div>
         </div>
 
@@ -345,12 +344,12 @@ export async function LandingPage({ featuredRecipes }: LandingPageProps) {
           </Link>
         </div>
         <div className="mt-6">
-          <NextLink
-            href="/pricing"
+          <Link
+            href="/planos"
             className="inline-flex min-h-[44px] items-center text-xs text-zinc-500 underline-offset-4 transition-colors hover:text-amber-800 hover:underline sm:min-h-0"
           >
             {t("landingPricingLink")}
-          </NextLink>
+          </Link>
         </div>
       </section>
     </div>

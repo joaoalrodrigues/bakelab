@@ -31,6 +31,7 @@ import { CurrencySettingsForm } from "@/components/CurrencySettingsForm";
 import { BakeryBrandingForm } from "@/components/BakeryBrandingForm";
 import { ProExportMenu } from "@/components/ProExportMenu";
 import { PlanSettingsForm } from "@/components/PlanSettingsForm";
+import { SubscriptionPortalButton } from "@/components/SubscriptionPortalButton";
 import { LanguagePreferencesForm } from "@/components/LanguagePreferencesForm";
 
 export const dynamic = "force-dynamic";
@@ -213,21 +214,78 @@ export default async function AccountSettingsPage({
 
         <div className="p-5">
           {isDemoPlanSwitcherEnabled() ? (
-            <PlanSettingsForm initialPlan={account.plan} />
-          ) : (
-            <div className="flex flex-col gap-2 text-xs text-zinc-600 sm:flex-row sm:items-center sm:justify-between">
-              <p>
-                {account.plan === "PRO" ? t("planProInfo") : t("planFreeInfo")}
-              </p>
-              {account.plan === "PRO" && (
+            <div className="space-y-4">
+              <PlanSettingsForm initialPlan={account.plan} />
+              <div className="flex justify-end border-t border-stone-100 pt-3">
                 <Link
-                  href="/insumos"
-                  className="inline-flex shrink-0 items-center gap-1 font-semibold text-amber-800 hover:underline"
+                  href="/planos"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-zinc-600 hover:text-amber-800 hover:underline"
                 >
-                  {t("openIngredients")}
+                  {t("viewPlansPage")}
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
-              )}
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-1 text-xs text-zinc-600">
+                <p>
+                  {account.plan === "PRO" ? t("planProInfo") : t("planFreeInfo")}
+                </p>
+                {account.subscriptionStatus === "trialing" &&
+                  account.trialEndsAt && (
+                    <p className="font-medium text-amber-800">
+                      {t("subscriptionTrialEnds", {
+                        date: formatLongDate(account.trialEndsAt, locale, "UTC"),
+                      })}
+                    </p>
+                  )}
+                {account.subscriptionStatus === "past_due" && (
+                  <p className="font-medium text-rose-700">
+                    {t("subscriptionPastDue")}
+                  </p>
+                )}
+                {account.plan === "PRO" &&
+                  account.cancelAtPeriodEnd &&
+                  account.currentPeriodEnd && (
+                    <p className="font-medium text-amber-800">
+                      {t("subscriptionCancelsAt", {
+                        date: formatLongDate(
+                          account.currentPeriodEnd,
+                          locale,
+                          "UTC"
+                        ),
+                      })}
+                    </p>
+                  )}
+                {account.plan === "PRO" &&
+                  !account.cancelAtPeriodEnd &&
+                  account.subscriptionStatus === "active" &&
+                  account.currentPeriodEnd && (
+                    <p className="text-zinc-500">
+                      {t("subscriptionRenewsAt", {
+                        date: formatLongDate(
+                          account.currentPeriodEnd,
+                          locale,
+                          "UTC"
+                        ),
+                      })}
+                    </p>
+                  )}
+                {account.plan === "PRO" && (
+                  <Link
+                    href="/insumos"
+                    className="inline-flex shrink-0 items-center gap-1 pt-0.5 font-semibold text-amber-800 hover:underline"
+                  >
+                    {t("openIngredients")}
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                )}
+              </div>
+              <SubscriptionPortalButton
+                plan={account.plan}
+                hasStripeCustomer={account.hasStripeCustomer}
+              />
             </div>
           )}
         </div>

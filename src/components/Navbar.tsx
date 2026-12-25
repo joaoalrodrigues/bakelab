@@ -113,6 +113,12 @@ export function Navbar({ user }: NavbarProps) {
           ) : (
             <>
               <Link
+                href="/planos"
+                className="hidden shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-medium text-zinc-600 transition-colors hover:bg-stone-100 hover:text-zinc-900 sm:inline-flex"
+              >
+                {t("plans")}
+              </Link>
+              <Link
                 href="/login"
                 className="shrink-0 whitespace-nowrap rounded-lg border border-stone-200 bg-white px-2 py-1 text-xs font-medium text-zinc-700 transition-colors hover:bg-stone-100 sm:px-3 sm:py-1.5 sm:text-sm"
               >

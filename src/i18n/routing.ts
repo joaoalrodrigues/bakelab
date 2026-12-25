@@ -144,6 +144,10 @@ export const routing = defineRouting({
       pt: "/importar",
       en: "/import",
     },
+    "/planos": {
+      pt: "/planos",
+      en: "/pricing",
+    },
     "/perfil/[username]": {
       pt: "/perfil/[username]",
       en: "/profile/[username]",
@@ -218,6 +222,8 @@ export function buildLocalizedPath(
     "/planner": locale === "pt" ? "/planejador" : "/planner",
     "/importar": locale === "pt" ? "/importar" : "/import",
     "/import": locale === "pt" ? "/importar" : "/import",
+    "/planos": locale === "pt" ? "/planos" : "/pricing",
+    "/pricing": locale === "pt" ? "/planos" : "/pricing",
     "/recipes/new": locale === "pt" ? "/receitas/nova" : "/recipes/new",
     "/receitas/nova": locale === "pt" ? "/receitas/nova" : "/recipes/new",
     "/termos": locale === "pt" ? "/termos" : "/terms",
@@ -294,6 +300,8 @@ export function resolveInternalPath(externalPath: string): string {
     "/planner": "/planejador",
     "/importar": "/importar",
     "/import": "/importar",
+    "/planos": "/planos",
+    "/pricing": "/planos",
     "/recipes/new": "/recipes/new",
     "/receitas/nova": "/recipes/new",
     "/termos": "/termos",

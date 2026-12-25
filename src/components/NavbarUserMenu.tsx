@@ -172,6 +172,18 @@ export function NavbarUserMenu({ user }: NavbarUserMenuProps) {
               <Settings className="h-4 w-4 shrink-0 text-amber-700" />
               <span className="truncate">{t("accountSettings")}</span>
             </Link>
+
+            {user.plan !== "PRO" && (
+              <Link
+                href="/planos"
+                role="menuitem"
+                onClick={() => setOpen(false)}
+                className="flex min-h-[44px] items-center gap-2.5 whitespace-nowrap px-3.5 py-2 text-xs font-semibold text-amber-900 transition-colors hover:bg-amber-50 sm:min-h-0 sm:text-sm"
+              >
+                <Sparkles className="h-4 w-4 shrink-0 text-amber-600" />
+                <span className="truncate">{t("upgradeToPro")}</span>
+              </Link>
+            )}
           </div>
 
           <div className="my-1 border-t border-stone-100" />

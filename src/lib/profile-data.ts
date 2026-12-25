@@ -39,6 +39,11 @@ export interface UserAccountDetails {
   bakeryLogoUrl: string | null;
   currency: CurrencyCode;
   plan: UserPlan;
+  hasStripeCustomer: boolean;
+  subscriptionStatus: string | null;
+  currentPeriodEnd: string | null;
+  cancelAtPeriodEnd: boolean;
+  trialEndsAt: string | null;
   locale: AppLocale | null;
   onlyMyLanguage: boolean;
   createdAt: string;
@@ -691,6 +696,11 @@ export async function getPrivateAccountDetails(
           bakeryLogoUrl: true,
           currency: true,
           plan: true,
+          stripeCustomerId: true,
+          subscriptionStatus: true,
+          currentPeriodEnd: true,
+          cancelAtPeriodEnd: true,
+          trialEndsAt: true,
           locale: true,
           onlyMyLanguage: true,
           createdAt: true,
@@ -721,6 +731,15 @@ export async function getPrivateAccountDetails(
         bakeryLogoUrl: userRow.bakeryLogoUrl,
         currency: normalizeCurrency(userRow.currency),
         plan: normalizeUserPlan(userRow.plan),
+        hasStripeCustomer: Boolean(userRow.stripeCustomerId),
+        subscriptionStatus: userRow.subscriptionStatus,
+        currentPeriodEnd: userRow.currentPeriodEnd
+          ? userRow.currentPeriodEnd.toISOString()
+          : null,
+        cancelAtPeriodEnd: Boolean(userRow.cancelAtPeriodEnd),
+        trialEndsAt: userRow.trialEndsAt
+          ? userRow.trialEndsAt.toISOString()
+          : null,
         locale: isAppLocale(userRow.locale) ? userRow.locale : null,
         onlyMyLanguage: Boolean(userRow.onlyMyLanguage),
         createdAt: userRow.createdAt.toISOString(),

@@ -30,7 +30,15 @@ export async function generateMetadata({
   const defaultTitle = `${APP_NAME} — ${t("tagline")}`;
   const defaultDescription = t("defaultDescription");
 
+  const rawBaseUrl =
+    process.env.APP_URL?.trim() || process.env.NEXT_PUBLIC_APP_URL?.trim();
+  const metadataBase =
+    rawBaseUrl && /^https?:\/\//i.test(rawBaseUrl)
+      ? new URL(rawBaseUrl)
+      : undefined;
+
   return {
+    metadataBase,
     applicationName: APP_NAME,
     title: {
       default: defaultTitle,
@@ -38,17 +46,30 @@ export async function generateMetadata({
     },
     description: defaultDescription,
     alternates: buildHreflangAlternates("/"),
+    icons: {
+      icon: "/icon.png",
+      apple: "/icon.png",
+    },
     openGraph: {
       type: "website",
       locale: LOCALE_META[safeLocale].ogLocale,
       siteName: APP_NAME,
       title: defaultTitle,
       description: defaultDescription,
+      images: [
+        {
+          url: "/images/icon.png",
+          width: 512,
+          height: 512,
+          alt: APP_NAME,
+        },
+      ],
     },
     twitter: {
       card: "summary",
       title: defaultTitle,
       description: defaultDescription,
+      images: ["/images/icon.png"],
     },
   };
 }

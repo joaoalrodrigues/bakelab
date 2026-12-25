@@ -1,7 +1,8 @@
 "use client";
 
 import { Suspense, useState } from "react";
-import { BookOpen, Compass, Plus, Search, Wheat, X } from "lucide-react";
+import Image from "next/image";
+import { BookOpen, Compass, Plus, Search, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import type { AuthUser } from "@/lib/auth";
@@ -24,20 +25,28 @@ export function Navbar({ user }: NavbarProps) {
         <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
           <Link
             href="/"
-            className="flex items-center gap-1.5 text-zinc-900 transition-opacity hover:opacity-80 sm:gap-2.5"
+            className="flex shrink-0 items-center gap-2 transition-opacity hover:opacity-80 sm:gap-2.5"
           >
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-amber-300 shadow-sm sm:h-8 sm:w-8">
-              <Wheat className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+            <Image
+              src="/images/icon.png"
+              alt={tCommon("appName")}
+              width={512}
+              height={512}
+              priority
+              className="h-8 w-8 shrink-0 object-contain sm:hidden"
+            />
+            <Image
+              src="/images/logo-light.png"
+              alt={tCommon("appName")}
+              width={856}
+              height={256}
+              priority
+              className="hidden h-8 w-auto shrink-0 object-contain mix-blend-multiply sm:block"
+            />
+            <span className="hidden items-center gap-1 rounded-full border border-stone-200 bg-stone-50 px-2 py-0.5 text-[11px] font-medium text-zinc-600 lg:inline-flex">
+              <BookOpen className="h-3 w-3 text-amber-700" />
+              {tCommon("taglineBadge")}
             </span>
-            <div className="flex items-baseline gap-2">
-              <span className="text-sm font-semibold tracking-tight sm:text-base">
-                {tCommon("appName")}
-              </span>
-              <span className="hidden items-center gap-1 rounded-full border border-stone-200 bg-stone-50 px-2 py-0.5 text-[11px] font-medium text-zinc-600 md:inline-flex">
-                <BookOpen className="h-3 w-3 text-amber-700" />
-                {tCommon("taglineBadge")}
-              </span>
-            </div>
           </Link>
         </div>
 

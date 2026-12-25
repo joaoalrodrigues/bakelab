@@ -1,3 +1,4 @@
+import Image from "next/image";
 import {
   ArrowRight,
   BookOpen,
@@ -37,9 +38,19 @@ export async function LandingPage({ featuredRecipes }: LandingPageProps) {
       <section className="grid items-center gap-8 rounded-2xl border border-stone-200 bg-white p-6 shadow-sm sm:p-8 lg:grid-cols-12 lg:gap-10 lg:p-10">
         {/* Left: Value Proposition */}
         <div className="space-y-6 lg:col-span-7">
-          <div className="inline-flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-900">
-            <Wheat className="h-3.5 w-3.5 text-amber-700" />
-            <span>{t("landingBadge")}</span>
+          <div className="space-y-4">
+            <Image
+              src="/images/logo-light.png"
+              alt={tCommon("appName")}
+              width={856}
+              height={256}
+              priority
+              className="h-10 w-auto object-contain mix-blend-multiply sm:h-11"
+            />
+            <div className="inline-flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-900">
+              <Wheat className="h-3.5 w-3.5 text-amber-700" />
+              <span>{t("landingBadge")}</span>
+            </div>
           </div>
 
           <div className="space-y-3">

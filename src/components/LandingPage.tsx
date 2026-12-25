@@ -1,14 +1,15 @@
 import Image from "next/image";
+import NextLink from "next/link";
 import {
   ArrowRight,
   BookOpen,
   Compass,
   Flame,
-  GitCommitHorizontal,
   History,
   Percent,
   Scale,
   User,
+  UserRound,
   Wheat,
 } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -32,10 +33,48 @@ export async function LandingPage({ featuredRecipes }: LandingPageProps) {
   ]);
   const intlLocale = getIntlLocale(locale as AppLocale);
 
+  const features = [
+    {
+      key: "versions",
+      icon: History,
+      title: t("landingCard1Title"),
+      description: t("landingCard1Desc"),
+      span: "lg:col-span-2",
+    },
+    {
+      key: "percentage",
+      icon: Percent,
+      title: t("landingCard2Title"),
+      description: t("landingCard2Desc"),
+      span: "lg:col-span-2",
+    },
+    {
+      key: "diary",
+      icon: Flame,
+      title: t("landingCard3Title"),
+      description: t("landingCard3Desc"),
+      span: "lg:col-span-2",
+    },
+    {
+      key: "community",
+      icon: Compass,
+      title: t("landingCard4Title"),
+      description: t("landingCard4Desc"),
+      span: "lg:col-span-3",
+    },
+    {
+      key: "profile",
+      icon: UserRound,
+      title: t("landingCard5Title"),
+      description: t("landingCard5Desc"),
+      span: "sm:col-span-2 lg:col-span-3",
+    },
+  ];
+
   return (
-    <div className="space-y-10 py-2">
-      {/* GitHub-inspired Hero + Inline Sign-Up CTA */}
-      <section className="grid items-center gap-8 rounded-2xl border border-stone-200 bg-white p-6 shadow-sm sm:p-8 lg:grid-cols-12 lg:gap-10 lg:p-10">
+    <div className="space-y-12 py-2 sm:space-y-14">
+      {/* Hero + Inline Sign-Up Card */}
+      <section className="grid items-center gap-8 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-8 lg:grid-cols-12 lg:gap-10 lg:p-10">
         {/* Left: Value Proposition */}
         <div className="space-y-6 lg:col-span-7">
           <div className="space-y-4">
@@ -47,87 +86,63 @@ export async function LandingPage({ featuredRecipes }: LandingPageProps) {
               priority
               className="h-10 w-auto object-contain mix-blend-multiply sm:h-11"
             />
-            <div className="inline-flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-900">
-              <Wheat className="h-3.5 w-3.5 text-amber-700" />
+            <div className="inline-flex items-center gap-2 rounded-full border border-amber-200/90 bg-amber-50/90 px-3 py-1 text-xs font-medium text-amber-900">
+              <Wheat className="h-3.5 w-3.5 shrink-0 text-amber-700" />
               <span>{t("landingBadge")}</span>
             </div>
           </div>
 
-          <div className="space-y-3">
-            <h1 className="text-3xl font-bold tracking-tight text-zinc-900 sm:text-4xl lg:text-[2.6rem] lg:leading-[1.12]">
+          <div className="space-y-3.5">
+            <h1 className="text-3xl font-bold tracking-tight text-zinc-900 sm:text-4xl lg:text-[2.7rem] lg:leading-[1.12]">
               {t("landingTitle")}
             </h1>
             <p className="max-w-2xl text-base leading-relaxed text-zinc-600">
               {t("landingSubtitlePrefix")}{" "}
-              <strong className="font-semibold text-zinc-800">
+              <strong className="font-semibold text-zinc-900">
                 {t("landingSubtitleHighlight")}
               </strong>
               {t("landingSubtitleSuffix")}
             </p>
           </div>
 
-          <div className="grid gap-3.5 sm:grid-cols-2">
-            <div className="rounded-xl border border-stone-200/80 bg-stone-50/70 p-3.5">
-              <div className="flex items-center gap-2 text-sm font-semibold text-zinc-900">
-                <Percent className="h-4 w-4 text-amber-700" />
-                {t("landingCard1Title")}
-              </div>
-              <p className="mt-1 text-xs leading-relaxed text-zinc-600">
-                {t("landingCard1Desc")}
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-stone-200/80 bg-stone-50/70 p-3.5">
-              <div className="flex items-center gap-2 text-sm font-semibold text-zinc-900">
-                <Scale className="h-4 w-4 text-amber-700" />
-                {t("landingCard2Title")}
-              </div>
-              <p className="mt-1 text-xs leading-relaxed text-zinc-600">
-                {t("landingCard2Desc")}
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-stone-200/80 bg-stone-50/70 p-3.5">
-              <div className="flex items-center gap-2 text-sm font-semibold text-zinc-900">
-                <History className="h-4 w-4 text-amber-700" />
-                {t("landingCard3Title")}
-              </div>
-              <p className="mt-1 text-xs leading-relaxed text-zinc-600">
-                {t("landingCard3Desc")}
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-stone-200/80 bg-stone-50/70 p-3.5">
-              <div className="flex items-center gap-2 text-sm font-semibold text-zinc-900">
-                <Flame className="h-4 w-4 text-amber-700" />
-                {t("landingCard4Title")}
-              </div>
-              <p className="mt-1 text-xs leading-relaxed text-zinc-600">
-                {t("landingCard4Desc")}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 pt-1">
+          <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:flex-wrap sm:items-center">
             <Link
-              href="/explorar"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-zinc-800 shadow-sm transition-colors hover:bg-stone-50 sm:min-h-0"
+              href="/cadastro"
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-zinc-900 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-zinc-800 sm:w-auto"
             >
-              <Compass className="h-4 w-4 text-amber-700" />
-              {t("landingCtaExplore")}
-              <ArrowRight className="h-3.5 w-3.5 text-zinc-400" />
+              <span>{t("landingCtaStart")}</span>
+              <ArrowRight className="h-4 w-4" />
             </Link>
             <Link
+              href="/explorar"
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-stone-300 bg-white px-5 py-2.5 text-sm font-medium text-zinc-800 shadow-sm transition-colors hover:border-amber-400/70 hover:bg-stone-50 sm:w-auto"
+            >
+              <Compass className="h-4 w-4 text-amber-700" />
+              <span>{t("landingCtaExplore")}</span>
+            </Link>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-0.5 text-sm">
+            <Link
               href="/login"
-              className="text-sm font-medium text-zinc-600 hover:text-zinc-900"
+              className="font-medium text-zinc-600 transition-colors hover:text-zinc-900"
             >
               {t("landingCtaLogin")}
             </Link>
+            <NextLink
+              href="/pricing"
+              className="text-xs text-zinc-500 underline-offset-4 transition-colors hover:text-amber-800 hover:underline"
+            >
+              {t("landingPricingLink")}
+            </NextLink>
           </div>
         </div>
 
         {/* Right: Quick Registration Card */}
-        <div className="rounded-xl border border-stone-200 bg-stone-50/50 p-5 sm:p-6 lg:col-span-5">
+        <div
+          id="cadastro"
+          className="rounded-xl border border-stone-200 bg-stone-50/60 p-5 sm:p-6 lg:col-span-5"
+        >
           <div className="mb-4">
             <h2 className="text-lg font-bold tracking-tight text-zinc-900">
               {t("landingSignupTitle")}
@@ -140,11 +155,45 @@ export async function LandingPage({ featuredRecipes }: LandingPageProps) {
         </div>
       </section>
 
+      {/* Features Grid */}
+      <section className="space-y-5">
+        <div className="max-w-2xl space-y-1.5">
+          <p className="text-xs font-semibold tracking-wider text-amber-800 uppercase">
+            {t("landingFeaturesEyebrow")}
+          </p>
+          <h2 className="text-xl font-bold tracking-tight text-zinc-900 sm:text-2xl">
+            {t("landingFeaturesTitle")}
+          </h2>
+          <p className="text-sm leading-relaxed text-zinc-600">
+            {t("landingFeaturesSubtitle")}
+          </p>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
+          {features.map(({ key, icon: Icon, title, description, span }) => (
+            <article
+              key={key}
+              className={`rounded-xl border border-stone-200 bg-white p-5 shadow-sm transition-colors hover:border-amber-400/70 ${span}`}
+            >
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-amber-200/80 bg-amber-50 text-amber-700">
+                <Icon className="h-5 w-5" />
+              </div>
+              <h3 className="mt-4 text-base font-semibold tracking-tight text-zinc-900">
+                {title}
+              </h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-zinc-600">
+                {description}
+              </p>
+            </article>
+          ))}
+        </div>
+      </section>
+
       {/* Community Recipes Showcase */}
       <section className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 className="text-lg font-bold tracking-tight text-zinc-900">
+            <h2 className="text-lg font-bold tracking-tight text-zinc-900 sm:text-xl">
               {t("landingFeaturedTitle")}
             </h2>
             <p className="text-sm text-zinc-600">
@@ -153,7 +202,7 @@ export async function LandingPage({ featuredRecipes }: LandingPageProps) {
           </div>
           <Link
             href="/explorar"
-            className="inline-flex items-center gap-1 text-sm font-semibold text-amber-800 hover:underline"
+            className="inline-flex min-h-[44px] items-center gap-1 text-sm font-semibold text-amber-800 hover:underline sm:min-h-0"
           >
             {t("landingViewAll")}
             <ArrowRight className="h-4 w-4" />
@@ -172,7 +221,7 @@ export async function LandingPage({ featuredRecipes }: LandingPageProps) {
               return (
                 <article
                   key={recipe.id}
-                  className="group flex flex-col justify-between rounded-xl border border-stone-200 bg-white p-4 shadow-sm transition-all hover:border-amber-600/50"
+                  className="group flex flex-col justify-between rounded-xl border border-stone-200 bg-white p-4 shadow-sm transition-all hover:border-amber-500/60"
                 >
                   <div>
                     <Link
@@ -192,7 +241,7 @@ export async function LandingPage({ featuredRecipes }: LandingPageProps) {
                           })}
                           className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900"
                         >
-                          <GitCommitHorizontal className="h-3 w-3 text-amber-700" />
+                          <History className="h-3 w-3 text-amber-700" />
                           <span>
                             {t("landingVersionBadge")}{" "}
                             <span className="font-mono">
@@ -262,6 +311,47 @@ export async function LandingPage({ featuredRecipes }: LandingPageProps) {
             })}
           </div>
         )}
+      </section>
+
+      {/* Final Conversion CTA */}
+      <section className="rounded-2xl border border-stone-200 bg-white px-6 py-10 text-center shadow-sm sm:px-10 sm:py-12">
+        <Image
+          src="/images/icon.png"
+          alt={tCommon("appName")}
+          width={512}
+          height={512}
+          className="mx-auto h-12 w-12 object-contain"
+        />
+        <h2 className="mx-auto mt-4 max-w-xl text-2xl font-bold tracking-tight text-zinc-900 sm:text-3xl">
+          {t("landingFinalTitle")}
+        </h2>
+        <p className="mx-auto mt-2 max-w-lg text-sm leading-relaxed text-zinc-600 sm:text-base">
+          {t("landingFinalSubtitle")}
+        </p>
+        <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row sm:items-center">
+          <Link
+            href="/cadastro"
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-zinc-900 px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-zinc-800 sm:w-auto"
+          >
+            <span>{t("landingFinalCta")}</span>
+            <ArrowRight className="h-4 w-4" />
+          </Link>
+          <Link
+            href="/explorar"
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-stone-300 bg-white px-5 py-2.5 text-sm font-medium text-zinc-800 transition-colors hover:border-amber-400/70 hover:bg-stone-50 sm:w-auto"
+          >
+            <Compass className="h-4 w-4 text-amber-700" />
+            <span>{t("landingCtaExplore")}</span>
+          </Link>
+        </div>
+        <div className="mt-6">
+          <NextLink
+            href="/pricing"
+            className="inline-flex min-h-[44px] items-center text-xs text-zinc-500 underline-offset-4 transition-colors hover:text-amber-800 hover:underline sm:min-h-0"
+          >
+            {t("landingPricingLink")}
+          </NextLink>
+        </div>
       </section>
     </div>
   );

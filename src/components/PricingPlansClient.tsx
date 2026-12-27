@@ -21,15 +21,13 @@ import type { AppLocale } from "@/i18n/routing";
 import type { UserPlan } from "@/lib/constants";
 import {
   formatPlanPrice,
-  PRO_PRICING,
   PRO_TRIAL_DAYS,
-  YEARLY_SAVINGS_PCT,
-  type BillingCurrency,
   type BillingCycle,
+  type ResolvedProPricing,
 } from "@/lib/pricing-plans";
 
 interface PricingPlansClientProps {
-  currency: BillingCurrency;
+  pricing: ResolvedProPricing;
   isAuthenticated: boolean;
   currentPlan: UserPlan | null;
   hasStripeCustomer: boolean;
@@ -39,7 +37,7 @@ interface PricingPlansClientProps {
 }
 
 export function PricingPlansClient({
-  currency,
+  pricing,
   isAuthenticated,
   currentPlan,
   hasStripeCustomer,
@@ -56,7 +54,7 @@ export function PricingPlansClient({
   const [isLoading, setIsLoading] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const pricing = PRO_PRICING[currency];
+  const { currency } = pricing;
   const isProUser = currentPlan === "PRO";
   const displayedAmount =
     cycle === "yearly" ? pricing.yearlyMonthlyEquivalent : pricing.monthlyAmount;
@@ -114,7 +112,7 @@ export function PricingPlansClient({
     },
     {
       q: t("faq3Q"),
-      a: t("faq3A", { savings: YEARLY_SAVINGS_PCT }),
+      a: t("faq3A", { savings: pricing.yearlySavingsPct }),
     },
     {
       q: t("faq4Q"),
@@ -260,9 +258,11 @@ export function PricingPlansClient({
             }`}
           >
             <span>{t("cycleYearly")}</span>
-            <span className="rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
-              {t("savePctBadge", { pct: YEARLY_SAVINGS_PCT })}
-            </span>
+            {pricing.yearlySavingsPct > 0 && (
+              <span className="rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                {t("savePctBadge", { pct: pricing.yearlySavingsPct })}
+              </span>
+            )}
           </button>
         </div>
       </section>

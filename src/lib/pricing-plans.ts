@@ -42,6 +42,49 @@ export const PRO_PRICING: Record<
   },
 };
 
+export interface ResolvedProPricing {
+  currency: BillingCurrency;
+  monthlyAmount: number;
+  yearlyAmount: number;
+  yearlyMonthlyEquivalent: number;
+  yearlySavingsPct: number;
+  source: "stripe" | "fallback";
+}
+
+export function computeYearlySavingsPct(
+  monthlyAmount: number,
+  yearlyAmount: number
+): number {
+  const annualAtMonthlyRate = monthlyAmount * 12;
+  if (
+    !Number.isFinite(annualAtMonthlyRate) ||
+    annualAtMonthlyRate <= 0 ||
+    !Number.isFinite(yearlyAmount) ||
+    yearlyAmount <= 0
+  ) {
+    return 0;
+  }
+  const pct = ((annualAtMonthlyRate - yearlyAmount) / annualAtMonthlyRate) * 100;
+  return Math.max(0, Math.round(pct));
+}
+
+export function getFallbackProPricing(
+  currency: BillingCurrency
+): ResolvedProPricing {
+  const base = PRO_PRICING[currency];
+  return {
+    currency,
+    monthlyAmount: base.monthlyAmount,
+    yearlyAmount: base.yearlyAmount,
+    yearlyMonthlyEquivalent: base.yearlyMonthlyEquivalent,
+    yearlySavingsPct: computeYearlySavingsPct(
+      base.monthlyAmount,
+      base.yearlyAmount
+    ),
+    source: "fallback",
+  };
+}
+
 export function getDefaultBillingCurrency(locale: AppLocale): BillingCurrency {
   return locale === "pt" ? "BRL" : "EUR";
 }

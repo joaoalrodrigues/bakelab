@@ -1,5 +1,12 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { resolvePlanFromSubscriptionStatus } from "@/lib/pricing-plans";
+import {
+  computeYearlySavingsPct,
+  getFallbackProPricing,
+  getStripePriceId,
+  resolvePlanFromSubscriptionStatus,
+  type BillingCurrency,
+  type ResolvedProPricing,
+} from "@/lib/pricing-plans";
 
 const STRIPE_API_BASE = "https://api.stripe.com/v1";
 
@@ -39,6 +46,17 @@ export interface StripeSubscription {
   items?: {
     data?: StripeSubscriptionItem[];
   };
+}
+
+export interface StripePrice {
+  id: string;
+  currency: string;
+  unit_amount: number | null;
+  active?: boolean;
+  recurring?: {
+    interval?: string;
+    interval_count?: number;
+  } | null;
 }
 
 export interface StripeInvoice {
@@ -123,6 +141,7 @@ async function stripeRequest<T>(
   options: {
     method: "GET" | "POST";
     params?: URLSearchParams;
+    revalidateSeconds?: number;
   }
 ): Promise<T> {
   const secretKey = getStripeSecretKey();
@@ -136,12 +155,19 @@ async function stripeRequest<T>(
     body = options.params.toString();
   }
 
-  const response = await fetch(`${STRIPE_API_BASE}${path}`, {
+  const fetchInit: RequestInit & { next?: { revalidate: number } } = {
     method: options.method,
     headers,
     body,
-    cache: "no-store",
-  });
+  };
+
+  if (options.method === "GET" && options.revalidateSeconds) {
+    fetchInit.next = { revalidate: options.revalidateSeconds };
+  } else {
+    fetchInit.cache = "no-store";
+  }
+
+  const response = await fetch(`${STRIPE_API_BASE}${path}`, fetchInit);
 
   const payload = (await response.json().catch(() => null)) as
     | (T & { error?: { message?: string } })
@@ -240,6 +266,74 @@ export async function retrieveStripeSubscription(
     `/subscriptions/${encodeURIComponent(subscriptionId)}`,
     { method: "GET" }
   );
+}
+
+export async function retrieveStripePrice(
+  priceId: string,
+  options?: { revalidateSeconds?: number }
+): Promise<StripePrice> {
+  return stripeRequest<StripePrice>(
+    `/prices/${encodeURIComponent(priceId)}`,
+    {
+      method: "GET",
+      revalidateSeconds: options?.revalidateSeconds ?? 3600,
+    }
+  );
+}
+
+/**
+ * Fetches live recurring prices from Stripe (cached for 1 hour) and falls back
+ * cleanly to `pricing-plans.ts` defaults if Stripe is unconfigured or unavailable.
+ */
+export async function resolveProPricingFromStripe(
+  currency: BillingCurrency,
+  env: Record<string, string | undefined> = process.env
+): Promise<ResolvedProPricing> {
+  const monthlyPriceId = getStripePriceId(currency, "monthly", env);
+  const yearlyPriceId = getStripePriceId(currency, "yearly", env);
+
+  if (!isStripeConfigured(env) || !monthlyPriceId || !yearlyPriceId) {
+    return getFallbackProPricing(currency);
+  }
+
+  try {
+    const [monthly, yearly] = await Promise.all([
+      retrieveStripePrice(monthlyPriceId, { revalidateSeconds: 3600 }),
+      retrieveStripePrice(yearlyPriceId, { revalidateSeconds: 3600 }),
+    ]);
+
+    const currencyMismatch =
+      monthly.currency.toUpperCase() !== currency ||
+      yearly.currency.toUpperCase() !== currency;
+
+    if (
+      currencyMismatch ||
+      typeof monthly.unit_amount !== "number" ||
+      typeof yearly.unit_amount !== "number" ||
+      monthly.unit_amount <= 0 ||
+      yearly.unit_amount <= 0
+    ) {
+      console.warn(
+        `[stripe] unexpected price payload for ${currency}; using fallback pricing`
+      );
+      return getFallbackProPricing(currency);
+    }
+
+    const monthlyAmount = monthly.unit_amount / 100;
+    const yearlyAmount = yearly.unit_amount / 100;
+
+    return {
+      currency,
+      monthlyAmount,
+      yearlyAmount,
+      yearlyMonthlyEquivalent: Number((yearlyAmount / 12).toFixed(2)),
+      yearlySavingsPct: computeYearlySavingsPct(monthlyAmount, yearlyAmount),
+      source: "stripe",
+    };
+  } catch (err) {
+    console.warn(`[stripe] failed to fetch ${currency} prices:`, err);
+    return getFallbackProPricing(currency);
+  }
 }
 
 /**

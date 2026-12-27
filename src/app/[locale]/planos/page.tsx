@@ -8,6 +8,7 @@ import {
   getDefaultBillingCurrency,
   isStripeCheckoutConfiguredFor,
 } from "@/lib/pricing-plans";
+import { resolveProPricingFromStripe } from "@/lib/stripe";
 import { PricingPlansClient } from "@/components/PricingPlansClient";
 
 export const dynamic = "force-dynamic";
@@ -45,16 +46,17 @@ export default async function PricingPage({
   const checkoutState =
     checkout === "success" || checkout === "canceled" ? checkout : null;
 
-  let currentPlan: "FREE" | "PRO" | null = null;
+  const [resolvedPricing, accountResult] = await Promise.all([
+    resolveProPricingFromStripe(currency),
+    user ? getPrivateAccountDetails(user.id) : Promise.resolve(null),
+  ]);
+
+  let currentPlan: "FREE" | "PRO" | null = user ? user.plan : null;
   let hasStripeCustomer = false;
 
-  if (user) {
-    currentPlan = user.plan;
-    const { status, account } = await getPrivateAccountDetails(user.id);
-    if (status.ready && account) {
-      currentPlan = account.plan;
-      hasStripeCustomer = account.hasStripeCustomer;
-    }
+  if (accountResult?.status.ready && accountResult.account) {
+    currentPlan = accountResult.account.plan;
+    hasStripeCustomer = accountResult.account.hasStripeCustomer;
   }
 
   const stripeConfiguredByCycle = {
@@ -64,7 +66,7 @@ export default async function PricingPage({
 
   return (
     <PricingPlansClient
-      currency={currency}
+      pricing={resolvedPricing}
       isAuthenticated={Boolean(user)}
       currentPlan={currentPlan}
       hasStripeCustomer={hasStripeCustomer}

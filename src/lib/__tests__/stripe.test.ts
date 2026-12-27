@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import {
+  computeYearlySavingsPct,
   formatPlanPrice,
   getDefaultBillingCurrency,
+  getFallbackProPricing,
   getStripePriceId,
   resolvePlanFromSubscriptionStatus,
 } from "../pricing-plans";
 import {
   extractSubscriptionSyncFields,
+  resolveProPricingFromStripe,
   verifyStripeWebhookSignature,
 } from "../stripe";
 
@@ -102,4 +105,20 @@ assert.equal(extracted.metadataUserId, "user_789");
 assert.equal(extracted.currentPeriodEnd?.getTime(), 1_767_000_000 * 1000);
 assert.equal(extracted.trialEndsAt?.getTime(), 1_766_500_000 * 1000);
 
-console.log("stripe.test.ts: ALL PASSED");
+// 7. Dynamic savings calculation & fallback pricing
+assert.equal(computeYearlySavingsPct(29, 290), 17);
+assert.equal(computeYearlySavingsPct(9, 90), 17);
+assert.equal(computeYearlySavingsPct(10, 120), 0);
+assert.equal(computeYearlySavingsPct(10, 150), 0);
+assert.equal(getFallbackProPricing("BRL").source, "fallback");
+assert.equal(getFallbackProPricing("EUR").yearlySavingsPct, 17);
+
+async function runAsyncChecks() {
+  const unconfigured = await resolveProPricingFromStripe("BRL", {});
+  assert.equal(unconfigured.source, "fallback");
+  assert.equal(unconfigured.monthlyAmount, 29);
+  assert.equal(unconfigured.yearlyAmount, 290);
+  console.log("stripe.test.ts: ALL PASSED");
+}
+
+void runAsyncChecks();

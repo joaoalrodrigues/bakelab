@@ -407,6 +407,7 @@
     "cycleYearly": "Yearly",
     "savePctBadge": "-{pct}%",
     "currentPlanBadge": "Current plan",
+    "trialBadge": "{days}-day free trial",
     "perMonth": "/month",
     "freeBillingNote": "No credit card required. Free forever.",
     "billedYearly": "{total} billed yearly",

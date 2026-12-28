@@ -356,7 +356,6 @@
     "planDesc": "Your current FornoLab plan.",
     "planProInfo": "Your PRO plan includes unlimited private recipes, Recipe Import, per-recipe and per-unit costing, plus the synced global My Ingredients catalog.",
     "planFreeInfo": "Your Free plan includes up to 5 private recipes, unlimited public formulas, baker's percentage, yield, sections, bench scaling, and history.",
-    "openIngredients": "Open My Ingredients",
     "currencyTitle": "Currency & Formula Costing",
     "currencyDesc": "Sets the currency symbol used for prices per kg and recipe cost calculations. Values are formatted in the active language without conversion.",
     "currencyProNote": "Pricing per kg and cost calculations are part of the PRO plan. You can still set your preferred currency below.",

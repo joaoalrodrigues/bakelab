@@ -254,15 +254,6 @@ export default async function AccountSettingsPage({
                     })}
                   </p>
                 )}
-              {account.plan === "PRO" && (
-                <Link
-                  href="/insumos"
-                  className="inline-flex shrink-0 items-center gap-1 pt-0.5 font-semibold text-amber-800 hover:underline"
-                >
-                  {t("openIngredients")}
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
-              )}
             </div>
             <SubscriptionPortalButton
               plan={account.plan}

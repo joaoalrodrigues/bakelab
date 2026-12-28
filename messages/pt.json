@@ -356,7 +356,6 @@
     "planDesc": "Seu plano atual no FornoLab.",
     "planProInfo": "Seu plano PRO inclui receitas privadas ilimitadas, Importação de receitas, cálculo de custos por receita/unidade e catálogo global Meus Insumos sincronizado.",
     "planFreeInfo": "Seu plano Gratuito inclui até 5 receitas privadas, públicas ilimitadas, Porcentagem do Padeiro, Rendimento, Grupos, Escala e Histórico.",
-    "openIngredients": "Abrir Meus Insumos",
     "currencyTitle": "Moeda & Custo das Fórmulas",
     "currencyDesc": "Define o símbolo usado nos preços por kg e no cálculo de custo das suas receitas. Os valores são formatados no idioma atual sem conversão.",
     "currencyProNote": "A precificação por kg e o cálculo de custos fazem parte do plano PRO. Você já pode deixar sua moeda preferida configurada abaixo.",

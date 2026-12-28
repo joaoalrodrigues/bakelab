@@ -118,11 +118,11 @@ export function PrintSheetOptionsModal({
               <div className="space-y-1">
                 <p>{t("printModalProNote")}</p>
                 <Link
-                  href="/conta"
+                  href="/planos"
                   onClick={onClose}
                   className="inline-block font-semibold text-amber-800 underline"
                 >
-                  {t("configureBrandingLink")}
+                  {t("seeProPlansLink")}
                 </Link>
               </div>
             </div>

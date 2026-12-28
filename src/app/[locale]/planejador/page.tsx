@@ -105,7 +105,7 @@ export default async function ProductionPlannerPage({
 
               <div className="flex flex-wrap items-center gap-3 pt-2">
                 <Link
-                  href="/conta"
+                  href="/planos"
                   className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-zinc-900 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-zinc-800 sm:min-h-0 sm:text-sm"
                 >
                   <Sparkles className="h-3.5 w-3.5 text-amber-300" />

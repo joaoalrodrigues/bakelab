@@ -146,7 +146,7 @@ export function PublishFooter({
                   {t("privateQuotaLimitHint", { limit: maxPrivateRecipes })}{" "}
                 </span>
                 <Link
-                  href="/conta"
+                  href="/planos"
                   className="font-semibold underline hover:text-amber-800"
                 >
                   {t("privateQuotaUpgradeLink")}

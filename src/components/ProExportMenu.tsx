@@ -66,7 +66,7 @@ export function ProExportMenu({
   if (!isPro) {
     return (
       <Link
-        href="/conta"
+        href="/planos"
         title={t("proRequiredHint")}
         className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs font-medium text-amber-900 transition-colors hover:bg-amber-100 sm:min-h-0 sm:py-1.5 ${className}`}
       >

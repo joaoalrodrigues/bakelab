@@ -1165,7 +1165,7 @@ export function IngredientsSection({
                   ? t("basicConceptHint")
                   : t("manualOverrideHint")}{" "}
                 <Link
-                  href="/conta"
+                  href="/planos"
                   className="font-medium text-amber-800 underline hover:text-amber-950"
                 >
                   {t("customCatalogPro")}
@@ -2427,7 +2427,7 @@ export function IngredientsSection({
                 })}
               </span>
               <Link
-                href="/conta"
+                href="/planos"
                 className="font-semibold text-amber-900 underline hover:text-amber-700"
               >
                 {t("seePlansLink")}

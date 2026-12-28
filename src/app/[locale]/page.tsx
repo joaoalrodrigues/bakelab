@@ -159,7 +159,7 @@ export default async function HomePage({
             </span>
           </div>
           <Link
-            href="/conta"
+            href="/planos"
             className="inline-flex min-h-[36px] shrink-0 items-center gap-1 self-start font-semibold text-amber-900 hover:underline sm:min-h-0 sm:self-auto"
           >
             <Sparkles className="h-3.5 w-3.5 text-amber-700" />

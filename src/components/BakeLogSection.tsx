@@ -702,7 +702,7 @@ export function BakeLogSection({
                     <Sparkles className="h-3 w-3 shrink-0 text-amber-600" />
                     <span>{t("proMultiPhotoHint")}</span>
                     <Link
-                      href="/conta"
+                      href="/planos"
                       className="font-semibold text-amber-800 underline hover:text-amber-900"
                     >
                       FornoLab PRO

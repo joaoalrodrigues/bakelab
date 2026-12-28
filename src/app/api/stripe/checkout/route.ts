@@ -118,10 +118,11 @@ export async function POST(request: NextRequest) {
     }
 
     const origin = resolveBaseAppUrl(request.nextUrl.origin);
+    // Keep `{CHECKOUT_SESSION_ID}` literal (not URL-encoded) so Stripe replaces it.
     const successUrl = `${origin}${buildLocalizedPath(
       locale,
       "/planos?checkout=success"
-    )}`;
+    )}&session_id={CHECKOUT_SESSION_ID}`;
     const cancelUrl = `${origin}${buildLocalizedPath(
       locale,
       "/planos?checkout=canceled"

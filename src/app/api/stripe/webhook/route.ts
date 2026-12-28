@@ -2,60 +2,13 @@ import { NextResponse, type NextRequest } from "next/server";
 import type Stripe from "stripe";
 import { prisma } from "@/lib/prisma";
 import {
-  extractSubscriptionSyncFields,
   getStripeWebhookSecret,
   requireStripe,
+  syncStripeSubscriptionToUser,
 } from "@/lib/stripe";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-async function syncActiveOrUpdatedSubscription(
-  subscription: Stripe.Subscription,
-  fallbackUserId?: string | null
-) {
-  const fields = extractSubscriptionSyncFields(subscription);
-  const targetUserId = fields.metadataUserId ?? fallbackUserId ?? null;
-
-  const isActiveOrTrialing =
-    fields.subscriptionStatus === "active" ||
-    fields.subscriptionStatus === "trialing";
-
-  const updateData = isActiveOrTrialing
-    ? {
-        plan: "PRO",
-        hasUsedTrial: true,
-        stripeCustomerId: fields.stripeCustomerId,
-        stripeSubscriptionId: fields.stripeSubscriptionId,
-        stripePriceId: fields.stripePriceId,
-        stripeCurrentPeriodEnd: fields.stripeCurrentPeriodEnd,
-        subscriptionStatus: fields.subscriptionStatus,
-        cancelAtPeriodEnd: fields.cancelAtPeriodEnd,
-        trialEndsAt: fields.trialEndsAt,
-      }
-    : {
-        plan: fields.plan,
-        stripeCustomerId: fields.stripeCustomerId,
-        stripeSubscriptionId: fields.stripeSubscriptionId,
-        stripePriceId: fields.stripePriceId,
-        stripeCurrentPeriodEnd: fields.stripeCurrentPeriodEnd,
-        subscriptionStatus: fields.subscriptionStatus,
-        cancelAtPeriodEnd: fields.cancelAtPeriodEnd,
-        trialEndsAt: fields.trialEndsAt,
-      };
-
-  const byCustomer = await prisma.user.updateMany({
-    where: { stripeCustomerId: fields.stripeCustomerId },
-    data: updateData,
-  });
-
-  if (byCustomer.count === 0 && targetUserId) {
-    await prisma.user.updateMany({
-      where: { id: targetUserId },
-      data: updateData,
-    });
-  }
-}
 
 async function handleSubscriptionDeleted(subscription: Stripe.Subscription) {
   const customerId =
@@ -149,7 +102,7 @@ export async function POST(request: NextRequest) {
         if (subscriptionId) {
           const subscription =
             await stripeClient.subscriptions.retrieve(subscriptionId);
-          await syncActiveOrUpdatedSubscription(
+          await syncStripeSubscriptionToUser(
             subscription,
             session.metadata?.userId ?? session.client_reference_id
           );
@@ -159,7 +112,7 @@ export async function POST(request: NextRequest) {
 
       case "customer.subscription.updated": {
         const subscription = event.data.object as Stripe.Subscription;
-        await syncActiveOrUpdatedSubscription(subscription);
+        await syncStripeSubscriptionToUser(subscription);
         break;
       }
 

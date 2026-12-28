@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   ArrowRight,
@@ -34,6 +35,7 @@ interface PricingPlansClientProps {
   stripeConfiguredByCycle: Record<BillingCycle, boolean>;
   priceIdsByCycle: Record<BillingCycle, string | null>;
   checkoutState: "success" | "canceled" | null;
+  justUpgraded?: boolean;
   freeMaxPrivateRecipes: number;
 }
 
@@ -45,12 +47,20 @@ export function PricingPlansClient({
   stripeConfiguredByCycle,
   priceIdsByCycle,
   checkoutState,
+  justUpgraded = false,
   freeMaxPrivateRecipes,
 }: PricingPlansClientProps) {
+  const router = useRouter();
   const t = useTranslations("pricing");
   const tHome = useTranslations("home");
   const tCommon = useTranslations("common");
   const locale = useLocale() as AppLocale;
+
+  useEffect(() => {
+    if (justUpgraded) {
+      router.refresh();
+    }
+  }, [justUpgraded, router]);
 
   const [cycle, setCycle] = useState<BillingCycle>("yearly");
   const [isLoading, setIsLoading] = useState(false);

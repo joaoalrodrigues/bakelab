@@ -1,4 +1,5 @@
 import Stripe from "stripe";
+import { prisma } from "@/lib/prisma";
 import {
   computeYearlySavingsPct,
   getFallbackProPricing,
@@ -213,4 +214,153 @@ export function extractSubscriptionSyncFields(
     markTrialUsed: status === "active" || status === "trialing",
     metadataUserId: subscription.metadata?.userId?.trim() || null,
   };
+}
+
+/**
+ * Idempotently persists a Stripe subscription onto the matching User row.
+ * Shared by both the webhook route and the post-checkout return sync.
+ */
+export async function syncStripeSubscriptionToUser(
+  subscription: Stripe.Subscription,
+  fallbackUserId?: string | null
+): Promise<{ updated: boolean; plan: "FREE" | "PRO" }> {
+  const fields = extractSubscriptionSyncFields(subscription);
+  const targetUserId = fields.metadataUserId ?? fallbackUserId ?? null;
+
+  const isActiveOrTrialing =
+    fields.subscriptionStatus === "active" ||
+    fields.subscriptionStatus === "trialing";
+
+  const updateData = isActiveOrTrialing
+    ? {
+        plan: "PRO",
+        hasUsedTrial: true,
+        stripeCustomerId: fields.stripeCustomerId,
+        stripeSubscriptionId: fields.stripeSubscriptionId,
+        stripePriceId: fields.stripePriceId,
+        stripeCurrentPeriodEnd: fields.stripeCurrentPeriodEnd,
+        subscriptionStatus: fields.subscriptionStatus,
+        cancelAtPeriodEnd: fields.cancelAtPeriodEnd,
+        trialEndsAt: fields.trialEndsAt,
+      }
+    : {
+        plan: fields.plan,
+        stripeCustomerId: fields.stripeCustomerId,
+        stripeSubscriptionId: fields.stripeSubscriptionId,
+        stripePriceId: fields.stripePriceId,
+        stripeCurrentPeriodEnd: fields.stripeCurrentPeriodEnd,
+        subscriptionStatus: fields.subscriptionStatus,
+        cancelAtPeriodEnd: fields.cancelAtPeriodEnd,
+        trialEndsAt: fields.trialEndsAt,
+      };
+
+  const byCustomer = await prisma.user.updateMany({
+    where: { stripeCustomerId: fields.stripeCustomerId },
+    data: updateData,
+  });
+
+  if (byCustomer.count > 0) {
+    return { updated: true, plan: updateData.plan as "FREE" | "PRO" };
+  }
+
+  if (targetUserId) {
+    const byId = await prisma.user.updateMany({
+      where: { id: targetUserId },
+      data: updateData,
+    });
+    if (byId.count > 0) {
+      return { updated: true, plan: updateData.plan as "FREE" | "PRO" };
+    }
+  }
+
+  console.warn(
+    `[stripe] subscription ${subscription.id} (customer ${fields.stripeCustomerId}) did not match any user row`
+  );
+  return { updated: false, plan: updateData.plan as "FREE" | "PRO" };
+}
+
+/**
+ * Verifies and syncs a Checkout Session right when Stripe redirects the user
+ * back to `?checkout=success&session_id=...`, preventing delays when webhooks
+ * arrive late or `stripe listen` is not running locally.
+ */
+export async function syncCheckoutSessionForUser(input: {
+  sessionId?: string | null;
+  userId: string;
+  stripeCustomerId?: string | null;
+}): Promise<{ synced: boolean; plan: "FREE" | "PRO" | null }> {
+  if (!isStripeConfigured()) {
+    return { synced: false, plan: null };
+  }
+
+  const client = requireStripe();
+
+  try {
+    const cleanSessionId = input.sessionId?.trim();
+    if (cleanSessionId && cleanSessionId.startsWith("cs_")) {
+      const session = await client.checkout.sessions.retrieve(cleanSessionId, {
+        expand: ["subscription"],
+      });
+
+      const sessionUserId =
+        session.metadata?.userId?.trim() ||
+        session.client_reference_id?.trim() ||
+        null;
+      const sessionCustomerId =
+        typeof session.customer === "string"
+          ? session.customer
+          : session.customer?.id ?? null;
+
+      const isOwner =
+        sessionUserId === input.userId ||
+        (Boolean(input.stripeCustomerId) &&
+          sessionCustomerId === input.stripeCustomerId);
+
+      if (!isOwner) {
+        console.warn(
+          `[stripe] checkout session ${cleanSessionId} does not belong to user ${input.userId}`
+        );
+        return { synced: false, plan: null };
+      }
+
+      const sub =
+        session.subscription && typeof session.subscription !== "string"
+          ? session.subscription
+          : typeof session.subscription === "string"
+            ? await client.subscriptions.retrieve(session.subscription)
+            : null;
+
+      if (sub) {
+        const result = await syncStripeSubscriptionToUser(sub, input.userId);
+        return { synced: result.updated, plan: result.plan };
+      }
+    }
+
+    // Fallback: if no `session_id` was passed (e.g., older checkout URL),
+    // inspect the latest subscriptions on the user's Stripe customer.
+    if (input.stripeCustomerId?.trim()) {
+      const list = await client.subscriptions.list({
+        customer: input.stripeCustomerId.trim(),
+        status: "all",
+        limit: 5,
+      });
+      const preferred =
+        list.data.find(
+          (s) => s.status === "active" || s.status === "trialing"
+        ) ??
+        list.data.find((s) => s.status === "past_due") ??
+        null;
+      if (preferred) {
+        const result = await syncStripeSubscriptionToUser(
+          preferred,
+          input.userId
+        );
+        return { synced: result.updated, plan: result.plan };
+      }
+    }
+  } catch (err) {
+    console.warn("[stripe] failed to sync checkout session on return:", err);
+  }
+
+  return { synced: false, plan: null };
 }

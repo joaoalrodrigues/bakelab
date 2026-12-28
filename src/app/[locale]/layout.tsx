@@ -6,6 +6,7 @@ import "../globals.css";
 import { getCurrentUser } from "@/lib/auth";
 import { APP_NAME } from "@/lib/constants";
 import { Navbar } from "@/components/Navbar";
+import { Footer } from "@/components/Footer";
 import {
   buildHreflangAlternates,
   LOCALE_META,
@@ -95,12 +96,13 @@ export default async function LocaleLayout({
 
   return (
     <html lang={LOCALE_META[locale].htmlLang}>
-      <body className="min-h-screen font-sans antialiased selection:bg-amber-200/70 selection:text-zinc-900 print:bg-white">
+      <body className="flex min-h-screen flex-col font-sans antialiased selection:bg-amber-200/70 selection:text-zinc-900 print:block print:bg-white">
         <NextIntlClientProvider locale={locale} messages={messages}>
           <Navbar user={user} />
-          <main className="mx-auto max-w-6xl px-3 py-4 sm:px-6 sm:py-6 lg:px-8 print:max-w-none print:p-0">
+          <main className="mx-auto w-full max-w-6xl flex-1 px-3 py-4 sm:px-6 sm:py-6 lg:px-8 print:max-w-none print:p-0">
             {children}
           </main>
+          <Footer />
         </NextIntlClientProvider>
       </body>
     </html>

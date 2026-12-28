@@ -226,10 +226,3 @@ export const PLAN_LIMITS = {
     maxPrivateRecipes: null,
   },
 } as const;
-
-export function isDemoPlanSwitcherEnabled(): boolean {
-  return (
-    process.env.NODE_ENV !== "production" ||
-    process.env.ALLOW_DEMO_PLAN_SWITCHER === "true"
-  );
-}

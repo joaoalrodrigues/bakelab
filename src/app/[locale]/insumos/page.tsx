@@ -9,7 +9,6 @@ import {
   type AppLocale,
 } from "@/i18n/routing";
 import { getCurrentUser } from "@/lib/auth";
-import { isDemoPlanSwitcherEnabled } from "@/lib/constants";
 import { getUserIngredientCatalog } from "@/lib/catalog-data";
 import { IngredientCatalogManager } from "@/components/IngredientCatalogManager";
 import { ProExportMenu } from "@/components/ProExportMenu";
@@ -82,15 +81,13 @@ export default async function IngredientsCatalogPage({
                 {t("lockedDesc")}
               </p>
               <div className="flex flex-wrap items-center gap-3 pt-2">
-                {isDemoPlanSwitcherEnabled() && (
-                  <Link
-                    href="/conta"
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-zinc-900 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-zinc-800 sm:min-h-0 sm:text-sm"
-                  >
-                    <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-                    {t("enableProDemo")}
-                  </Link>
-                )}
+                <Link
+                  href="/planos"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-zinc-900 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-zinc-800 sm:min-h-0 sm:text-sm"
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                  {t("viewPlans")}
+                </Link>
                 <Link
                   href="/"
                   className="inline-flex min-h-[44px] items-center rounded-lg border border-stone-300 bg-white px-4 py-2 text-xs font-medium text-zinc-700 hover:bg-stone-50 sm:min-h-0 sm:text-sm"

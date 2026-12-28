@@ -144,6 +144,10 @@ export const routing = defineRouting({
       pt: "/importar",
       en: "/import",
     },
+    "/planos": {
+      pt: "/planos",
+      en: "/pricing",
+    },
     "/perfil/[username]": {
       pt: "/perfil/[username]",
       en: "/profile/[username]",
@@ -167,6 +171,18 @@ export const routing = defineRouting({
     "/privacidade": {
       pt: "/privacidade",
       en: "/privacy",
+    },
+    "/sobre": {
+      pt: "/sobre",
+      en: "/about",
+    },
+    "/reembolso": {
+      pt: "/reembolso",
+      en: "/refund",
+    },
+    "/contato": {
+      pt: "/contato",
+      en: "/contact",
     },
   },
 });
@@ -218,12 +234,20 @@ export function buildLocalizedPath(
     "/planner": locale === "pt" ? "/planejador" : "/planner",
     "/importar": locale === "pt" ? "/importar" : "/import",
     "/import": locale === "pt" ? "/importar" : "/import",
+    "/planos": locale === "pt" ? "/planos" : "/pricing",
+    "/pricing": locale === "pt" ? "/planos" : "/pricing",
     "/recipes/new": locale === "pt" ? "/receitas/nova" : "/recipes/new",
     "/receitas/nova": locale === "pt" ? "/receitas/nova" : "/recipes/new",
     "/termos": locale === "pt" ? "/termos" : "/terms",
     "/terms": locale === "pt" ? "/termos" : "/terms",
     "/privacidade": locale === "pt" ? "/privacidade" : "/privacy",
     "/privacy": locale === "pt" ? "/privacidade" : "/privacy",
+    "/sobre": locale === "pt" ? "/sobre" : "/about",
+    "/about": locale === "pt" ? "/sobre" : "/about",
+    "/reembolso": locale === "pt" ? "/reembolso" : "/refund",
+    "/refund": locale === "pt" ? "/reembolso" : "/refund",
+    "/contato": locale === "pt" ? "/contato" : "/contact",
+    "/contact": locale === "pt" ? "/contato" : "/contact",
   };
 
   if (exactMap[normalized]) {
@@ -294,12 +318,20 @@ export function resolveInternalPath(externalPath: string): string {
     "/planner": "/planejador",
     "/importar": "/importar",
     "/import": "/importar",
+    "/planos": "/planos",
+    "/pricing": "/planos",
     "/recipes/new": "/recipes/new",
     "/receitas/nova": "/recipes/new",
     "/termos": "/termos",
     "/terms": "/termos",
     "/privacidade": "/privacidade",
     "/privacy": "/privacidade",
+    "/sobre": "/sobre",
+    "/about": "/sobre",
+    "/reembolso": "/reembolso",
+    "/refund": "/reembolso",
+    "/contato": "/contato",
+    "/contact": "/contato",
   };
 
   if (staticToInternal[raw]) {

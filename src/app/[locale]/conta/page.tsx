@@ -22,7 +22,6 @@ import {
 import { getCurrentUser } from "@/lib/auth";
 import {
   FREE_MAX_PRIVATE_RECIPES,
-  isDemoPlanSwitcherEnabled,
   isProPlan,
 } from "@/lib/constants";
 import { formatLongDate } from "@/lib/locale-format";
@@ -30,7 +29,7 @@ import { getPrivateAccountDetails } from "@/lib/profile-data";
 import { CurrencySettingsForm } from "@/components/CurrencySettingsForm";
 import { BakeryBrandingForm } from "@/components/BakeryBrandingForm";
 import { ProExportMenu } from "@/components/ProExportMenu";
-import { PlanSettingsForm } from "@/components/PlanSettingsForm";
+import { SubscriptionPortalButton } from "@/components/SubscriptionPortalButton";
 import { LanguagePreferencesForm } from "@/components/LanguagePreferencesForm";
 
 export const dynamic = "force-dynamic";
@@ -196,9 +195,7 @@ export default async function AccountSettingsPage({
             <h2 className="text-sm font-semibold text-zinc-900">
               {t("planTitle")}
             </h2>
-            <p className="mt-0.5 text-xs text-zinc-500">
-              {isDemoPlanSwitcherEnabled() ? t("planDescDemo") : t("planDesc")}
-            </p>
+            <p className="mt-0.5 text-xs text-zinc-500">{t("planDesc")}</p>
           </div>
           <span
             className={`rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
@@ -212,24 +209,57 @@ export default async function AccountSettingsPage({
         </div>
 
         <div className="p-5">
-          {isDemoPlanSwitcherEnabled() ? (
-            <PlanSettingsForm initialPlan={account.plan} />
-          ) : (
-            <div className="flex flex-col gap-2 text-xs text-zinc-600 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-1 text-xs text-zinc-600">
               <p>
                 {account.plan === "PRO" ? t("planProInfo") : t("planFreeInfo")}
               </p>
-              {account.plan === "PRO" && (
-                <Link
-                  href="/insumos"
-                  className="inline-flex shrink-0 items-center gap-1 font-semibold text-amber-800 hover:underline"
-                >
-                  {t("openIngredients")}
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
+              {account.subscriptionStatus === "trialing" &&
+                account.trialEndsAt && (
+                  <p className="font-medium text-amber-800">
+                    {t("subscriptionTrialEnds", {
+                      date: formatLongDate(account.trialEndsAt, locale, "UTC"),
+                    })}
+                  </p>
+                )}
+              {account.subscriptionStatus === "past_due" && (
+                <p className="font-medium text-rose-700">
+                  {t("subscriptionPastDue")}
+                </p>
               )}
+              {account.plan === "PRO" &&
+                account.cancelAtPeriodEnd &&
+                account.stripeCurrentPeriodEnd && (
+                  <p className="font-medium text-amber-800">
+                    {t("subscriptionCancelsAt", {
+                      date: formatLongDate(
+                        account.stripeCurrentPeriodEnd,
+                        locale,
+                        "UTC"
+                      ),
+                    })}
+                  </p>
+                )}
+              {account.plan === "PRO" &&
+                !account.cancelAtPeriodEnd &&
+                account.subscriptionStatus === "active" &&
+                account.stripeCurrentPeriodEnd && (
+                  <p className="text-zinc-500">
+                    {t("subscriptionRenewsAt", {
+                      date: formatLongDate(
+                        account.stripeCurrentPeriodEnd,
+                        locale,
+                        "UTC"
+                      ),
+                    })}
+                  </p>
+                )}
             </div>
-          )}
+            <SubscriptionPortalButton
+              plan={account.plan}
+              hasStripeCustomer={account.hasStripeCustomer}
+            />
+          </div>
         </div>
       </section>
 

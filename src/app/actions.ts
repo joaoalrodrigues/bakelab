@@ -31,13 +31,11 @@ function tErr(locale: AppLocale, pt: string, en: string): string {
 import {
   canUseCostFeatures,
   FREE_MAX_PRIVATE_RECIPES,
-  isDemoPlanSwitcherEnabled,
   isProPlan,
   normalizeIngredientType,
   normalizePercentageBaseMode,
   normalizePrefermentType,
   SUPPORTED_CURRENCIES,
-  USER_PLANS,
   type CurrencyCode,
   type PercentageBaseMode,
   type UserPlan,
@@ -1857,65 +1855,6 @@ export async function updateUserOnlyMyLanguageAction(
   } catch (err) {
     console.error("Error updating onlyMyLanguage preference:", err);
     return { ok: false, error: "Could not save discovery preference." };
-  }
-}
-
-export async function updateUserPlanAction(
-  rawPlan: string
-): Promise<ActionResult<{ plan: UserPlan }>> {
-  const user = await getCurrentUser();
-  const locale = await getActionLocale(user?.locale);
-  if (!isDemoPlanSwitcherEnabled()) {
-    return {
-      ok: false,
-      error: tErr(
-        locale,
-        "A troca manual de plano está desabilitada neste ambiente.",
-        "Manual plan switching is disabled in this environment."
-      ),
-    };
-  }
-
-  if (!user) {
-    return {
-      ok: false,
-      error: tErr(
-        locale,
-        "Você precisa estar autenticado para alterar o plano.",
-        "You must be signed in to change your plan."
-      ),
-    };
-  }
-
-  const upper = (rawPlan ?? "").trim().toUpperCase();
-  const match = USER_PLANS.find((p) => p === upper);
-  if (!match) {
-    return {
-      ok: false,
-      error: tErr(locale, "Plano inválido.", "Invalid plan."),
-    };
-  }
-
-  try {
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { plan: match },
-      select: { plan: true },
-    });
-
-    revalidatePath("/", "layout");
-
-    return { ok: true, data: { plan: match } };
-  } catch (err) {
-    console.error("Erro ao atualizar plano do usuário:", err);
-    return {
-      ok: false,
-      error: tErr(
-        locale,
-        "Não foi possível atualizar o plano da conta.",
-        "Could not update account plan."
-      ),
-    };
   }
 }
 

@@ -21,7 +21,6 @@ import {
   canUseCostFeatures,
   DEFAULT_CURRENCY,
   DEFAULT_USER_PLAN,
-  isDemoPlanSwitcherEnabled,
   normalizeCurrency,
   normalizeUserPlan,
 } from "../constants";
@@ -356,32 +355,7 @@ assert.equal(resolvedList[0].priceSource, "catalog");
 assert.equal(resolvedList[1].pricePerKg, 95);
 assert.equal(resolvedList[1].priceSource, "override");
 
-// 10. Environment guard for demo plan switcher
-const mutableEnv = process.env as Record<string, string | undefined>;
-const prevNodeEnv = mutableEnv.NODE_ENV;
-const prevAllowDemo = mutableEnv.ALLOW_DEMO_PLAN_SWITCHER;
-try {
-  mutableEnv.NODE_ENV = "development";
-  delete mutableEnv.ALLOW_DEMO_PLAN_SWITCHER;
-  assert.equal(isDemoPlanSwitcherEnabled(), true);
-
-  mutableEnv.NODE_ENV = "production";
-  delete mutableEnv.ALLOW_DEMO_PLAN_SWITCHER;
-  assert.equal(isDemoPlanSwitcherEnabled(), false);
-
-  mutableEnv.NODE_ENV = "production";
-  mutableEnv.ALLOW_DEMO_PLAN_SWITCHER = "true";
-  assert.equal(isDemoPlanSwitcherEnabled(), true);
-} finally {
-  mutableEnv.NODE_ENV = prevNodeEnv;
-  if (prevAllowDemo === undefined) {
-    delete mutableEnv.ALLOW_DEMO_PLAN_SWITCHER;
-  } else {
-    mutableEnv.ALLOW_DEMO_PLAN_SWITCHER = prevAllowDemo;
-  }
-}
-
-// 11. Ingredient groups: baker's % on total base flour + group subtotals
+// 10. Ingredient groups: baker's % on total base flour + group subtotals
 const groupedSummary = computeFormulaSummary(
   [
     {

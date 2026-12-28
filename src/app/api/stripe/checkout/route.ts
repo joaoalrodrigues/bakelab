@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { buildLocalizedPath, normalizeAppLocale } from "@/i18n/routing";
 import {
+  getAllowedStripePriceIds,
   getStripePriceId,
   normalizeBillingCurrency,
   normalizeBillingCycle,
@@ -10,8 +11,8 @@ import {
 } from "@/lib/pricing-plans";
 import {
   createOrGetStripeCustomer,
-  createStripeCheckoutSession,
   isStripeConfigured,
+  requireStripe,
   resolveBaseAppUrl,
 } from "@/lib/stripe";
 
@@ -29,6 +30,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = (await request.json().catch(() => ({}))) as {
+      priceId?: string;
       cycle?: string;
       currency?: string;
       locale?: string;
@@ -51,8 +53,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const priceId = getStripePriceId(currency, cycle);
-    if (!priceId) {
+    const requestedPriceId = body.priceId?.trim() || null;
+    const allowedPriceIds = getAllowedStripePriceIds();
+    const resolvedPriceId =
+      requestedPriceId ?? getStripePriceId(currency, cycle);
+
+    if (!resolvedPriceId) {
       return NextResponse.json(
         {
           code: "STRIPE_PRICE_NOT_CONFIGURED",
@@ -65,6 +71,23 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (
+      requestedPriceId &&
+      allowedPriceIds.length > 0 &&
+      !allowedPriceIds.includes(requestedPriceId)
+    ) {
+      return NextResponse.json(
+        {
+          code: "INVALID_PRICE_ID",
+          error:
+            locale === "pt"
+              ? "Plano selecionado inválido."
+              : "Invalid plan price selected.",
+        },
+        { status: 400 }
+      );
+    }
+
     const dbUser = await prisma.user.findUnique({
       where: { id: user.id },
       select: {
@@ -72,7 +95,7 @@ export async function POST(request: NextRequest) {
         email: true,
         name: true,
         stripeCustomerId: true,
-        stripeSubscriptionId: true,
+        hasUsedTrial: true,
       },
     });
 
@@ -104,17 +127,21 @@ export async function POST(request: NextRequest) {
       "/planos?checkout=canceled"
     )}`;
 
-    // Grant 14-day trial only if the user hasn't had a Stripe subscription before.
-    const trialDays = dbUser.stripeSubscriptionId ? 0 : PRO_TRIAL_DAYS;
-
-    const session = await createStripeCheckoutSession({
-      customerId,
-      priceId,
-      userId: dbUser.id,
-      locale,
-      successUrl,
-      cancelUrl,
-      trialDays,
+    const stripeClient = requireStripe();
+    const session = await stripeClient.checkout.sessions.create({
+      mode: "subscription",
+      customer: customerId,
+      line_items: [{ price: resolvedPriceId, quantity: 1 }],
+      metadata: { userId: dbUser.id },
+      client_reference_id: dbUser.id,
+      allow_promotion_codes: true,
+      locale: locale === "pt" ? "pt-BR" : "en",
+      success_url: successUrl,
+      cancel_url: cancelUrl,
+      subscription_data: {
+        metadata: { userId: dbUser.id },
+        ...(!dbUser.hasUsedTrial ? { trial_period_days: PRO_TRIAL_DAYS } : {}),
+      },
     });
 
     if (!session.url) {

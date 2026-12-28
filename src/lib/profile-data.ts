@@ -41,9 +41,10 @@ export interface UserAccountDetails {
   plan: UserPlan;
   hasStripeCustomer: boolean;
   subscriptionStatus: string | null;
-  currentPeriodEnd: string | null;
+  stripeCurrentPeriodEnd: string | null;
   cancelAtPeriodEnd: boolean;
   trialEndsAt: string | null;
+  hasUsedTrial: boolean;
   locale: AppLocale | null;
   onlyMyLanguage: boolean;
   createdAt: string;
@@ -698,9 +699,10 @@ export async function getPrivateAccountDetails(
           plan: true,
           stripeCustomerId: true,
           subscriptionStatus: true,
-          currentPeriodEnd: true,
+          stripeCurrentPeriodEnd: true,
           cancelAtPeriodEnd: true,
           trialEndsAt: true,
+          hasUsedTrial: true,
           locale: true,
           onlyMyLanguage: true,
           createdAt: true,
@@ -733,13 +735,14 @@ export async function getPrivateAccountDetails(
         plan: normalizeUserPlan(userRow.plan),
         hasStripeCustomer: Boolean(userRow.stripeCustomerId),
         subscriptionStatus: userRow.subscriptionStatus,
-        currentPeriodEnd: userRow.currentPeriodEnd
-          ? userRow.currentPeriodEnd.toISOString()
+        stripeCurrentPeriodEnd: userRow.stripeCurrentPeriodEnd
+          ? userRow.stripeCurrentPeriodEnd.toISOString()
           : null,
         cancelAtPeriodEnd: Boolean(userRow.cancelAtPeriodEnd),
         trialEndsAt: userRow.trialEndsAt
           ? userRow.trialEndsAt.toISOString()
           : null,
+        hasUsedTrial: Boolean(userRow.hasUsedTrial),
         locale: isAppLocale(userRow.locale) ? userRow.locale : null,
         onlyMyLanguage: Boolean(userRow.onlyMyLanguage),
         createdAt: userRow.createdAt.toISOString(),

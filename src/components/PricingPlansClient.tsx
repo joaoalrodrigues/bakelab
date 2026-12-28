@@ -32,6 +32,7 @@ interface PricingPlansClientProps {
   currentPlan: UserPlan | null;
   hasStripeCustomer: boolean;
   stripeConfiguredByCycle: Record<BillingCycle, boolean>;
+  priceIdsByCycle: Record<BillingCycle, string | null>;
   checkoutState: "success" | "canceled" | null;
   freeMaxPrivateRecipes: number;
 }
@@ -42,6 +43,7 @@ export function PricingPlansClient({
   currentPlan,
   hasStripeCustomer,
   stripeConfiguredByCycle,
+  priceIdsByCycle,
   checkoutState,
   freeMaxPrivateRecipes,
 }: PricingPlansClientProps) {
@@ -127,7 +129,12 @@ export function PricingPlansClient({
       const response = await fetch("/api/stripe/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cycle, currency, locale }),
+        body: JSON.stringify({
+          priceId: priceIdsByCycle[cycle] ?? undefined,
+          cycle,
+          currency,
+          locale,
+        }),
       });
       const data = (await response.json().catch(() => ({}))) as {
         url?: string;

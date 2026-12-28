@@ -129,6 +129,19 @@ export function getStripePriceId(
   return raw && raw.length > 0 ? raw : null;
 }
 
+export function getAllowedStripePriceIds(
+  env: Record<string, string | undefined> = process.env
+): string[] {
+  const ids: string[] = [];
+  for (const currency of ["BRL", "EUR"] as const) {
+    for (const cycle of ["monthly", "yearly"] as const) {
+      const id = getStripePriceId(currency, cycle, env);
+      if (id) ids.push(id);
+    }
+  }
+  return ids;
+}
+
 export function isStripeCheckoutConfiguredFor(
   currency: BillingCurrency,
   cycle: BillingCycle,

@@ -6,6 +6,7 @@ import { FREE_MAX_PRIVATE_RECIPES } from "@/lib/constants";
 import { getPrivateAccountDetails } from "@/lib/profile-data";
 import {
   getDefaultBillingCurrency,
+  getStripePriceId,
   isStripeCheckoutConfiguredFor,
 } from "@/lib/pricing-plans";
 import { resolveProPricingFromStripe } from "@/lib/stripe";
@@ -64,6 +65,11 @@ export default async function PricingPage({
     yearly: isStripeCheckoutConfiguredFor(currency, "yearly"),
   };
 
+  const priceIdsByCycle = {
+    monthly: getStripePriceId(currency, "monthly"),
+    yearly: getStripePriceId(currency, "yearly"),
+  };
+
   return (
     <PricingPlansClient
       pricing={resolvedPricing}
@@ -71,6 +77,7 @@ export default async function PricingPage({
       currentPlan={currentPlan}
       hasStripeCustomer={hasStripeCustomer}
       stripeConfiguredByCycle={stripeConfiguredByCycle}
+      priceIdsByCycle={priceIdsByCycle}
       checkoutState={checkoutState}
       freeMaxPrivateRecipes={FREE_MAX_PRIVATE_RECIPES}
     />

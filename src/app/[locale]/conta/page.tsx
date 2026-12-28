@@ -247,11 +247,11 @@ export default async function AccountSettingsPage({
                 )}
                 {account.plan === "PRO" &&
                   account.cancelAtPeriodEnd &&
-                  account.currentPeriodEnd && (
+                  account.stripeCurrentPeriodEnd && (
                     <p className="font-medium text-amber-800">
                       {t("subscriptionCancelsAt", {
                         date: formatLongDate(
-                          account.currentPeriodEnd,
+                          account.stripeCurrentPeriodEnd,
                           locale,
                           "UTC"
                         ),
@@ -261,11 +261,11 @@ export default async function AccountSettingsPage({
                 {account.plan === "PRO" &&
                   !account.cancelAtPeriodEnd &&
                   account.subscriptionStatus === "active" &&
-                  account.currentPeriodEnd && (
+                  account.stripeCurrentPeriodEnd && (
                     <p className="text-zinc-500">
                       {t("subscriptionRenewsAt", {
                         date: formatLongDate(
-                          account.currentPeriodEnd,
+                          account.stripeCurrentPeriodEnd,
                           locale,
                           "UTC"
                         ),

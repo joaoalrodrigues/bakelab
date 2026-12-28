@@ -19,14 +19,15 @@ model User {
   bakeryLogoUrl    String?               @db.Text
   defaultTargetCmvPct Float?
   currency         String                @default("SEK")
-  plan                 String                @default("FREE")
-  stripeCustomerId     String?               @unique
-  stripeSubscriptionId String?               @unique
-  stripePriceId        String?
-  subscriptionStatus   String?
-  currentPeriodEnd     DateTime?
-  cancelAtPeriodEnd    Boolean               @default(false)
-  trialEndsAt          DateTime?
+  plan                   String                @default("FREE")
+  stripeCustomerId       String?               @unique
+  stripeSubscriptionId   String?               @unique
+  stripePriceId          String?
+  stripeCurrentPeriodEnd DateTime?
+  hasUsedTrial           Boolean               @default(false)
+  subscriptionStatus     String?
+  cancelAtPeriodEnd      Boolean               @default(false)
+  trialEndsAt            DateTime?
   locale               String?
   onlyMyLanguage   Boolean               @default(false)
   recipes          Recipe[]

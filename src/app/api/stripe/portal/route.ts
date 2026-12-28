@@ -3,8 +3,8 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { buildLocalizedPath, normalizeAppLocale } from "@/i18n/routing";
 import {
-  createStripeBillingPortalSession,
   isStripeConfigured,
+  requireStripe,
   resolveBaseAppUrl,
 } from "@/lib/stripe";
 
@@ -60,10 +60,11 @@ export async function POST(request: NextRequest) {
     const origin = resolveBaseAppUrl(request.nextUrl.origin);
     const returnUrl = `${origin}${buildLocalizedPath(locale, "/conta")}`;
 
-    const session = await createStripeBillingPortalSession({
-      customerId: dbUser.stripeCustomerId,
-      returnUrl,
-      locale,
+    const stripeClient = requireStripe();
+    const session = await stripeClient.billingPortal.sessions.create({
+      customer: dbUser.stripeCustomerId,
+      return_url: returnUrl,
+      locale: locale === "pt" ? "pt-BR" : "en",
     });
 
     return NextResponse.json({ url: session.url });

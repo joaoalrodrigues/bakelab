@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import Stripe from "stripe";
 import {
   computeYearlySavingsPct,
   getFallbackProPricing,
@@ -8,82 +8,15 @@ import {
   type ResolvedProPricing,
 } from "@/lib/pricing-plans";
 
-const STRIPE_API_BASE = "https://api.stripe.com/v1";
+const STRIPE_PRICE_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 
-export interface StripeCustomer {
-  id: string;
-  email?: string | null;
-}
+const secretKey = process.env.STRIPE_SECRET_KEY?.trim();
 
-export interface StripeCheckoutSession {
-  id: string;
-  url: string | null;
-  customer: string | null;
-  subscription: string | null;
-  metadata?: Record<string, string> | null;
-}
-
-export interface StripeBillingPortalSession {
-  id: string;
-  url: string;
-}
-
-export interface StripeSubscriptionItem {
-  price?: {
-    id?: string;
-  };
-  current_period_end?: number;
-}
-
-export interface StripeSubscription {
-  id: string;
-  customer: string;
-  status: string;
-  cancel_at_period_end?: boolean;
-  current_period_end?: number | null;
-  trial_end?: number | null;
-  metadata?: Record<string, string> | null;
-  items?: {
-    data?: StripeSubscriptionItem[];
-  };
-}
-
-export interface StripePrice {
-  id: string;
-  currency: string;
-  unit_amount: number | null;
-  active?: boolean;
-  recurring?: {
-    interval?: string;
-    interval_count?: number;
-  } | null;
-}
-
-export interface StripeInvoice {
-  id: string;
-  customer?: string | null;
-  subscription?: string | null;
-}
-
-export interface StripeWebhookEvent<T = Record<string, unknown>> {
-  id: string;
-  type: string;
-  data: {
-    object: T;
-  };
-}
-
-export interface SubscriptionSyncFields {
-  stripeCustomerId: string;
-  stripeSubscriptionId: string;
-  stripePriceId: string | null;
-  subscriptionStatus: string;
-  plan: "FREE" | "PRO";
-  currentPeriodEnd: Date | null;
-  cancelAtPeriodEnd: boolean;
-  trialEndsAt: Date | null;
-  metadataUserId: string | null;
-}
+/**
+ * Shared Stripe SDK instance initialized from `process.env.STRIPE_SECRET_KEY`.
+ * Evaluates to `null` when the key is absent (e.g., local builds without Stripe).
+ */
+export const stripe: Stripe | null = secretKey ? new Stripe(secretKey) : null;
 
 export function isStripeConfigured(
   env: Record<string, string | undefined> = process.env
@@ -91,21 +24,22 @@ export function isStripeConfigured(
   return Boolean(env.STRIPE_SECRET_KEY?.trim());
 }
 
+export function requireStripe(): Stripe {
+  const envKey = process.env.STRIPE_SECRET_KEY?.trim();
+  if (!envKey) {
+    throw new Error("STRIPE_NOT_CONFIGURED");
+  }
+  if (stripe && envKey === secretKey) {
+    return stripe;
+  }
+  return new Stripe(envKey);
+}
+
 export function getStripeWebhookSecret(
   env: Record<string, string | undefined> = process.env
 ): string | null {
   const raw = env.STRIPE_WEBHOOK_SECRET?.trim();
   return raw && raw.length > 0 ? raw : null;
-}
-
-function getStripeSecretKey(
-  env: Record<string, string | undefined> = process.env
-): string {
-  const key = env.STRIPE_SECRET_KEY?.trim();
-  if (!key) {
-    throw new Error("STRIPE_NOT_CONFIGURED");
-  }
-  return key;
 }
 
 export function resolveBaseAppUrl(
@@ -136,53 +70,6 @@ export function resolveBaseAppUrl(
   return fallbackOrigin;
 }
 
-async function stripeRequest<T>(
-  path: string,
-  options: {
-    method: "GET" | "POST";
-    params?: URLSearchParams;
-    revalidateSeconds?: number;
-  }
-): Promise<T> {
-  const secretKey = getStripeSecretKey();
-  const headers: Record<string, string> = {
-    Authorization: `Bearer ${secretKey}`,
-  };
-
-  let body: string | undefined;
-  if (options.method === "POST" && options.params) {
-    headers["Content-Type"] = "application/x-www-form-urlencoded";
-    body = options.params.toString();
-  }
-
-  const fetchInit: RequestInit & { next?: { revalidate: number } } = {
-    method: options.method,
-    headers,
-    body,
-  };
-
-  if (options.method === "GET" && options.revalidateSeconds) {
-    fetchInit.next = { revalidate: options.revalidateSeconds };
-  } else {
-    fetchInit.cache = "no-store";
-  }
-
-  const response = await fetch(`${STRIPE_API_BASE}${path}`, fetchInit);
-
-  const payload = (await response.json().catch(() => null)) as
-    | (T & { error?: { message?: string } })
-    | null;
-
-  if (!response.ok || !payload) {
-    const message =
-      payload?.error?.message ??
-      `Stripe API request failed with status ${response.status}`;
-    throw new Error(message);
-  }
-
-  return payload;
-}
-
 export async function createOrGetStripeCustomer(input: {
   existingCustomerId?: string | null;
   userId: string;
@@ -193,97 +80,24 @@ export async function createOrGetStripeCustomer(input: {
     return input.existingCustomerId.trim();
   }
 
-  const params = new URLSearchParams();
-  params.set("email", input.email);
-  params.set("name", input.name);
-  params.set("metadata[userId]", input.userId);
-
-  const customer = await stripeRequest<StripeCustomer>("/customers", {
-    method: "POST",
-    params,
+  const client = requireStripe();
+  const customer = await client.customers.create({
+    email: input.email,
+    name: input.name,
+    metadata: { userId: input.userId },
   });
   return customer.id;
 }
 
-export async function createStripeCheckoutSession(input: {
-  customerId: string;
-  priceId: string;
-  userId: string;
-  locale: "pt" | "en";
-  successUrl: string;
-  cancelUrl: string;
-  trialDays: number;
-}): Promise<StripeCheckoutSession> {
-  const params = new URLSearchParams();
-  params.set("mode", "subscription");
-  params.set("customer", input.customerId);
-  params.set("line_items[0][price]", input.priceId);
-  params.set("line_items[0][quantity]", "1");
-  params.set("success_url", input.successUrl);
-  params.set("cancel_url", input.cancelUrl);
-  params.set("allow_promotion_codes", "true");
-  params.set("locale", input.locale === "pt" ? "pt-BR" : "en");
-  params.set("client_reference_id", input.userId);
-  params.set("metadata[userId]", input.userId);
-  params.set("subscription_data[metadata][userId]", input.userId);
-
-  if (input.trialDays > 0) {
-    params.set(
-      "subscription_data[trial_period_days]",
-      String(input.trialDays)
-    );
-  }
-
-  return stripeRequest<StripeCheckoutSession>("/checkout/sessions", {
-    method: "POST",
-    params,
-  });
-}
-
-export async function createStripeBillingPortalSession(input: {
-  customerId: string;
-  returnUrl: string;
-  locale: "pt" | "en";
-}): Promise<StripeBillingPortalSession> {
-  const params = new URLSearchParams();
-  params.set("customer", input.customerId);
-  params.set("return_url", input.returnUrl);
-  params.set("locale", input.locale === "pt" ? "pt-BR" : "en");
-
-  return stripeRequest<StripeBillingPortalSession>(
-    "/billing_portal/sessions",
-    {
-      method: "POST",
-      params,
-    }
-  );
-}
-
-export async function retrieveStripeSubscription(
-  subscriptionId: string
-): Promise<StripeSubscription> {
-  return stripeRequest<StripeSubscription>(
-    `/subscriptions/${encodeURIComponent(subscriptionId)}`,
-    { method: "GET" }
-  );
-}
-
-export async function retrieveStripePrice(
-  priceId: string,
-  options?: { revalidateSeconds?: number }
-): Promise<StripePrice> {
-  return stripeRequest<StripePrice>(
-    `/prices/${encodeURIComponent(priceId)}`,
-    {
-      method: "GET",
-      revalidateSeconds: options?.revalidateSeconds ?? 3600,
-    }
-  );
-}
+const priceCache = new Map<
+  string,
+  { value: ResolvedProPricing; expiresAt: number }
+>();
 
 /**
- * Fetches live recurring prices from Stripe (cached for 1 hour) and falls back
- * cleanly to `pricing-plans.ts` defaults if Stripe is unconfigured or unavailable.
+ * Fetches live recurring prices from Stripe (cached in-memory for 1 hour) and
+ * falls back cleanly to `pricing-plans.ts` defaults if Stripe is unconfigured
+ * or unavailable.
  */
 export async function resolveProPricingFromStripe(
   currency: BillingCurrency,
@@ -296,10 +110,17 @@ export async function resolveProPricingFromStripe(
     return getFallbackProPricing(currency);
   }
 
+  const cacheKey = `${currency}:${monthlyPriceId}:${yearlyPriceId}`;
+  const cached = priceCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value;
+  }
+
   try {
+    const client = requireStripe();
     const [monthly, yearly] = await Promise.all([
-      retrieveStripePrice(monthlyPriceId, { revalidateSeconds: 3600 }),
-      retrieveStripePrice(yearlyPriceId, { revalidateSeconds: 3600 }),
+      client.prices.retrieve(monthlyPriceId),
+      client.prices.retrieve(yearlyPriceId),
     ]);
 
     const currencyMismatch =
@@ -322,7 +143,7 @@ export async function resolveProPricingFromStripe(
     const monthlyAmount = monthly.unit_amount / 100;
     const yearlyAmount = yearly.unit_amount / 100;
 
-    return {
+    const resolved: ResolvedProPricing = {
       currency,
       monthlyAmount,
       yearlyAmount,
@@ -330,79 +151,57 @@ export async function resolveProPricingFromStripe(
       yearlySavingsPct: computeYearlySavingsPct(monthlyAmount, yearlyAmount),
       source: "stripe",
     };
+
+    priceCache.set(cacheKey, {
+      value: resolved,
+      expiresAt: Date.now() + STRIPE_PRICE_CACHE_TTL_MS,
+    });
+
+    return resolved;
   } catch (err) {
     console.warn(`[stripe] failed to fetch ${currency} prices:`, err);
     return getFallbackProPricing(currency);
   }
 }
 
-/**
- * Verifies the `Stripe-Signature` header using HMAC-SHA256 and constant-time comparison.
- */
-export function verifyStripeWebhookSignature(
-  rawBody: string,
-  signatureHeader: string | null,
-  webhookSecret: string,
-  options?: { toleranceSeconds?: number; nowUnixSeconds?: number }
-): boolean {
-  if (!signatureHeader || !webhookSecret) return false;
-
-  const parts = signatureHeader.split(",").map((part) => part.trim());
-  let timestamp: string | null = null;
-  const v1Signatures: string[] = [];
-
-  for (const part of parts) {
-    const eqIndex = part.indexOf("=");
-    if (eqIndex <= 0) continue;
-    const key = part.slice(0, eqIndex);
-    const value = part.slice(eqIndex + 1);
-    if (key === "t" && /^\d+$/.test(value)) {
-      timestamp = value;
-    } else if (key === "v1" && /^[0-9a-f]+$/i.test(value)) {
-      v1Signatures.push(value.toLowerCase());
-    }
-  }
-
-  if (!timestamp || v1Signatures.length === 0) return false;
-
-  const tolerance = options?.toleranceSeconds ?? 300;
-  const nowSec = options?.nowUnixSeconds ?? Math.floor(Date.now() / 1000);
-  const tsNum = Number.parseInt(timestamp, 10);
-  if (!Number.isFinite(tsNum) || Math.abs(nowSec - tsNum) > tolerance) {
-    return false;
-  }
-
-  const expectedHex = createHmac("sha256", webhookSecret)
-    .update(`${timestamp}.${rawBody}`, "utf8")
-    .digest("hex");
-  const expectedBuf = Buffer.from(expectedHex, "hex");
-
-  return v1Signatures.some((sigHex) => {
-    try {
-      const candidateBuf = Buffer.from(sigHex, "hex");
-      if (candidateBuf.length !== expectedBuf.length) return false;
-      return timingSafeEqual(candidateBuf, expectedBuf);
-    } catch {
-      return false;
-    }
-  });
+export interface SubscriptionSyncFields {
+  stripeCustomerId: string;
+  stripeSubscriptionId: string;
+  stripePriceId: string | null;
+  subscriptionStatus: string;
+  plan: "FREE" | "PRO";
+  stripeCurrentPeriodEnd: Date | null;
+  cancelAtPeriodEnd: boolean;
+  trialEndsAt: Date | null;
+  markTrialUsed: boolean;
+  metadataUserId: string | null;
 }
 
 export function extractSubscriptionSyncFields(
-  subscription: StripeSubscription
+  subscription: Stripe.Subscription
 ): SubscriptionSyncFields {
   const firstItem = subscription.items?.data?.[0];
-  const periodEndSec =
-    subscription.current_period_end ?? firstItem?.current_period_end ?? null;
+  const customerId =
+    typeof subscription.customer === "string"
+      ? subscription.customer
+      : subscription.customer.id;
+
+  // Stripe v18+ moved `current_period_end` onto SubscriptionItem; also check
+  // legacy top-level field defensively for older webhook API versions.
+  const legacyPeriodEnd = (
+    subscription as unknown as { current_period_end?: number | null }
+  ).current_period_end;
+  const periodEndSec = firstItem?.current_period_end ?? legacyPeriodEnd ?? null;
   const trialEndSec = subscription.trial_end ?? null;
+  const status = subscription.status;
 
   return {
-    stripeCustomerId: String(subscription.customer),
+    stripeCustomerId: customerId,
     stripeSubscriptionId: subscription.id,
     stripePriceId: firstItem?.price?.id ?? null,
-    subscriptionStatus: subscription.status,
-    plan: resolvePlanFromSubscriptionStatus(subscription.status),
-    currentPeriodEnd:
+    subscriptionStatus: status,
+    plan: resolvePlanFromSubscriptionStatus(status),
+    stripeCurrentPeriodEnd:
       typeof periodEndSec === "number" && Number.isFinite(periodEndSec)
         ? new Date(periodEndSec * 1000)
         : null,
@@ -411,6 +210,7 @@ export function extractSubscriptionSyncFields(
       typeof trialEndSec === "number" && Number.isFinite(trialEndSec)
         ? new Date(trialEndSec * 1000)
         : null,
+    markTrialUsed: status === "active" || status === "trialing",
     metadataUserId: subscription.metadata?.userId?.trim() || null,
   };
 }

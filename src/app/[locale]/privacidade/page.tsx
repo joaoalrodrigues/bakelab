@@ -91,6 +91,13 @@ export default async function PrivacidadePage() {
               >
                 {t("privacyS5Link")}
               </Link>
+              {t("privacyS5BodyMid")}{" "}
+              <Link
+                href="/contato"
+                className="font-medium text-amber-800 underline hover:text-amber-900"
+              >
+                {t("privacyS5ContactLink")}
+              </Link>
               {t("privacyS5BodySuffix")}
             </p>
           </section>

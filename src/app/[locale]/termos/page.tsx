@@ -85,6 +85,22 @@ export default async function TermosPage() {
             </h2>
             <p>{t("termsS5Body")}</p>
           </section>
+
+          <section className="space-y-1.5">
+            <h2 className="text-base font-semibold text-zinc-900">
+              {t("termsS6Title")}
+            </h2>
+            <p>
+              {t("termsS6BodyPrefix")}{" "}
+              <Link
+                href="/reembolso"
+                className="font-medium text-amber-800 underline hover:text-amber-900"
+              >
+                {t("termsS6Link")}
+              </Link>
+              {t("termsS6BodySuffix")}
+            </p>
+          </section>
         </div>
 
         <div className="mt-8 flex flex-wrap items-center gap-3 border-t border-stone-200 pt-5">

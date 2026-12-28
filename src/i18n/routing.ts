@@ -172,6 +172,18 @@ export const routing = defineRouting({
       pt: "/privacidade",
       en: "/privacy",
     },
+    "/sobre": {
+      pt: "/sobre",
+      en: "/about",
+    },
+    "/reembolso": {
+      pt: "/reembolso",
+      en: "/refund",
+    },
+    "/contato": {
+      pt: "/contato",
+      en: "/contact",
+    },
   },
 });
 
@@ -230,6 +242,12 @@ export function buildLocalizedPath(
     "/terms": locale === "pt" ? "/termos" : "/terms",
     "/privacidade": locale === "pt" ? "/privacidade" : "/privacy",
     "/privacy": locale === "pt" ? "/privacidade" : "/privacy",
+    "/sobre": locale === "pt" ? "/sobre" : "/about",
+    "/about": locale === "pt" ? "/sobre" : "/about",
+    "/reembolso": locale === "pt" ? "/reembolso" : "/refund",
+    "/refund": locale === "pt" ? "/reembolso" : "/refund",
+    "/contato": locale === "pt" ? "/contato" : "/contact",
+    "/contact": locale === "pt" ? "/contato" : "/contact",
   };
 
   if (exactMap[normalized]) {
@@ -308,6 +326,12 @@ export function resolveInternalPath(externalPath: string): string {
     "/terms": "/termos",
     "/privacidade": "/privacidade",
     "/privacy": "/privacidade",
+    "/sobre": "/sobre",
+    "/about": "/sobre",
+    "/reembolso": "/reembolso",
+    "/refund": "/reembolso",
+    "/contato": "/contato",
+    "/contact": "/contato",
   };
 
   if (staticToInternal[raw]) {

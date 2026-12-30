@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -15,7 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useRouter } from "@/i18n/navigation";
+import { Link, useRouter } from "@/i18n/navigation";
 import { getIntlLocale, type AppLocale } from "@/i18n/routing";
 import {
   INGREDIENT_TYPES,
@@ -83,7 +83,12 @@ export function RecipeImportReview({
   const [unparsed, setUnparsed] = useState<UnparsedLine[]>(draft.unparsedLines);
   const [groups, setGroups] = useState<string[]>(draft.groups);
   const [error, setError] = useState<string | null>(null);
+  const [savedRecipe, setSavedRecipe] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
   const [isPending, startTransition] = useTransition();
+  const savingRef = useRef(false);
 
   const unitLabel = (unit: ImportUnit): string => {
     switch (unit) {
@@ -263,6 +268,9 @@ export function RecipeImportReview({
   };
 
   const handleConfirmSave = () => {
+    if (savingRef.current || isPending || savedRecipe) {
+      return;
+    }
     setError(null);
     if (!quota.canImport) {
       setError(t("quotaExceededError", { limit: quota.monthlyLimit ?? 3 }));
@@ -296,47 +304,88 @@ export function RecipeImportReview({
       ? parseLocaleNumber(yieldInput, intlLocale)
       : null;
 
+    savingRef.current = true;
     startTransition(async () => {
-      const res = await confirmImportedRecipeAction({
-        source: draft.source,
-        sourceUrl: draft.sourceUrl,
-        sourceAuthor: draft.sourceAuthor,
-        title: cleanTitle,
-        category,
-        contentLocale: draft.contentLocale,
-        yieldUnits:
-          parsedYield !== null && parsedYield > 0
-            ? Math.round(parsedYield)
-            : null,
-        instructions,
-        ingredients: ingredients.map((ing) => ({
-          name: ing.name.trim(),
-          weightGrams: ing.weightGrams!,
-          groupName: ing.groupName,
-          ingredientType: ing.ingredientType,
-          isBaseFlour: ing.isBaseFlour,
-          hydrationContributionPct: ing.hydrationContributionPct,
-          isSalt: ing.isSalt,
-        })),
-        locale,
-      });
-
-      if (!res.ok || !res.data) {
-        setError(res.error ?? t("saveError"));
-        return;
-      }
-
-      if (onSaved) {
-        onSaved(res.data.recipeId, res.data.quota);
-      } else {
-        router.push({
-          pathname: "/recipes/[id]",
-          params: { id: res.data.recipeId },
+      try {
+        const res = await confirmImportedRecipeAction({
+          source: draft.source,
+          sourceUrl: draft.sourceUrl,
+          sourceAuthor: draft.sourceAuthor,
+          title: cleanTitle,
+          category,
+          contentLocale: draft.contentLocale,
+          yieldUnits:
+            parsedYield !== null && parsedYield > 0
+              ? Math.round(parsedYield)
+              : null,
+          instructions,
+          ingredients: ingredients.map((ing) => ({
+            name: ing.name.trim(),
+            weightGrams: ing.weightGrams!,
+            groupName: ing.groupName,
+            ingredientType: ing.ingredientType,
+            isBaseFlour: ing.isBaseFlour,
+            hydrationContributionPct: ing.hydrationContributionPct,
+            isSalt: ing.isSalt,
+          })),
+          locale,
         });
+
+        if (!res.ok || !res.data) {
+          setError(res.error ?? t("saveError"));
+          return;
+        }
+
+        setSavedRecipe({ id: res.data.recipeId, title: cleanTitle });
+        if (onSaved) {
+          onSaved(res.data.recipeId, res.data.quota);
+        }
         router.refresh();
+      } finally {
+        savingRef.current = false;
       }
     });
   };
+
+  if (savedRecipe) {
+    return (
+      <section
+        role="status"
+        aria-live="polite"
+        className="rounded-2xl border border-emerald-200 bg-emerald-50 p-6 text-center shadow-sm sm:p-8"
+      >
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+          <CheckCircle2 className="h-6 w-6" />
+        </div>
+        <h2 className="mt-4 text-lg font-bold tracking-tight text-emerald-950">
+          {t("saveSuccessTitle")}
+        </h2>
+        <p className="mx-auto mt-1.5 max-w-md text-sm text-emerald-900">
+          {t("saveSuccessDesc", { title: savedRecipe.title })}
+        </p>
+        <div className="mt-5 flex flex-col justify-center gap-2.5 sm:flex-row">
+          <Link
+            href={{
+              pathname: "/recipes/[id]",
+              params: { id: savedRecipe.id },
+            }}
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-zinc-900 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-zinc-800 sm:min-h-[40px]"
+          >
+            <Lock className="h-4 w-4 text-amber-300" />
+            <span>{t("openImportedRecipe")}</span>
+            <ArrowRight className="h-4 w-4 text-amber-300" />
+          </Link>
+          <button
+            type="button"
+            onClick={onCancel}
+            className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-emerald-300 bg-white px-4 py-2.5 text-sm font-medium text-emerald-950 hover:bg-emerald-100/60 sm:min-h-[40px]"
+          >
+            {t("importAnotherButton")}
+          </button>
+        </div>
+      </section>
+    );
+  }
 
   const hasTimes = Boolean(
     draft.times.prep || draft.times.cook || draft.times.rest || draft.times.total

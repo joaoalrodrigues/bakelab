@@ -66,6 +66,7 @@ export function ImportWorkspace({
   const tCommon = useTranslations("common");
   const tCat = useTranslations("categories");
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const backupSavingRef = useRef(false);
 
   const [quota, setQuota] = useState<ImportQuotaStatus>(initialQuota);
   const [activeTab, setActiveTab] = useState<ImportTab>("text");
@@ -211,25 +212,37 @@ export function ImportWorkspace({
   };
 
   const handleConfirmBackupImport = () => {
-    if (!backupPreview || selectedBackupIndices.length === 0) return;
+    if (
+      !backupPreview ||
+      selectedBackupIndices.length === 0 ||
+      backupSavingRef.current ||
+      isPending
+    ) {
+      return;
+    }
     setError(null);
 
+    backupSavingRef.current = true;
     startTransition(async () => {
-      const res = await confirmBackupImportAction({
-        rawJson: backupPreview.rawJson,
-        selectedIndices: selectedBackupIndices,
-        locale,
-      });
+      try {
+        const res = await confirmBackupImportAction({
+          rawJson: backupPreview.rawJson,
+          selectedIndices: selectedBackupIndices,
+          locale,
+        });
 
-      if (!res.ok || !res.data) {
-        setError(res.error ?? t("saveError"));
-        return;
+        if (!res.ok || !res.data) {
+          setError(res.error ?? t("saveError"));
+          return;
+        }
+
+        setQuota(res.data.quota);
+        setBackupSuccess(res.data.createdRecipes);
+        setBackupPreview(null);
+        setSelectedBackupIndices([]);
+      } finally {
+        backupSavingRef.current = false;
       }
-
-      setQuota(res.data.quota);
-      setBackupSuccess(res.data.createdRecipes);
-      setBackupPreview(null);
-      setSelectedBackupIndices([]);
     });
   };
 

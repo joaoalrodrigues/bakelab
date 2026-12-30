@@ -20,6 +20,7 @@ import {
   Tag,
   Trash2,
   User,
+  X,
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { Link, useRouter } from "@/i18n/navigation";
@@ -134,6 +135,7 @@ export function RecipeWorkspace({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDeleting, startDelete] = useTransition();
   const [printModalOpen, setPrintModalOpen] = useState(false);
+  const [printNotice, setPrintNotice] = useState<string | null>(null);
   const [printConfig, setPrintConfig] = useState<PrintSheetConfig>(
     DEFAULT_PRINT_SHEET_CONFIG
   );
@@ -256,18 +258,24 @@ export function RecipeWorkspace({
   }, [canUseCosts, activeFormulaSummary, activeVersion, recipe.economics]);
 
   const handlePrint = () => {
-    if (isPro) {
-      setPrintModalOpen(true);
-      return;
-    }
-    window.print();
+    setPrintNotice(null);
+    setPrintModalOpen(true);
   };
 
   const handleConfirmPrint = (config: PrintSheetConfig) => {
     setPrintConfig(config);
     setPrintModalOpen(false);
+    setPrintNotice(t("printTriggeredNotice"));
     window.requestAnimationFrame(() => {
-      window.print();
+      try {
+        if (typeof window.print === "function") {
+          window.print();
+        } else {
+          setPrintNotice(t("printFallbackHint"));
+        }
+      } catch {
+        setPrintNotice(t("printFallbackHint"));
+      }
     });
   };
 
@@ -320,6 +328,27 @@ export function RecipeWorkspace({
   return (
     <>
       <div className={isAuthenticated ? "space-y-6 print:hidden" : "space-y-6"}>
+        {printNotice && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-start justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-950 shadow-sm print:hidden"
+          >
+            <div className="flex min-w-0 items-start gap-2">
+              <Printer className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+              <p className="leading-relaxed">{printNotice}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPrintNotice(null)}
+              aria-label={tCommon("close")}
+              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg text-amber-800 hover:bg-amber-100 sm:min-h-[28px] sm:min-w-[28px]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
         {/* Header / Breadcrumb */}
         <div className="space-y-4 rounded-xl border border-stone-200 bg-white p-5 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">

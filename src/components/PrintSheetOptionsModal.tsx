@@ -96,9 +96,11 @@ export function PrintSheetOptionsModal({
             >
               {t("printModalTitle")}
             </h2>
-            <span className="shrink-0 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-900">
-              {tCommon("pro")}
-            </span>
+            {isPro && (
+              <span className="shrink-0 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-900">
+                {tCommon("pro")}
+              </span>
+            )}
           </div>
           <button
             type="button"

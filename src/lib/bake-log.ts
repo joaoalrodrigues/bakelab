@@ -232,6 +232,45 @@ export function normalizeScaleInput(raw: string | null | undefined): string | nu
   return trimmed;
 }
 
+export interface BakeLogPhotoPermissions {
+  plan: UserPlan;
+  maxPhotos: number;
+  remainingSlots: number;
+  canAddPhoto: boolean;
+  allowMultiple: boolean;
+  maxDataUrlLength: number;
+}
+
+export function getBakeLogPhotoLimit(plan?: UserPlan | string | null): number {
+  return PLAN_LIMITS[normalizeUserPlan(plan)].maxPhotosPerBakeLog;
+}
+
+export function canAddBakeLogPhoto(
+  plan: UserPlan | string | null | undefined,
+  currentCount: number
+): boolean {
+  const safeCount = Math.max(0, Number.isFinite(currentCount) ? currentCount : 0);
+  return safeCount < getBakeLogPhotoLimit(plan);
+}
+
+export function getBakeLogPhotoPermissions(
+  plan?: UserPlan | string | null,
+  currentCount = 0
+): BakeLogPhotoPermissions {
+  const normalizedPlan = normalizeUserPlan(plan);
+  const limits = PLAN_LIMITS[normalizedPlan];
+  const safeCount = Math.max(0, Number.isFinite(currentCount) ? currentCount : 0);
+  const remainingSlots = Math.max(0, limits.maxPhotosPerBakeLog - safeCount);
+  return {
+    plan: normalizedPlan,
+    maxPhotos: limits.maxPhotosPerBakeLog,
+    remainingSlots,
+    canAddPhoto: remainingSlots > 0,
+    allowMultiple: limits.maxPhotosPerBakeLog > 1,
+    maxDataUrlLength: limits.maxPhotoDataUrlLength,
+  };
+}
+
 export interface ValidateBakeLogOptions {
   plan?: UserPlan | string | null;
 }
@@ -242,8 +281,7 @@ export function validateBakeLogPayload(
   options: ValidateBakeLogOptions = {}
 ): { ok: true; data: NormalizedBakeLogData } | { ok: false; error: string } {
   const isEn = locale === "en";
-  const plan = normalizeUserPlan(options.plan);
-  const limits = PLAN_LIMITS[plan];
+  const photoPermissions = getBakeLogPhotoPermissions(options.plan, 0);
   if (
     !Number.isInteger(payload.versionNumber) ||
     payload.versionNumber < 1
@@ -341,12 +379,12 @@ export function validateBakeLogPayload(
     (item) => item && typeof item.url === "string" && item.url.trim().length > 0
   );
 
-  if (nonEmptyRawPhotos.length > limits.maxPhotosPerBakeLog) {
+  if (nonEmptyRawPhotos.length > photoPermissions.maxPhotos) {
     return {
       ok: false,
       error: isEn
-        ? `Your plan allows up to ${limits.maxPhotosPerBakeLog} photo(s) per bake log.`
-        : `Seu plano permite até ${limits.maxPhotosPerBakeLog} foto(s) por registro de fornada.`,
+        ? `Your plan allows up to ${photoPermissions.maxPhotos} photo(s) per bake log.`
+        : `Seu plano permite até ${photoPermissions.maxPhotos} foto(s) por registro de fornada.`,
     };
   }
 
@@ -354,7 +392,7 @@ export function validateBakeLogPayload(
   for (let i = 0; i < nonEmptyRawPhotos.length; i += 1) {
     const item = nonEmptyRawPhotos[i];
     const photoCheck = validateImageInput(item.url, {
-      maxDataUrlLength: limits.maxPhotoDataUrlLength,
+      maxDataUrlLength: photoPermissions.maxDataUrlLength,
       maxHttpUrlLength: BAKE_PHOTO_MAX_URL_LENGTH,
       label: isEn ? "for the photo" : "da foto",
       locale,

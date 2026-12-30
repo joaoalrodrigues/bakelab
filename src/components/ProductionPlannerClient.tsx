@@ -42,6 +42,7 @@ import {
 } from "@/lib/locale-format";
 import {
   buildProductionPlanCsv,
+  computePlannerChecklistStats,
   consolidateProductionPlan,
   resolveItemScaleFactor,
   type ConsolidatedRecipeBreakdown,
@@ -447,30 +448,22 @@ export function ProductionPlannerClient({
     return map;
   }, [plannerInputs, consolidated.recipes]);
 
-  const checklistItemsCount = useMemo(() => {
-    const prefCount =
-      mode === "separate_preferments" ? consolidated.preferments.length : 0;
-    return prefCount + consolidated.ingredients.length;
-  }, [mode, consolidated.preferments.length, consolidated.ingredients.length]);
-
-  const checkedInCurrentListCount = useMemo(() => {
-    let count = 0;
-    if (mode === "separate_preferments") {
-      for (const p of consolidated.preferments) {
-        if (checkedSet.has(p.key)) count += 1;
-      }
-    }
-    for (const ing of consolidated.ingredients) {
-      if (checkedSet.has(ing.key)) count += 1;
-    }
-    return count;
-  }, [mode, consolidated.preferments, consolidated.ingredients, checkedSet]);
-
-  const pendingIngredientsCount = useMemo(
-    () =>
-      consolidated.ingredients.filter((ing) => !checkedSet.has(ing.key)).length,
-    [consolidated.ingredients, checkedSet]
+  const checklistStats = useMemo(
+    () => computePlannerChecklistStats(consolidated, mode, checkedSet),
+    [consolidated, mode, checkedSet]
   );
+
+  const checklistItemsCount = checklistStats.totalItems;
+  const checkedInCurrentListCount = checklistStats.checkedItems;
+  const pendingItemsCount = checklistStats.pendingItems;
+  const checklistProgressPct = checklistStats.progressPct;
+
+  const visiblePreferments = useMemo(() => {
+    if (mode === "separate_preferments" && shoppingFilter === "pending") {
+      return consolidated.preferments.filter((p) => !checkedSet.has(p.key));
+    }
+    return consolidated.preferments;
+  }, [consolidated.preferments, mode, shoppingFilter, checkedSet]);
 
   const visibleIngredients = useMemo(() => {
     if (shoppingFilter === "pending") {
@@ -478,11 +471,6 @@ export function ProductionPlannerClient({
     }
     return consolidated.ingredients;
   }, [consolidated.ingredients, shoppingFilter, checkedSet]);
-
-  const checklistProgressPct =
-    checklistItemsCount > 0
-      ? Math.round((checkedInCurrentListCount / checklistItemsCount) * 100)
-      : 0;
 
   const handleToggleChecklist = (key: string) => {
     const prevKeys = checkedKeys;
@@ -1514,7 +1502,12 @@ export function ProductionPlannerClient({
                   </div>
 
                   <div className="mt-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    {consolidated.preferments.map((pref) => {
+                    {visiblePreferments.length === 0 && (
+                      <p className="col-span-full rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-xs font-medium text-emerald-900">
+                        {t("allPrefermentsCheckedHint")}
+                      </p>
+                    )}
+                    {visiblePreferments.map((pref) => {
                       const isChecked =
                         mode === "separate_preferments" &&
                         checkedSet.has(pref.key);
@@ -1630,7 +1623,7 @@ export function ProductionPlannerClient({
                         }`}
                       >
                         {t("filterAllItems", {
-                          count: consolidated.ingredients.length,
+                          count: checklistItemsCount,
                         })}
                       </button>
                       <button
@@ -1643,7 +1636,7 @@ export function ProductionPlannerClient({
                         }`}
                       >
                         {t("filterPendingItems", {
-                          count: pendingIngredientsCount,
+                          count: pendingItemsCount,
                         })}
                       </button>
                     </div>
@@ -1676,12 +1669,22 @@ export function ProductionPlannerClient({
                 {visibleIngredients.length === 0 && (
                   <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/50 p-6 text-center print:hidden">
                     <CheckCircle2 className="mx-auto h-6 w-6 text-emerald-600" />
-                    <p className="mt-2 text-sm font-semibold text-emerald-950">
-                      {t("allItemsCheckedTitle")}
-                    </p>
-                    <p className="mt-0.5 text-xs text-emerald-800">
-                      {t("allItemsCheckedDesc")}
-                    </p>
+                    {pendingItemsCount === 0 ? (
+                      <>
+                        <p className="mt-2 text-sm font-semibold text-emerald-950">
+                          {t("allItemsCheckedTitle")}
+                        </p>
+                        <p className="mt-0.5 text-xs text-emerald-800">
+                          {t("allItemsCheckedDesc")}
+                        </p>
+                      </>
+                    ) : (
+                      <p className="mt-2 text-sm font-semibold text-emerald-950">
+                        {t("ingredientsCheckedPrefermentsPending", {
+                          count: checklistStats.pendingPreferments,
+                        })}
+                      </p>
+                    )}
                   </div>
                 )}
 

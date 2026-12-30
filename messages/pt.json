@@ -898,6 +898,8 @@
     "defaultWaterName": "Água",
     "defaultSaltName": "Sal",
     "defaultNewSectionName": "Nova seção",
+    "yieldDivergenceWarning": "O rendimento manual soma {expected}, mas a massa total é {actual} ({delta}). Ajuste manualmente se necessário.",
+    "yieldUpdateUnitWeightCta": "Atualizar para {weight}/un",
     "initialCommitMessage": "Versão inicial da fórmula",
     "forkedCommitMessage": "Nova versão baseada em v{version}",
     "saveError": "Erro ao salvar fórmula.",
@@ -1145,7 +1147,8 @@
     "methodTitle": "Modo de Preparo & Notas de Fermentação",
     "methodSubtitle": "Passo a passo",
     "partialHydrationTitle": "Hidratação parcial",
-    "partialHydrationDesc": "Os seguintes ingredientes estão sem fração de água definida: {items}. Edite a fórmula para informar manualmente."
+    "partialHydrationDesc": "Os seguintes ingredientes estão sem fração de água definida: {items}. Edite a fórmula para informar manualmente.",
+    "yieldDivergenceDesc": "O rendimento cadastrado soma {expected}, mas a massa total atual é {actual} ({delta}). Sugestão se dividir igualmente: {suggested}/un."
   },
   "bakeLog": {
     "title": "Diário de Fornada",
@@ -1325,6 +1328,10 @@
     "prefermentFlourPlusWater": "{flour} farinha + {water} água",
     "waterInline": "· {water} de água ({pct})",
     "waterUndefined": "água não definida",
+    "waterUndefinedHint": "Entra no peso total, mas não na hidratação até você informar a % de água (inclusive 0%).",
+    "prefermentHydrationEditHint": "Hidratação padrão do pré-fermento — clique para editar ou informar farinha e água.",
+    "partialHydrationTitle": "Hidratação parcial",
+    "partialHydrationDesc": "Os seguintes ingredientes entram no peso total, mas estão sem fração de água definida: {items}. Informe manualmente (ou 0%).",
     "typeQuestion": "tipo?",
     "typeLabel": "Tipo:",
     "sectionLabel": "Seção:",

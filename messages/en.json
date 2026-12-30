@@ -898,6 +898,8 @@
     "defaultWaterName": "Water",
     "defaultSaltName": "Salt",
     "defaultNewSectionName": "New section",
+    "yieldDivergenceWarning": "Manual yield totals {expected}, but the formula dough weight is {actual} ({delta}). Update manually if needed.",
+    "yieldUpdateUnitWeightCta": "Update to {weight}/ea",
     "initialCommitMessage": "Initial formula version",
     "forkedCommitMessage": "New version based on v{version}",
     "saveError": "Error saving formula.",
@@ -1145,7 +1147,8 @@
     "methodTitle": "Method & Fermentation Notes",
     "methodSubtitle": "Step by step",
     "partialHydrationTitle": "Partial hydration",
-    "partialHydrationDesc": "The following ingredients have no water fraction defined: {items}. Edit the formula to set them manually."
+    "partialHydrationDesc": "The following ingredients have no water fraction defined: {items}. Edit the formula to set them manually.",
+    "yieldDivergenceDesc": "The recorded yield totals {expected}, while the current total dough weight is {actual} ({delta}). Suggested equal division: {suggested}/ea."
   },
   "bakeLog": {
     "title": "Bake Diary",
@@ -1325,6 +1328,10 @@
     "prefermentFlourPlusWater": "{flour} flour + {water} water",
     "waterInline": "· {water} water ({pct})",
     "waterUndefined": "water not set",
+    "waterUndefinedHint": "Included in total weight, excluded from hydration until you enter the water % (including 0%).",
+    "prefermentHydrationEditHint": "Default preferment hydration — click to edit or specify flour and water.",
+    "partialHydrationTitle": "Partial hydration",
+    "partialHydrationDesc": "The following ingredients count in total weight but have no water fraction defined: {items}. Enter manually (or 0%).",
     "typeQuestion": "type?",
     "typeLabel": "Type:",
     "sectionLabel": "Section:",

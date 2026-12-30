@@ -506,6 +506,14 @@ export function parseIngredientLine(
   let isHydrationUndefined = false;
 
   if (
+    inferred.ingredientType === "preferment" &&
+    !userCatalogItem
+  ) {
+    // Inferring preferment type never authorizes silently assuming its hydration
+    hydrationContributionPct = null;
+    isHydrationUndefined = true;
+    warnings.push("undefined_hydration");
+  } else if (
     !isHydrationRecognized &&
     inferred.ingredientType !== "flour" &&
     inferred.ingredientType !== "salt" &&

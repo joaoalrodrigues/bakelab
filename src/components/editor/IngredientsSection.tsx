@@ -683,12 +683,14 @@ export function IngredientsSection({
   ) => {
     const activeType: IngredientType =
       row.ingredientType ?? computed?.effectiveIngredientType ?? "other";
-    const showFreeMissingWaterHint =
-      !isPro &&
-      Boolean(computed?.isKnownLiquidWithoutHydration) &&
-      row.hydrationContributionPct?.trim() !== "0";
+    const showMissingWaterHint =
+      Boolean(computed?.isHydrationUndefined) ||
+      (!isPro &&
+        Boolean(computed?.isKnownLiquidWithoutHydration) &&
+        row.hydrationContributionPct?.trim() !== "0");
     const showProUnknownHint =
       isPro &&
+      !showMissingWaterHint &&
       row.name.trim().length > 0 &&
       !row.ingredientType &&
       computed?.effectiveIngredientType === "other";
@@ -724,12 +726,17 @@ export function IngredientsSection({
 
         {computed?.isPreferment && computed.prefermentBreakdown ? (
           <span className="inline-flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-sky-900">
-            <span className="whitespace-nowrap rounded border border-sky-200 bg-sky-50 px-1.5 py-0 text-[10px] font-semibold">
+            <button
+              type="button"
+              onClick={() => setExpandedRowId(row.localId)}
+              title={t("prefermentHydrationEditHint")}
+              className="whitespace-nowrap rounded border border-sky-200 bg-sky-50 px-1.5 py-0 text-[10px] font-semibold hover:bg-sky-100"
+            >
               {tPrefTypes(computed.prefermentBreakdown.prefermentType ?? "outro")}
               {computed.prefermentBreakdown.hydrationPct !== null
                 ? ` · ${fmtPct(computed.prefermentBreakdown.hydrationPct)}`
                 : ""}
-            </span>
+            </button>
             <span className="whitespace-nowrap text-zinc-600">
               {t("prefermentFlourPlusWater", {
                 flour: formatW(
@@ -758,10 +765,11 @@ export function IngredientsSection({
           </span>
         ) : null}
 
-        {showFreeMissingWaterHint && (
+        {showMissingWaterHint && (
           <button
             type="button"
             onClick={() => setExpandedRowId(row.localId)}
+            title={t("waterUndefinedHint")}
             className="whitespace-nowrap rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-900 hover:bg-amber-100"
           >
             {t("waterUndefined")}
@@ -1120,12 +1128,15 @@ export function IngredientsSection({
                     value={
                       row.hydrationContributionPct?.trim()
                         ? row.hydrationContributionPct
-                        : formatEditableNumber(
-                            computed?.effectiveHydrationContributionPct ?? 0,
-                            intlLocale,
-                            1
-                          )
+                        : computed?.isHydrationUndefined
+                          ? ""
+                          : formatEditableNumber(
+                              computed?.effectiveHydrationContributionPct ?? 0,
+                              intlLocale,
+                              1
+                            )
                     }
+                    placeholder={computed?.isHydrationUndefined ? "?" : "0"}
                     onChange={(e) =>
                       onUpdateRow(row.localId, {
                         hydrationContributionPct: e.target.value,
@@ -1989,6 +2000,18 @@ export function IngredientsSection({
                     pct: fmtPct(baseSummary.totalHydrationPct),
                   })}
             </div>
+            {baseSummary.undefinedHydrationItems.length > 0 && (
+              <div className="mt-2 flex items-start gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1.5 font-sans text-[11px] font-medium text-amber-950">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
+                <span>
+                  {t("partialHydrationDesc", {
+                    items: baseSummary.undefinedHydrationItems
+                      .map((item) => item.name)
+                      .join(", "),
+                  })}
+                </span>
+              </div>
+            )}
           </div>
         )}
 
@@ -2588,6 +2611,25 @@ export function IngredientsSection({
               </div>
             </button>
           </div>
+
+          {baseSummary.undefinedHydrationItems.length > 0 && (
+            <div
+              role="status"
+              className="mt-2 flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+              <div className="min-w-0">
+                <p className="font-semibold">{t("partialHydrationTitle")}</p>
+                <p className="mt-0.5 text-amber-900/90">
+                  {t("partialHydrationDesc", {
+                    items: baseSummary.undefinedHydrationItems
+                      .map((item) => item.name)
+                      .join(", "),
+                  })}
+                </p>
+              </div>
+            </div>
+          )}
 
           {renderAuditDrawer()}
         </div>

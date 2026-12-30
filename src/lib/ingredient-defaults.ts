@@ -1,8 +1,9 @@
-import type { IngredientType } from "./constants";
+import type { IngredientType, PrefermentType } from "./constants";
 
 export interface IngredientConceptRule {
   id: string;
   ingredientType: IngredientType;
+  prefermentType?: PrefermentType;
   hydrationPct: number;
   /** Synonyms in lowercase without accents (PT, EN, etc.) */
   synonyms: readonly string[];
@@ -12,10 +13,13 @@ export interface IngredientConceptRule {
 
 export interface InferredIngredientDefaults {
   ingredientType: IngredientType;
+  prefermentType?: PrefermentType;
   hydrationContributionPct: number;
   source: "catalog" | "basic_catalog" | "pro_default" | "free_default" | "unknown";
   conceptId: string | null;
   isUnknown: boolean;
+  /** True when a preferment's hydration% comes from a type default (must be surfaced & editable). */
+  isDefaultHydration?: boolean;
 }
 
 export function stripDiacritics(value: string): string {
@@ -56,6 +60,46 @@ const OBVIOUS_WATER_SYNONYMS = [
   "gelo",
 ] as const;
 
+const PREFERMENT_FALSE_POSITIVE_EXCLUSIONS = [
+  "pao de",
+  "pao com",
+  "bread",
+  "loaf",
+  "aroma",
+  "essencia",
+  "flavor",
+  "flavour",
+  "extrato",
+  "extract",
+  "sabor",
+  "farinha para",
+  "farinha de",
+  "flour for",
+  "desidratado",
+  "desidratada",
+  "dried",
+  "dry",
+  "powder",
+  "em po",
+  "biscoito",
+  "cookie",
+  "cracker",
+  "bolo",
+  "cake",
+  "torta",
+  "tart",
+  "panqueca",
+  "pancake",
+  "waffle",
+  "muffin",
+  "brioche",
+  "focaccia",
+  "pizza",
+  "baguete",
+  "baguette",
+  "ciabatta",
+] as const;
+
 /**
  * Shared Basic System Catalog (FREE and PRO plans).
  * Covers the most common baking/pastry staples with type + water fraction.
@@ -67,6 +111,85 @@ export const BASIC_INGREDIENT_CONCEPTS: readonly IngredientConceptRule[] = [
     ingredientType: "other",
     hydrationPct: 0,
     synonyms: AROMATIC_WATER_EXCLUSIONS,
+  },
+  // Preferments (PT & EN). Hydration is flagged as an editable type default,
+  // never silently locked — users can edit it directly on the row.
+  {
+    id: "preferment_levain",
+    ingredientType: "preferment",
+    prefermentType: "levain",
+    hydrationPct: 100,
+    synonyms: [
+      "levain",
+      "levain liquido",
+      "massa madre",
+      "massa mae",
+      "fermento natural",
+      "fermento natural ativo",
+      "sourdough starter",
+      "liquid starter",
+      "levain starter",
+      "starter",
+    ],
+    exclude: [
+      ...PREFERMENT_FALSE_POSITIVE_EXCLUSIONS,
+      "duro",
+      "stiff",
+      "rigido",
+      "lievito",
+      "iscas",
+    ],
+  },
+  {
+    id: "preferment_levain_stiff",
+    ingredientType: "preferment",
+    prefermentType: "levain",
+    hydrationPct: 50,
+    synonyms: [
+      "levain duro",
+      "levain rigido",
+      "stiff starter",
+      "stiff levain",
+      "pasta madre",
+      "lievito madre",
+    ],
+    exclude: PREFERMENT_FALSE_POSITIVE_EXCLUSIONS,
+  },
+  {
+    id: "preferment_poolish",
+    ingredientType: "preferment",
+    prefermentType: "poolish",
+    hydrationPct: 100,
+    synonyms: ["poolish"],
+    exclude: PREFERMENT_FALSE_POSITIVE_EXCLUSIONS,
+  },
+  {
+    id: "preferment_biga",
+    ingredientType: "preferment",
+    prefermentType: "biga",
+    hydrationPct: 50,
+    synonyms: ["biga"],
+    exclude: PREFERMENT_FALSE_POSITIVE_EXCLUSIONS,
+  },
+  {
+    id: "preferment_esponja",
+    ingredientType: "preferment",
+    prefermentType: "esponja",
+    hydrationPct: 65,
+    synonyms: ["esponja", "sponge"],
+    exclude: [
+      ...PREFERMENT_FALSE_POSITIVE_EXCLUSIONS,
+      "sponge cake",
+      "bolo esponja",
+      "pao de lo",
+      "ladyfinger",
+      "savoiardi",
+      "toffee",
+      "pudding",
+      "candy",
+      "doce",
+      "marshmallow",
+    ],
   },
   // Flours (wheat, whole wheat, rye)
   {
@@ -85,7 +208,18 @@ export const BASIC_INGREDIENT_CONCEPTS: readonly IngredientConceptRule[] = [
       "rye flour",
       "flour",
     ],
-    exclude: ["amendoa", "almond", "arroz", "rice", "aveia", "oat", "rosca"],
+    exclude: [
+      "amendoa",
+      "amendoas",
+      "almond",
+      "almonds",
+      "arroz",
+      "rice",
+      "aveia",
+      "oat",
+      "oats",
+      "rosca",
+    ],
   },
   // Water
   {
@@ -420,7 +554,7 @@ function matchConceptList(
   for (const concept of concepts) {
     if (
       concept.exclude &&
-      concept.exclude.some((ex) => normalized.includes(ex))
+      concept.exclude.some((ex) => matchesSynonym(normalized, ex))
     ) {
       continue;
     }
@@ -514,10 +648,14 @@ export function inferFreeDefaultIngredient(
   if (basic) {
     return {
       ingredientType: basic.ingredientType,
+      ...(basic.prefermentType ? { prefermentType: basic.prefermentType } : {}),
       hydrationContributionPct: basic.hydrationPct,
       source: "basic_catalog",
       conceptId: basic.id,
       isUnknown: false,
+      ...(basic.ingredientType === "preferment"
+        ? { isDefaultHydration: true }
+        : {}),
     };
   }
   return {
@@ -525,7 +663,7 @@ export function inferFreeDefaultIngredient(
     hydrationContributionPct: 0,
     source: "free_default",
     conceptId: null,
-    isUnknown: false,
+    isUnknown: name.trim().length > 0,
   };
 }
 
@@ -554,6 +692,9 @@ export function inferProDefaultIngredient(
     return {
       ingredientType:
         userCatalogItem.ingredientType ?? proConcept?.ingredientType ?? "other",
+      ...(proConcept?.prefermentType
+        ? { prefermentType: proConcept.prefermentType }
+        : {}),
       hydrationContributionPct:
         userCatalogItem.hydrationContributionPct ??
         proConcept?.hydrationPct ??
@@ -567,20 +708,30 @@ export function inferProDefaultIngredient(
   if (basic) {
     return {
       ingredientType: basic.ingredientType,
+      ...(basic.prefermentType ? { prefermentType: basic.prefermentType } : {}),
       hydrationContributionPct: basic.hydrationPct,
       source: "basic_catalog",
       conceptId: basic.id,
       isUnknown: false,
+      ...(basic.ingredientType === "preferment"
+        ? { isDefaultHydration: true }
+        : {}),
     };
   }
 
   if (proConcept) {
     return {
       ingredientType: proConcept.ingredientType,
+      ...(proConcept.prefermentType
+        ? { prefermentType: proConcept.prefermentType }
+        : {}),
       hydrationContributionPct: proConcept.hydrationPct,
       source: "pro_default",
       conceptId: proConcept.id,
       isUnknown: false,
+      ...(proConcept.ingredientType === "preferment"
+        ? { isDefaultHydration: true }
+        : {}),
     };
   }
 

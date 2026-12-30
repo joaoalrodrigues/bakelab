@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {
   computeCostPerUnit,
   computeFormulaSummary,
+  computeYieldConsistency,
   decomposePrefermentIngredient,
   detectDefaultHydrationPct,
   detectDefaultIsSalt,
@@ -990,5 +991,153 @@ assert.equal(appendedBySec[2].id, "4");
 const movedInSec = moveRowWithinSectionId(hydrated.rows, 0, 1);
 assert.equal(movedInSec[0].id, "2");
 assert.equal(movedInSec[1].id, "1");
+
+// 24. P0.2: Safe preferment inference (PT/EN) without substring false positives
+{
+  const positives: Array<[string, string, number]> = [
+    ["Levain", "levain", 100],
+    ["Levain líquido", "levain", 100],
+    ["Levain duro", "levain", 50],
+    ["Massa madre", "levain", 100],
+    ["Fermento natural", "levain", 100],
+    ["Sourdough starter", "levain", 100],
+    ["Stiff starter", "levain", 50],
+    ["Starter", "levain", 100],
+    ["Poolish", "poolish", 100],
+    ["Biga", "biga", 50],
+    ["Esponja", "esponja", 65],
+    ["Sponge", "esponja", 65],
+  ];
+  for (const [name, expectedPrefType, expectedHydr] of positives) {
+    const freeMatch = inferFreeDefaultIngredient(name);
+    const proMatch = inferProDefaultIngredient(name);
+    assert.equal(freeMatch.ingredientType, "preferment", `Free should infer preferment for "${name}"`);
+    assert.equal(freeMatch.prefermentType, expectedPrefType, `Free prefermentType for "${name}"`);
+    assert.equal(freeMatch.hydrationContributionPct, expectedHydr, `Free default hydration for "${name}"`);
+    assert.equal(freeMatch.isDefaultHydration, true, `Free should flag default hydration for "${name}"`);
+    assert.equal(proMatch.ingredientType, "preferment", `PRO should infer preferment for "${name}"`);
+    assert.equal(proMatch.prefermentType, expectedPrefType, `PRO prefermentType for "${name}"`);
+    assert.equal(proMatch.hydrationContributionPct, expectedHydr, `PRO default hydration for "${name}"`);
+  }
+
+  // False positives and near-neighbors must NOT be inferred as preferment
+  const nonPreferments = [
+    "Sponge cake",
+    "Bolo esponja",
+    "Pão de levain",
+    "Pão com levain",
+    "Farinha para poolish",
+    "Flour for biga",
+    "Farinha de trigo para levain",
+    "Sourdough bread",
+    "Aroma de levain",
+    "Levain desidratado",
+    "Dried sourdough starter",
+    "Pão de ló",
+    "Essência de massa madre",
+  ];
+  for (const name of nonPreferments) {
+    assert.notEqual(
+      inferFreeDefaultIngredient(name).ingredientType,
+      "preferment",
+      `Free false positive preferment for "${name}"`
+    );
+    assert.notEqual(
+      inferProDefaultIngredient(name).ingredientType,
+      "preferment",
+      `PRO false positive preferment for "${name}"`
+    );
+  }
+  // Flour-for-preferment names still infer as flour
+  assert.equal(inferFreeDefaultIngredient("Farinha para poolish").ingredientType, "flour");
+  assert.equal(inferProDefaultIngredient("Farinha de trigo para levain").ingredientType, "flour");
+  assert.equal(inferFreeDefaultIngredient("Flour for biga").ingredientType, "flour");
+
+  // Full reference formula (500 flour + 150 water + 200 milk@87% + 10 salt + 100 levain@100%)
+  // Costs: flour 30 kr/kg (15.00), water 0, milk 7 kr/kg (1.40), salt 20 kr/kg (0.20) => 16.60 + levain 1.50
+  const levainInferred = inferFreeDefaultIngredient("Levain");
+  const refSummary = computeFormulaSummary([
+    { name: "Farinha", weightGrams: 500, pricePerKg: 30, ingredientType: "flour", isBaseFlour: true },
+    { name: "Água", weightGrams: 150, pricePerKg: 0, ingredientType: "liquid", hydrationContributionPct: 100, isBaseFlour: false },
+    { name: "Leite", weightGrams: 200, pricePerKg: 7, ingredientType: "dairy", hydrationContributionPct: 87, isBaseFlour: false },
+    { name: "Sal", weightGrams: 10, pricePerKg: 20, ingredientType: "salt", isBaseFlour: false },
+    {
+      name: "Levain",
+      weightGrams: 100,
+      ingredientType: levainInferred.ingredientType,
+      isPreferment: true,
+      prefermentType: levainInferred.prefermentType,
+      prefermentHydrationPct: levainInferred.hydrationContributionPct,
+      isBaseFlour: false,
+    },
+  ]);
+  assert.equal(refSummary.totalFlourGrams, 550);
+  assert.equal(refSummary.totalWeightGrams, 960);
+  assert.equal(formatPct(refSummary.totalHydrationPct), "68,0%");
+  assert.equal(formatPct(refSummary.saltTotalFlourPct), "1,8%");
+  const directIngredientsCost = refSummary.ingredients
+    .filter((i) => !i.isPreferment)
+    .reduce((acc, i) => acc + (i.cost ?? 0), 0);
+  assert.ok(Math.abs(directIngredientsCost - 16.6) < 0.0001);
+  assert.ok(Math.abs((refSummary.ingredients[4].cost ?? 0) - 1.5) < 0.0001);
+}
+
+// 25. P0.3: Unknown ingredient warns about undefined water fraction (Free & PRO)
+{
+  const freeUnknown = inferFreeDefaultIngredient("Pasta de pistache");
+  assert.equal(freeUnknown.isUnknown, true);
+  const proUnknown2 = inferProDefaultIngredient("Pasta de pistache");
+  assert.equal(proUnknown2.isUnknown, true);
+
+  const partialCheck = computeFormulaSummary([
+    { name: "Farinha", weightGrams: 500, ingredientType: "flour", isBaseFlour: true },
+    { name: "Água gelada", weightGrams: 350, ingredientType: "liquid", hydrationContributionPct: null, isBaseFlour: false },
+    { name: "Açúcar", weightGrams: 20, ingredientType: "sugar", hydrationContributionPct: null, isBaseFlour: false },
+    { name: "Pasta de pistache", weightGrams: 40, ingredientType: "other", hydrationContributionPct: null, isBaseFlour: false },
+    { name: "Leite integral", weightGrams: 50, ingredientType: "dairy", hydrationContributionPct: null, isBaseFlour: false },
+  ]);
+  // Obvious water ("Água gelada") resolves to 100% and is NOT flagged undefined
+  assert.equal(partialCheck.ingredients[1].effectiveHydrationContributionPct, 100);
+  assert.equal(partialCheck.ingredients[1].isHydrationUndefined, false);
+  // Known dry basic concept ("Açúcar") is NOT flagged undefined
+  assert.equal(partialCheck.ingredients[2].isHydrationUndefined, false);
+  // Unknown ingredient & milk without saved hydration% ARE flagged undefined
+  assert.equal(partialCheck.ingredients[3].isHydrationUndefined, true);
+  assert.equal(partialCheck.ingredients[4].isHydrationUndefined, true);
+  assert.equal(partialCheck.undefinedHydrationItems.length, 2);
+  assert.equal(partialCheck.totalWeightGrams, 960);
+
+  // Explicit 0% clears the undefined warning
+  const clearedCheck = computeFormulaSummary([
+    { name: "Farinha", weightGrams: 500, ingredientType: "flour", isBaseFlour: true },
+    { name: "Água", weightGrams: 350, ingredientType: "liquid", hydrationContributionPct: 100, isBaseFlour: false },
+    { name: "Pasta de pistache", weightGrams: 40, ingredientType: "other", hydrationContributionPct: 0, isBaseFlour: false },
+  ]);
+  assert.equal(clearedCheck.ingredients[2].isHydrationUndefined, false);
+  assert.equal(clearedCheck.undefinedHydrationItems.length, 0);
+}
+
+// 26. P0.4: Yield consistency validation against total dough weight
+{
+  const exact = computeYieldConsistency({ yieldUnits: 2, yieldUnitWeightGrams: 480 }, 960);
+  assert.equal(exact.hasBothValues, true);
+  assert.equal(exact.isDivergent, false);
+  assert.equal(exact.deltaGrams, 0);
+
+  const divergent = computeYieldConsistency({ yieldUnits: 2, yieldUnitWeightGrams: 480 }, 970);
+  assert.equal(divergent.hasBothValues, true);
+  assert.equal(divergent.isDivergent, true);
+  assert.equal(divergent.expectedTotalGrams, 960);
+  assert.equal(divergent.deltaGrams, 10);
+  assert.equal(divergent.suggestedUnitWeightGrams, 485);
+
+  const roundingTolerance = computeYieldConsistency({ yieldUnits: 3, yieldUnitWeightGrams: 289 }, 866);
+  assert.equal(roundingTolerance.isDivergent, false);
+
+  const incomplete = computeYieldConsistency({ yieldUnits: 2, yieldUnitWeightGrams: null }, 970);
+  assert.equal(incomplete.hasBothValues, false);
+  assert.equal(incomplete.isDivergent, false);
+  assert.equal(incomplete.suggestedUnitWeightGrams, 485);
+}
 
 console.log("All formula & diff tests passed!");

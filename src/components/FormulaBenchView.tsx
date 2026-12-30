@@ -26,7 +26,9 @@ import {
 import {
   computeCostPerUnit,
   computeFormulaSummary,
+  computeYieldConsistency,
   formatCurrency,
+  formatDelta,
   formatGrams,
   formatMultiplier,
   formatPct,
@@ -127,6 +129,11 @@ export function FormulaBenchView({
       : null;
 
   const showYieldCard = hasYieldInfo(version);
+
+  const yieldConsistency = useMemo(
+    () => computeYieldConsistency(version, baseSummary.totalWeightGrams),
+    [baseSummary.totalWeightGrams, version]
+  );
 
   const scaledSummary = useMemo(
     () =>
@@ -466,6 +473,39 @@ export function FormulaBenchView({
               )}
             </div>
           </div>
+
+          {yieldConsistency.isDivergent &&
+            yieldConsistency.expectedTotalGrams !== null &&
+            yieldConsistency.deltaGrams !== null &&
+            yieldConsistency.suggestedUnitWeightGrams !== null && (
+              <div
+                role="status"
+                className="mt-3 flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                <p>
+                  {t("yieldDivergenceDesc", {
+                    expected: formatGrams(yieldConsistency.expectedTotalGrams, {
+                      preferKg: false,
+                      locale: intlLocale,
+                    }),
+                    actual: formatGrams(yieldConsistency.actualTotalGrams, {
+                      preferKg: false,
+                      locale: intlLocale,
+                    }),
+                    delta: formatDelta(
+                      yieldConsistency.deltaGrams,
+                      "g",
+                      intlLocale
+                    ),
+                    suggested: formatGrams(
+                      yieldConsistency.suggestedUnitWeightGrams,
+                      { preferKg: false, locale: intlLocale }
+                    ),
+                  })}
+                </p>
+              </div>
+            )}
         </div>
       )}
 
@@ -492,30 +532,21 @@ export function FormulaBenchView({
             </div>
           </div>
 
-          {(() => {
-            const undefinedHydrationItems = scaledSummary.ingredients.filter(
-              (ing) =>
-                !ing.isPreferment &&
-                ing.hydrationContributionPct === null &&
-                ing.effectiveIngredientType !== "flour" &&
-                ing.effectiveIngredientType !== "salt" &&
-                ing.effectiveIngredientType !== "yeast"
-            );
-            if (undefinedHydrationItems.length === 0) return null;
-            return (
-              <div className="mb-3 flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
-                <div className="min-w-0">
-                  <p className="font-semibold">{t("partialHydrationTitle")}</p>
-                  <p className="mt-0.5 text-amber-900/90">
-                    {t("partialHydrationDesc", {
-                      items: undefinedHydrationItems.map((i) => i.name).join(", "),
-                    })}
-                  </p>
-                </div>
+          {scaledSummary.undefinedHydrationItems.length > 0 && (
+            <div className="mb-3 flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+              <div className="min-w-0">
+                <p className="font-semibold">{t("partialHydrationTitle")}</p>
+                <p className="mt-0.5 text-amber-900/90">
+                  {t("partialHydrationDesc", {
+                    items: scaledSummary.undefinedHydrationItems
+                      .map((i) => i.name)
+                      .join(", "),
+                  })}
+                </p>
               </div>
-            );
-          })()}
+            </div>
+          )}
 
           <div
             className={`grid grid-cols-2 gap-3 ${
@@ -771,6 +802,18 @@ export function FormulaBenchView({
                           pct: fmtPct(scaledSummary.totalHydrationPct),
                         })}
                   </div>
+                  {scaledSummary.undefinedHydrationItems.length > 0 && (
+                    <div className="mt-2 flex items-start gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1.5 font-sans text-[11px] font-medium text-amber-950">
+                      <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
+                      <span>
+                        {t("partialHydrationDesc", {
+                          items: scaledSummary.undefinedHydrationItems
+                            .map((i) => i.name)
+                            .join(", "),
+                        })}
+                      </span>
+                    </div>
+                  )}
                 </div>
               )}
               {activeAuditCard === "flour" && (

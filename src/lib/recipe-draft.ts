@@ -125,6 +125,23 @@ export function areDraftStatesEqual(
     return false;
   }
 
+  const sectionsA = a.sections ?? [];
+  const sectionsB = b.sections ?? [];
+  if (sectionsA.length !== sectionsB.length) {
+    return false;
+  }
+  for (let i = 0; i < sectionsA.length; i += 1) {
+    const secA = sectionsA[i];
+    const secB = sectionsB[i];
+    if (
+      secA.id !== secB.id ||
+      secA.name !== secB.name ||
+      Boolean(secA.isPreferment) !== Boolean(secB.isPreferment)
+    ) {
+      return false;
+    }
+  }
+
   for (let i = 0; i < a.rows.length; i += 1) {
     const rowA = a.rows[i];
     const rowB = b.rows[i];
@@ -134,6 +151,7 @@ export function areDraftStatesEqual(
       rowA.pricePerKg !== rowB.pricePerKg ||
       rowA.isPriceOverride !== rowB.isPriceOverride ||
       rowA.groupName !== rowB.groupName ||
+      (rowA.sectionId ?? null) !== (rowB.sectionId ?? null) ||
       (rowA.ingredientType ?? null) !== (rowB.ingredientType ?? null) ||
       rowA.isBaseFlour !== rowB.isBaseFlour ||
       Boolean(rowA.isPreferment) !== Boolean(rowB.isPreferment) ||
@@ -184,6 +202,11 @@ function sanitizeRow(raw: unknown, index: number): RecipeDraftIngredient | null 
     isPriceOverride: Boolean(candidate.isPriceOverride),
     groupName:
       typeof candidate.groupName === "string" ? candidate.groupName : "",
+    sectionId:
+      typeof candidate.sectionId === "string" &&
+      candidate.sectionId.trim().length > 0
+        ? candidate.sectionId.trim()
+        : null,
     ingredientType:
       typeof candidate.ingredientType === "string"
         ? normalizeIngredientType(candidate.ingredientType)
@@ -295,13 +318,25 @@ export function parseStoredRecipeDraft(
           ? state.showHydrationMode
           : "auto",
       sections: Array.isArray(state.sections)
-        ? state.sections.filter(
-            (s): s is EditorSectionMeta =>
-              Boolean(s) &&
-              typeof s === "object" &&
-              typeof (s as EditorSectionMeta).id === "string" &&
-              typeof (s as EditorSectionMeta).name === "string"
-          )
+        ? state.sections
+            .filter(
+              (s): s is EditorSectionMeta =>
+                Boolean(s) &&
+                typeof s === "object" &&
+                typeof (s as EditorSectionMeta).id === "string" &&
+                (s as EditorSectionMeta).id.trim().length > 0 &&
+                typeof (s as EditorSectionMeta).name === "string"
+            )
+            .map((s) => ({
+              id: s.id.trim(),
+              name: s.name,
+              lastValidName:
+                typeof s.lastValidName === "string" &&
+                s.lastValidName.trim().length > 0
+                  ? s.lastValidName
+                  : s.name,
+              isPreferment: Boolean(s.isPreferment),
+            }))
         : undefined,
       prefermentGroups: Array.isArray(state.prefermentGroups)
         ? normalizePrefermentGroups(

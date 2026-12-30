@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
 import {
+  moveRowToSectionId,
+  reconcileRowsWithSections,
+  type EditorSectionMeta,
+} from "../editor-groups";
+import { computeFormulaSummary } from "../formula";
+import {
   areDraftStatesEqual,
   clearRecipeDraft,
   formatDraftTime,
@@ -235,5 +241,107 @@ assert.equal(
   ),
   null
 );
+
+// 7. P0.1 Regression: create section -> move Levain -> remove empty row -> autosave -> restore
+{
+  const initialSections: EditorSectionMeta[] = [
+    { id: "sec-levain-1", name: "Levain", lastValidName: "Levain", isPreferment: true },
+  ];
+  const initialRows: RecipeDraftFormState["rows"] = [
+    { localId: "r-flour", name: "Farinha", weightGrams: "500", pricePerKg: "", isPriceOverride: false, groupName: "", sectionId: null, ingredientType: "flour", isBaseFlour: true },
+    { localId: "r-water", name: "Água", weightGrams: "150", pricePerKg: "", isPriceOverride: false, groupName: "", sectionId: null, ingredientType: "liquid", hydrationContributionPct: "100", isBaseFlour: false },
+    { localId: "r-milk", name: "Leite", weightGrams: "200", pricePerKg: "", isPriceOverride: false, groupName: "", sectionId: null, ingredientType: "dairy", hydrationContributionPct: "87", isBaseFlour: false },
+    { localId: "r-salt", name: "Sal", weightGrams: "10", pricePerKg: "", isPriceOverride: false, groupName: "", sectionId: null, ingredientType: "salt", isSaltMode: "yes", isBaseFlour: false },
+    { localId: "r-levain", name: "Levain", weightGrams: "100", pricePerKg: "", isPriceOverride: false, groupName: "", sectionId: null, ingredientType: "preferment", isPreferment: true, prefermentType: "levain", prefermentHydrationPct: "100", isBaseFlour: false },
+    { localId: "r-empty", name: "", weightGrams: "", pricePerKg: "", isPriceOverride: false, groupName: "Levain", sectionId: "sec-levain-1", ingredientType: null, isBaseFlour: false },
+  ];
+
+  // Move Levain into new section, then remove the empty placeholder row
+  const movedRows = moveRowToSectionId(initialRows, initialSections, "r-levain", "sec-levain-1");
+  const afterRemoveEmpty = movedRows.filter((r) => r.localId !== "r-empty");
+
+  const draftBeforeReload: RecipeDraftFormState = {
+    ...baseState,
+    sections: initialSections,
+    prefermentGroups: ["levain"],
+    rows: afterRemoveEmpty,
+  };
+
+  const draftStorage = createMemoryStorage();
+  assert.equal(
+    writeRecipeDraft(draftStorage, {
+      version: 1,
+      userId: "user-1",
+      mode: "create",
+      recipeId: null,
+      savedAt: sampleDate.getTime(),
+      state: draftBeforeReload,
+    }),
+    true
+  );
+
+  const restored = readRecipeDraft(draftStorage, "user-1", "create");
+  assert.ok(restored);
+  assert.ok(restored.state.sections);
+  const reconciled = reconcileRowsWithSections(restored.state.rows, restored.state.sections);
+  const levainRow = reconciled.find((r) => r.name === "Levain");
+  assert.ok(levainRow, "Levain must remain after move, remove empty, and draft restore");
+  assert.equal(levainRow.weightGrams, "100");
+  assert.equal(levainRow.ingredientType, "preferment");
+  assert.equal(levainRow.isPreferment, true);
+  assert.equal(levainRow.sectionId, "sec-levain-1");
+  assert.equal(levainRow.groupName, "Levain");
+
+  const summaryAfterRestore = computeFormulaSummary(
+    reconciled.map((r) => ({
+      name: r.name,
+      weightGrams: Number(r.weightGrams || 0),
+      isBaseFlour: r.isBaseFlour,
+      ingredientType: r.ingredientType,
+      isPreferment: r.isPreferment,
+      prefermentType: r.prefermentType,
+      prefermentHydrationPct: r.prefermentHydrationPct ? Number(r.prefermentHydrationPct) : null,
+      hydrationContributionPct: r.hydrationContributionPct ? Number(r.hydrationContributionPct) : null,
+      groupName: r.groupName,
+    }))
+  );
+  assert.equal(summaryAfterRestore.totalWeightGrams, 960);
+  assert.equal(summaryAfterRestore.totalFlourGrams, 550);
+
+  // Legacy draft without sectionId still reconciles by groupName
+  const legacyNoSectionIdRaw = JSON.stringify({
+    version: 1,
+    userId: "user-1",
+    mode: "create",
+    recipeId: null,
+    savedAt: sampleDate.getTime(),
+    state: {
+      ...draftBeforeReload,
+      rows: afterRemoveEmpty.map(({ sectionId: _ignored, ...rest }) => rest),
+    },
+  });
+  const parsedLegacyNoSid = parseStoredRecipeDraft(legacyNoSectionIdRaw, "user-1", "create");
+  assert.ok(parsedLegacyNoSid);
+  const legacyReconciled = reconcileRowsWithSections(
+    parsedLegacyNoSid.state.rows,
+    parsedLegacyNoSid.state.sections ?? []
+  );
+  assert.equal(legacyReconciled.find((r) => r.name === "Levain")?.sectionId, "sec-levain-1");
+
+  // areDraftStatesEqual detects sectionId and section metadata changes
+  const differentSectionId: RecipeDraftFormState = {
+    ...draftBeforeReload,
+    rows: afterRemoveEmpty.map((r) =>
+      r.localId === "r-levain" ? { ...r, sectionId: null } : r
+    ),
+  };
+  assert.equal(areDraftStatesEqual(draftBeforeReload, differentSectionId), false);
+
+  const differentSectionPrefFlag: RecipeDraftFormState = {
+    ...draftBeforeReload,
+    sections: initialSections.map((s) => ({ ...s, isPreferment: false })),
+  };
+  assert.equal(areDraftStatesEqual(draftBeforeReload, differentSectionPrefFlag), false);
+}
 
 console.log("All recipe draft tests passed!");

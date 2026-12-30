@@ -256,6 +256,90 @@ export function moveRowWithinGroup<T extends { groupName: string }>(
   return copy;
 }
 
+/** Moves a single row to the end of `targetSectionId` (or ungrouped when `null`). */
+export function moveRowToSectionId<
+  T extends EditorRowWithSection & { localId: string },
+>(
+  rows: T[],
+  sections: EditorSectionMeta[],
+  localId: string,
+  targetSectionId: string | null
+): T[] {
+  const movingRow = rows.find((r) => r.localId === localId);
+  if (!movingRow) return rows;
+
+  const targetSection = targetSectionId
+    ? (sections.find((s) => s.id === targetSectionId) ?? null)
+    : null;
+  const nextGroupName = targetSection
+    ? targetSection.name.trim() || targetSection.lastValidName
+    : "";
+
+  const updatedRow: T = {
+    ...movingRow,
+    sectionId: targetSection ? targetSection.id : null,
+    groupName: nextGroupName,
+  };
+  const remaining = rows.filter((r) => r.localId !== localId);
+  return appendRowToSectionId(
+    remaining,
+    targetSection ? targetSection.id : null,
+    updatedRow
+  );
+}
+
+/**
+ * Re-attaches restored draft rows to stable `sectionId` entities.
+ * If a row already has a matching `sectionId`, keeps it and syncs `groupName`.
+ * If a legacy draft row lost `sectionId` (or was saved before `sectionId` existed),
+ * falls back to matching `groupName` against each section's `name` / `lastValidName`.
+ */
+export function reconcileRowsWithSections<T extends EditorRowWithSection>(
+  rows: T[],
+  sections: EditorSectionMeta[]
+): T[] {
+  const byId = new Map<string, EditorSectionMeta>();
+  const byKey = new Map<string, EditorSectionMeta>();
+  for (const sec of sections) {
+    byId.set(sec.id, sec);
+    const nameKey = getIngredientGroupKey(sec.name);
+    if (nameKey !== "__ungrouped__" && !byKey.has(nameKey)) {
+      byKey.set(nameKey, sec);
+    }
+    const lastValidKey = getIngredientGroupKey(sec.lastValidName);
+    if (lastValidKey !== "__ungrouped__" && !byKey.has(lastValidKey)) {
+      byKey.set(lastValidKey, sec);
+    }
+  }
+
+  return rows.map((row) => {
+    const matchedById = row.sectionId ? byId.get(row.sectionId) : undefined;
+    if (matchedById) {
+      return {
+        ...row,
+        sectionId: matchedById.id,
+        groupName: matchedById.name,
+      };
+    }
+
+    const groupKey = getIngredientGroupKey(row.groupName);
+    const matchedByName =
+      groupKey !== "__ungrouped__" ? byKey.get(groupKey) : undefined;
+    if (matchedByName) {
+      return {
+        ...row,
+        sectionId: matchedByName.id,
+        groupName: matchedByName.name,
+      };
+    }
+
+    return {
+      ...row,
+      sectionId: null,
+    };
+  });
+}
+
 /** Moves a single row up (-1) or down (+1) within its stable sectionId. */
 export function moveRowWithinSectionId<T extends EditorRowWithSection>(
   rows: T[],

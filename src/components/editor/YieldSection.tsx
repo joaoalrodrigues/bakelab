@@ -1,10 +1,19 @@
 "use client";
 
-import { ChevronDown, ChevronUp, Layers, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronUp, Layers, X } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { getIntlLocale, type AppLocale } from "@/i18n/routing";
-import { formatGrams, formatYieldSummary } from "@/lib/formula";
-import { formatPerUnitSuffix, parseLocaleNumber } from "@/lib/locale-format";
+import {
+  computeYieldConsistency,
+  formatDelta,
+  formatGrams,
+  formatYieldSummary,
+} from "@/lib/formula";
+import {
+  formatEditableNumber,
+  formatPerUnitSuffix,
+  parseLocaleNumber,
+} from "@/lib/locale-format";
 
 interface YieldSectionProps {
   isOpen: boolean;
@@ -38,19 +47,45 @@ export function YieldSection({
 
   const parsedUnits = parseInt(yieldUnits.trim(), 10);
   const parsedUnitWeight = parseLocaleNumber(yieldUnitWeightGrams, intlLocale);
+  const validUnits =
+    Number.isFinite(parsedUnits) && parsedUnits > 0 ? parsedUnits : null;
+  const validUnitWeight =
+    parsedUnitWeight !== null && parsedUnitWeight > 0
+      ? parsedUnitWeight
+      : null;
+  const yieldConsistency = computeYieldConsistency(
+    {
+      yieldUnits: validUnits,
+      yieldUnitWeightGrams: validUnitWeight,
+    },
+    totalWeightGrams
+  );
   const summaryText = formatYieldSummary(
     {
-      yieldUnits:
-        Number.isFinite(parsedUnits) && parsedUnits > 0 ? parsedUnits : null,
-      yieldUnitWeightGrams:
-        parsedUnitWeight !== null && parsedUnitWeight > 0
-          ? parsedUnitWeight
-          : null,
+      yieldUnits: validUnits,
+      yieldUnitWeightGrams: validUnitWeight,
       yieldPanSize: yieldPanSize.trim() || null,
     },
     1,
     intlLocale
   );
+  const suggestedWeightLabel =
+    yieldConsistency.suggestedUnitWeightGrams !== null
+      ? formatGrams(yieldConsistency.suggestedUnitWeightGrams, {
+          preferKg: false,
+          locale: intlLocale,
+        })
+      : null;
+  const handleApplySuggestedWeight = () => {
+    if (yieldConsistency.suggestedUnitWeightGrams === null) return;
+    onChangeUnitWeight(
+      formatEditableNumber(
+        yieldConsistency.suggestedUnitWeightGrams,
+        intlLocale,
+        1
+      )
+    );
+  };
 
   const hasAnyValue =
     yieldUnits.trim() !== "" ||
@@ -70,6 +105,13 @@ export function YieldSection({
           ) : (
             <span className="text-zinc-500">{tCommon("optional")}</span>
           )}
+          {yieldConsistency.isDivergent &&
+            yieldConsistency.deltaGrams !== null && (
+              <span className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-100/80 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-950">
+                <AlertTriangle className="h-3 w-3 shrink-0 text-amber-700" />
+                {formatDelta(yieldConsistency.deltaGrams, "g", intlLocale)}
+              </span>
+            )}
         </div>
 
         <button
@@ -195,6 +237,44 @@ export function YieldSection({
           />
         </div>
       </div>
+
+      {yieldConsistency.isDivergent &&
+        yieldConsistency.expectedTotalGrams !== null &&
+        yieldConsistency.deltaGrams !== null &&
+        suggestedWeightLabel && (
+          <div
+            role="status"
+            className="mt-3 flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-950 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+              <p>
+                {t("yieldDivergenceWarning", {
+                  expected: formatGrams(yieldConsistency.expectedTotalGrams, {
+                    preferKg: false,
+                    locale: intlLocale,
+                  }),
+                  actual: formatGrams(yieldConsistency.actualTotalGrams, {
+                    preferKg: false,
+                    locale: intlLocale,
+                  }),
+                  delta: formatDelta(
+                    yieldConsistency.deltaGrams,
+                    "g",
+                    intlLocale
+                  ),
+                })}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleApplySuggestedWeight}
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-md border border-amber-400 bg-white px-3 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100 sm:min-h-0"
+            >
+              {t("yieldUpdateUnitWeightCta", { weight: suggestedWeightLabel })}
+            </button>
+          </div>
+        )}
     </div>
   );
 }

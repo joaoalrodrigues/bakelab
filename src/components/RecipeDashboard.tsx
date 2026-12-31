@@ -29,8 +29,8 @@ import {
 import { RECIPE_CATEGORIES } from "@/lib/constants";
 import { formatGrams } from "@/lib/formula";
 import {
-  expandIngredientSearchTerms,
-  matchesIngredientSearchTerms,
+  getIngredientSearchSpec,
+  matchesIngredientSearchSpec,
 } from "@/lib/ingredient-defaults";
 import { formatShortMonthDate } from "@/lib/locale-format";
 import type { DashboardRecipeItem } from "@/lib/recipes-data";
@@ -242,7 +242,9 @@ export function RecipeDashboard({
 
   const filteredRecipes = useMemo(() => {
     const q = trimmedSearch.toLowerCase();
-    const expandedTerms = q ? expandIngredientSearchTerms(trimmedSearch) : [];
+    const searchSpec = q
+      ? getIngredientSearchSpec(trimmedSearch)
+      : { terms: [], excludeTerms: [] };
     const matchedCatValues = q
       ? new Set(findMatchingCategoryValues(trimmedSearch).map((v) => v.toLowerCase()))
       : new Set<string>();
@@ -253,7 +255,9 @@ export function RecipeDashboard({
         selectedCategory === "all" || recipeCat === selectedCategory;
       const matchesQuery =
         q.length === 0 ||
-        recipe.title.toLowerCase().includes(q) ||
+        (searchSpec.excludeTerms.length > 0
+          ? matchesIngredientSearchSpec(recipe.title, searchSpec)
+          : recipe.title.toLowerCase().includes(q)) ||
         recipe.category.toLowerCase().includes(q) ||
         recipeCat.toLowerCase().includes(q) ||
         matchedCatValues.has(recipe.category.toLowerCase()) ||
@@ -261,11 +265,16 @@ export function RecipeDashboard({
         (recipe.authorUsername?.toLowerCase().includes(q.replace(/^@/, "")) ??
           false) ||
         (recipe.authorName?.toLowerCase().includes(q) ?? false) ||
-        (recipe.latestCommitMessage?.toLowerCase().includes(q) ?? false) ||
-        recipe.ingredientNames.some(
-          (name) =>
-            name.toLowerCase().includes(q) ||
-            matchesIngredientSearchTerms(name, expandedTerms)
+        (recipe.latestCommitMessage
+          ? searchSpec.excludeTerms.length > 0
+            ? matchesIngredientSearchSpec(recipe.latestCommitMessage, searchSpec)
+            : recipe.latestCommitMessage.toLowerCase().includes(q)
+          : false) ||
+        recipe.ingredientNames.some((name) =>
+          searchSpec.excludeTerms.length > 0
+            ? matchesIngredientSearchSpec(name, searchSpec)
+            : name.toLowerCase().includes(q) ||
+              matchesIngredientSearchSpec(name, searchSpec)
         );
       return matchesCategory && matchesQuery;
     });

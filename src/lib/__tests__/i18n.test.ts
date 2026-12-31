@@ -13,6 +13,8 @@ import {
 import { detectRecipeContentLocale } from "../language-detect";
 import {
   expandIngredientSearchTerms,
+  getIngredientSearchSpec,
+  matchesIngredientSearchSpec,
   matchesIngredientSearchTerms,
 } from "../ingredient-defaults";
 import {
@@ -120,6 +122,72 @@ function run() {
   assert.ok(matchesIngredientSearchTerms("Farinha de Trigo T65", flourTerms));
   const yeastTerms = expandIngredientSearchTerms("instant dry yeast");
   assert.ok(matchesIngredientSearchTerms("Fermento Biológico Seco", yeastTerms));
+
+  // 5b. P1.6: Symmetrical milk/leite search with explicit compound rules
+  const leiteSpec = getIngredientSearchSpec("leite");
+  const milkSpec = getIngredientSearchSpec("milk");
+  assert.deepEqual([...leiteSpec.terms].sort(), [...milkSpec.terms].sort());
+  assert.deepEqual(
+    [...leiteSpec.excludeTerms].sort(),
+    [...milkSpec.excludeTerms].sort()
+  );
+
+  for (const spec of [leiteSpec, milkSpec]) {
+    assert.ok(matchesIngredientSearchSpec("Leite integral", spec));
+    assert.ok(matchesIngredientSearchSpec("Whole milk", spec));
+    assert.ok(matchesIngredientSearchSpec("Pão de leite", spec));
+    assert.ok(matchesIngredientSearchSpec("Milk bread", spec));
+
+    // Excluded compounds must NOT match plain leite/milk
+    assert.equal(matchesIngredientSearchSpec("Leite condensado", spec), false);
+    assert.equal(matchesIngredientSearchSpec("Condensed milk", spec), false);
+    assert.equal(matchesIngredientSearchSpec("Leitelho", spec), false);
+    assert.equal(matchesIngredientSearchSpec("Buttermilk", spec), false);
+    assert.equal(matchesIngredientSearchSpec("Leite vegetal", spec), false);
+    assert.equal(matchesIngredientSearchSpec("Plant milk", spec), false);
+    assert.equal(matchesIngredientSearchSpec("Leite de aveia", spec), false);
+    assert.equal(matchesIngredientSearchSpec("Oat milk", spec), false);
+    assert.equal(matchesIngredientSearchSpec("Leite de amêndoas", spec), false);
+    assert.equal(matchesIngredientSearchSpec("Almond milk", spec), false);
+    assert.equal(matchesIngredientSearchSpec("Leite de coco", spec), false);
+    assert.equal(matchesIngredientSearchSpec("Coconut milk", spec), false);
+    assert.equal(matchesIngredientSearchSpec("Creme de leite", spec), false);
+    assert.equal(matchesIngredientSearchSpec("Chocolate ao leite", spec), false);
+  }
+
+  // Compound queries match their own bilingual equivalents symmetrically
+  const condensedPt = getIngredientSearchSpec("leite condensado");
+  const condensedEn = getIngredientSearchSpec("condensed milk");
+  assert.ok(matchesIngredientSearchSpec("Condensed milk", condensedPt));
+  assert.ok(matchesIngredientSearchSpec("Leite condensado", condensedEn));
+  assert.equal(matchesIngredientSearchSpec("Leite integral", condensedPt), false);
+
+  const buttermilkPt = getIngredientSearchSpec("leitelho");
+  const buttermilkEn = getIngredientSearchSpec("buttermilk");
+  assert.ok(matchesIngredientSearchSpec("Buttermilk", buttermilkPt));
+  assert.ok(matchesIngredientSearchSpec("Leitelho", buttermilkEn));
+  assert.ok(matchesIngredientSearchSpec("Soro de leite", buttermilkEn));
+  assert.equal(matchesIngredientSearchSpec("Leite integral", buttermilkEn), false);
+
+  const plantPt = getIngredientSearchSpec("leite vegetal");
+  const plantEn = getIngredientSearchSpec("plant milk");
+  assert.ok(matchesIngredientSearchSpec("Oat milk", plantPt));
+  assert.ok(matchesIngredientSearchSpec("Leite de amêndoas", plantEn));
+  assert.ok(matchesIngredientSearchSpec("Soy milk", plantPt));
+  assert.equal(matchesIngredientSearchSpec("Whole milk", plantPt), false);
+
+  const coconutPt = getIngredientSearchSpec("leite de coco");
+  assert.ok(matchesIngredientSearchSpec("Coconut milk", coconutPt));
+  assert.equal(matchesIngredientSearchSpec("Leite integral", coconutPt), false);
+
+  // Recipe containing both plain milk and cream still matches per ingredient
+  const briocheIngredients = ["Leite integral", "Creme de leite"];
+  assert.ok(
+    briocheIngredients.some((name) => matchesIngredientSearchSpec(name, leiteSpec))
+  );
+  assert.ok(
+    briocheIngredients.some((name) => matchesIngredientSearchSpec(name, milkSpec))
+  );
 
   // 6. Locale-aware number parsing & formatting
   assert.equal(parseLocaleNumber("68,5", "pt"), 68.5);

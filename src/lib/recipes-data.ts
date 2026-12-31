@@ -25,7 +25,7 @@ import {
   expandCategoryFilterValues,
   findMatchingCategoryValues,
 } from "@/lib/categories";
-import { expandIngredientSearchTerms } from "@/lib/ingredient-defaults";
+import { getIngredientSearchSpec } from "@/lib/ingredient-defaults";
 import { normalizeAppLocale, type AppLocale } from "@/i18n/routing";
 import {
   DEFAULT_TRENDING_PERIOD,
@@ -524,9 +524,33 @@ export async function getDashboardRecipes(
     const categoryValues = expandCategoryFilterValues(options.category);
     const isExploreRanked =
       options.sortBy === "explore" && Boolean(options.preferredLocale);
-    const expandedIngredientTerms = cleanQuery
-      ? expandIngredientSearchTerms(cleanQuery)
-      : [];
+    const searchSpec = cleanQuery
+      ? getIngredientSearchSpec(cleanQuery)
+      : { terms: [], excludeTerms: [] };
+    const effectiveSearchTerms =
+      searchSpec.terms.length > 0
+        ? searchSpec.terms
+        : cleanQuery
+          ? [cleanQuery]
+          : [];
+    const buildTermCondition = (field: "title" | "commitMessage" | "name") => ({
+      OR: effectiveSearchTerms.map((term) => ({
+        [field]: {
+          contains: term,
+          mode: "insensitive" as const,
+        },
+        ...(searchSpec.excludeTerms.length > 0
+          ? {
+              NOT: searchSpec.excludeTerms.map((ex) => ({
+                [field]: {
+                  contains: ex,
+                  mode: "insensitive" as const,
+                },
+              })),
+            }
+          : {}),
+      })),
+    });
     const matchedCategoryValues = cleanQuery
       ? findMatchingCategoryValues(cleanQuery)
       : [];
@@ -564,7 +588,7 @@ export async function getDashboardRecipes(
       ...(cleanQuery
         ? {
             OR: [
-              { title: { contains: cleanQuery, mode: "insensitive" as const } },
+              buildTermCondition("title"),
               {
                 category: {
                   contains: cleanQuery,
@@ -598,25 +622,10 @@ export async function getDashboardRecipes(
                 versions: {
                   some: {
                     OR: [
-                      {
-                        commitMessage: {
-                          contains: cleanQuery,
-                          mode: "insensitive" as const,
-                        },
-                      },
+                      buildTermCondition("commitMessage"),
                       {
                         ingredients: {
-                          some: {
-                            OR: (expandedIngredientTerms.length > 0
-                              ? expandedIngredientTerms
-                              : [cleanQuery]
-                            ).map((term) => ({
-                              name: {
-                                contains: term,
-                                mode: "insensitive" as const,
-                              },
-                            })),
-                          },
+                          some: buildTermCondition("name"),
                         },
                       },
                     ],

@@ -624,11 +624,11 @@ export function ProductionPlannerClient({
       {/* Unified Plan Workspace Bar (Plan Switcher + Identity + All Plan Actions) */}
       <section className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm print:hidden">
         {/* Row 1: Saved Plans Switcher + New Plan */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 bg-stone-50/80 px-4 py-2.5 sm:px-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 bg-stone-50/80 px-3.5 py-2.5 sm:px-5">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
             {plans.length > 0 ? (
               <>
-                <span className="mr-1 text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
+                <span className="mr-1 w-full text-[11px] font-semibold uppercase tracking-wide text-zinc-500 sm:w-auto">
                   {t("savedPlansLabel")}:
                 </span>
                 {plans.map((plan) => {
@@ -638,13 +638,13 @@ export function ProductionPlannerClient({
                       key={plan.id}
                       type="button"
                       onClick={() => requestLoadPlan(plan)}
-                      className={`inline-flex min-h-[44px] max-w-[220px] items-center gap-1.5 rounded-lg border px-2.5 py-1 text-left text-xs font-medium transition-colors sm:min-h-[32px] ${
+                      className={`inline-flex min-h-[44px] min-w-0 max-w-full items-center gap-1.5 rounded-lg border px-2.5 py-1 text-left text-xs font-medium transition-colors sm:min-h-[32px] sm:max-w-[220px] ${
                         isActive
                           ? "border-amber-500 bg-amber-50 text-amber-950 shadow-sm"
                           : "border-stone-200 bg-white text-zinc-700 hover:border-stone-300 hover:bg-stone-100"
                       }`}
                     >
-                      <span className="truncate">{plan.name}</span>
+                      <span className="min-w-0 truncate">{plan.name}</span>
                       <span className="shrink-0 rounded bg-stone-100 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600">
                         {plan.items.length}
                       </span>

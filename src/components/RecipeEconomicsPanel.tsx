@@ -240,11 +240,11 @@ export function RecipeEconomicsPanel({
           {/* KPI Summary Cards */}
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             {/* Total & Unit Cost */}
-            <div className="rounded-lg border border-stone-200 bg-stone-50/60 p-3">
+            <div className="min-w-0 rounded-lg border border-stone-200 bg-stone-50/60 p-3">
               <p className="text-[11px] font-medium text-zinc-500">
                 {t("kpiBatchCost")}
               </p>
-              <p className="mt-1 font-mono text-base font-bold text-zinc-900 tabular-nums">
+              <p className="mt-1 break-words font-mono text-sm font-bold text-zinc-900 tabular-nums sm:text-base">
                 {formatCurrency(summary.totalBatchCost, currency, intlLocale)}
               </p>
               {summary.unitCost !== null && (
@@ -273,11 +273,11 @@ export function RecipeEconomicsPanel({
             </div>
 
             {/* Suggested Sale Price */}
-            <div className="rounded-lg border border-amber-200/80 bg-amber-50/50 p-3">
+            <div className="min-w-0 rounded-lg border border-amber-200/80 bg-amber-50/50 p-3">
               <p className="text-[11px] font-medium text-amber-900/80">
                 {t("kpiSuggestedPrice")}
               </p>
-              <p className="mt-1 font-mono text-base font-bold text-amber-950 tabular-nums">
+              <p className="mt-1 break-words font-mono text-sm font-bold text-amber-950 tabular-nums sm:text-base">
                 {formatCurrency(
                   summary.suggestedSalePricePerUnit,
                   currency,
@@ -295,7 +295,7 @@ export function RecipeEconomicsPanel({
 
             {/* Real Margin & CMV */}
             <div
-              className={`rounded-lg border p-3 ${
+              className={`min-w-0 rounded-lg border p-3 ${
                 summary.isNegativeProfit
                   ? "border-rose-200 bg-rose-50/60"
                   : summary.isBelowTargetMargin
@@ -331,12 +331,12 @@ export function RecipeEconomicsPanel({
             </div>
 
             {/* Net Profit & Markup */}
-            <div className="rounded-lg border border-stone-200 bg-stone-50/60 p-3">
+            <div className="min-w-0 rounded-lg border border-stone-200 bg-stone-50/60 p-3">
               <p className="text-[11px] font-medium text-zinc-500">
                 {t("kpiNetProfit")}
               </p>
               <p
-                className={`mt-1 flex items-center gap-1 font-mono text-base font-bold tabular-nums ${
+                className={`mt-1 flex items-center gap-1 break-words font-mono text-sm font-bold tabular-nums sm:text-base ${
                   summary.isNegativeProfit
                     ? "text-rose-700"
                     : summary.netProfitPerUnit !== null
@@ -406,7 +406,7 @@ export function RecipeEconomicsPanel({
           {/* Inputs Grid */}
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
             {/* Packaging Cost */}
-            <div>
+            <div className="min-w-0">
               <label
                 htmlFor={`econ-packaging-${recipeId}`}
                 className="block text-xs font-medium text-zinc-700"
@@ -433,7 +433,7 @@ export function RecipeEconomicsPanel({
             </div>
 
             {/* Labor Cost */}
-            <div>
+            <div className="min-w-0">
               <label
                 htmlFor={`econ-labor-${recipeId}`}
                 className="block text-xs font-medium text-zinc-700"
@@ -460,7 +460,7 @@ export function RecipeEconomicsPanel({
             </div>
 
             {/* Overhead % */}
-            <div>
+            <div className="min-w-0">
               <label
                 htmlFor={`econ-overhead-${recipeId}`}
                 className="block text-xs font-medium text-zinc-700"
@@ -487,7 +487,7 @@ export function RecipeEconomicsPanel({
             </div>
 
             {/* Target Margin % */}
-            <div>
+            <div className="min-w-0">
               <label
                 htmlFor={`econ-margin-${recipeId}`}
                 className="block text-xs font-medium text-zinc-700"
@@ -529,7 +529,7 @@ export function RecipeEconomicsPanel({
             </div>
 
             {/* Sale Price per Unit */}
-            <div>
+            <div className="min-w-0">
               <label
                 htmlFor={`econ-sale-${recipeId}`}
                 className="block text-xs font-medium text-zinc-700"

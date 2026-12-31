@@ -35,10 +35,29 @@ export function ProExportMenu({
   const locale = useLocale() as AppLocale;
   const t = useTranslations("export");
   const [open, setOpen] = useState(false);
+  const [menuAlign, setMenuAlign] = useState<"left" | "right">("right");
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
+
+    const updateAlignment = () => {
+      const rect = containerRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const estimatedMenuWidth = Math.min(224, window.innerWidth - 32);
+      const roomOnLeft = rect.right - estimatedMenuWidth;
+      const roomOnRight = window.innerWidth - (rect.left + estimatedMenuWidth);
+      if (roomOnLeft < 12 && roomOnRight >= 12) {
+        setMenuAlign("left");
+      } else if (roomOnRight < 12 && roomOnLeft >= 12) {
+        setMenuAlign("right");
+      } else {
+        setMenuAlign(rect.left < window.innerWidth / 2 ? "left" : "right");
+      }
+    };
+
+    updateAlignment();
+    window.addEventListener("resize", updateAlignment);
 
     const handleClickOutside = (event: MouseEvent) => {
       if (
@@ -58,6 +77,7 @@ export function ProExportMenu({
     document.addEventListener("mousedown", handleClickOutside);
     document.addEventListener("keydown", handleKeyDown);
     return () => {
+      window.removeEventListener("resize", updateAlignment);
       document.removeEventListener("mousedown", handleClickOutside);
       document.removeEventListener("keydown", handleKeyDown);
     };
@@ -139,7 +159,9 @@ export function ProExportMenu({
         <div
           role="menu"
           aria-label={t("menuAria")}
-          className="absolute right-0 z-40 mt-1.5 w-56 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-stone-200 bg-white p-1.5 shadow-lg"
+          className={`absolute z-40 mt-1.5 w-56 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-stone-200 bg-white p-1.5 shadow-lg ${
+            menuAlign === "left" ? "left-0" : "right-0"
+          }`}
         >
           <a
             role="menuitem"

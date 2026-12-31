@@ -1140,4 +1140,53 @@ assert.equal(movedInSec[1].id, "1");
   assert.equal(incomplete.suggestedUnitWeightGrams, 485);
 }
 
+// 27. P1.7: Legacy water rows (e.g. "Água gelada" with null hydration%) stay coherent
+// between displayed row %, total hydration math, audit entries, and partial warning.
+{
+  const legacyCroissant = computeFormulaSummary([
+    { name: "Farinha", weightGrams: 500, ingredientType: "flour", isBaseFlour: true },
+    { name: "Água gelada", weightGrams: 150, ingredientType: "liquid", hydrationContributionPct: null, isBaseFlour: false },
+    { name: "Cold water", weightGrams: 100, ingredientType: null, hydrationContributionPct: null, isBaseFlour: false },
+    { name: "Água de flor de laranjeira", weightGrams: 10, ingredientType: "liquid", hydrationContributionPct: null, isBaseFlour: false },
+    { name: "Infusão especial", weightGrams: 20, ingredientType: "liquid", hydrationContributionPct: null, isBaseFlour: false },
+    { name: "Sal", weightGrams: 10, ingredientType: "salt", isBaseFlour: false },
+  ]);
+
+  const chilledWater = legacyCroissant.ingredients[1];
+  const coldWaterEn = legacyCroissant.ingredients[2];
+  const orangeBlossom = legacyCroissant.ingredients[3];
+  const unknownInfusion = legacyCroissant.ingredients[4];
+
+  assert.equal(chilledWater.effectiveHydrationContributionPct, 100);
+  assert.equal(chilledWater.effectiveWaterGrams, 150);
+  assert.equal(chilledWater.isHydrationUndefined, false);
+
+  assert.equal(coldWaterEn.effectiveHydrationContributionPct, 100);
+  assert.equal(coldWaterEn.effectiveWaterGrams, 100);
+  assert.equal(coldWaterEn.isHydrationUndefined, false);
+
+  // Aromatic water is explicitly recognized at 0% (not silently 100%)
+  assert.equal(orangeBlossom.effectiveHydrationContributionPct, 0);
+  assert.equal(orangeBlossom.effectiveWaterGrams, 0);
+  assert.equal(orangeBlossom.isHydrationUndefined, false);
+
+  // Unknown liquid without explicit hydration% IS flagged undefined
+  assert.equal(unknownInfusion.effectiveHydrationContributionPct, 0);
+  assert.equal(unknownInfusion.isHydrationUndefined, true);
+
+  // Total hydration matches the exact sum of displayed row effective water contributions
+  assert.equal(legacyCroissant.totalWaterGrams, 250);
+  assert.equal(formatPct(legacyCroissant.totalHydrationPct), "50,0%");
+  const auditChilled = legacyCroissant.hydrationAudit.find(
+    (entry) => entry.name === "Água gelada"
+  );
+  assert.ok(auditChilled);
+  assert.equal(auditChilled.hydrationPct, 100);
+  assert.equal(auditChilled.waterGrams, 150);
+  assert.deepEqual(
+    legacyCroissant.undefinedHydrationItems.map((i) => i.name),
+    ["Infusão especial"]
+  );
+}
+
 console.log("All formula & diff tests passed!");

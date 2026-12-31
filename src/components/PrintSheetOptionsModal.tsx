@@ -85,14 +85,14 @@ export function PrintSheetOptionsModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="max-h-[90vh] w-full overflow-y-auto rounded-t-2xl border border-stone-200 bg-white shadow-xl sm:max-w-md sm:rounded-2xl">
+      <div className="max-h-[90vh] w-full overflow-y-auto overflow-x-hidden rounded-t-2xl border border-stone-200 bg-white shadow-xl sm:max-w-md sm:rounded-2xl">
         {/* Header */}
-        <div className="sticky top-0 flex items-center justify-between gap-2 border-b border-stone-200 bg-white px-4 py-3.5 sm:px-5">
-          <div className="flex min-w-0 items-center gap-2">
+        <div className="sticky top-0 flex items-center justify-between gap-2 border-b border-stone-200 bg-white px-3.5 py-3 sm:px-5 sm:py-3.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             <Printer className="h-4 w-4 shrink-0 text-amber-700" />
             <h2
               id="print-options-modal-title"
-              className="truncate text-sm font-bold text-zinc-900"
+              className="min-w-0 break-words text-sm font-bold leading-snug text-zinc-900"
             >
               {t("printModalTitle")}
             </h2>
@@ -106,14 +106,14 @@ export function PrintSheetOptionsModal({
             type="button"
             onClick={onClose}
             aria-label={tCommon("close")}
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-stone-100 hover:text-zinc-900 sm:min-h-[36px] sm:min-w-[36px]"
+            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-stone-100 hover:text-zinc-900 sm:min-h-[36px] sm:min-w-[36px]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="space-y-4 p-4 sm:p-5">
+        <div className="space-y-4 p-3.5 sm:p-5">
           {!isPro && (
             <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-950">
               <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
@@ -196,13 +196,13 @@ export function PrintSheetOptionsModal({
                 !isPro ? "cursor-not-allowed opacity-60" : "hover:bg-stone-50"
               }`}
             >
-              <div className="flex min-w-0 items-start gap-2.5">
+              <div className="flex min-w-0 flex-1 items-start gap-2.5">
                 <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-zinc-900">
+                <div className="min-w-0 flex-1">
+                  <p className="break-words text-sm font-semibold leading-snug text-zinc-900">
                     {t("hidePlatformBrandLabel")}
                   </p>
-                  <p className="mt-0.5 text-xs text-zinc-500">
+                  <p className="mt-0.5 break-words text-xs text-zinc-500">
                     {hasBakeryBranding
                       ? t("hidePlatformBrandActive", {
                           name:
@@ -242,13 +242,13 @@ export function PrintSheetOptionsModal({
                 !isPro ? "cursor-not-allowed opacity-60" : "hover:bg-stone-50"
               }`}
             >
-              <div className="flex min-w-0 items-start gap-2.5">
+              <div className="flex min-w-0 flex-1 items-start gap-2.5">
                 <QrCode className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-zinc-900">
+                <div className="min-w-0 flex-1">
+                  <p className="break-words text-sm font-semibold leading-snug text-zinc-900">
                     {t("showQrCodeLabel")}
                   </p>
-                  <p className="mt-0.5 text-xs text-zinc-500">
+                  <p className="mt-0.5 break-words text-xs text-zinc-500">
                     {t("showQrCodeDesc")}
                   </p>
                 </div>

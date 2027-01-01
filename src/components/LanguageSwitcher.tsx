@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { Globe } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import {
@@ -21,9 +21,11 @@ export function LanguageSwitcher({ compact = false }: LanguageSwitcherProps) {
   const t = useTranslations("common");
   const [isPending, startTransition] = useTransition();
   const [switchingTo, setSwitchingTo] = useState<AppLocale | null>(null);
+  const switchingRef = useRef(false);
 
   function handleSelect(nextLocale: AppLocale) {
-    if (nextLocale === activeLocale || isPending) return;
+    if (nextLocale === activeLocale || isPending || switchingRef.current) return;
+    switchingRef.current = true;
     setSwitchingTo(nextLocale);
 
     startTransition(async () => {

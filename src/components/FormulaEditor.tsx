@@ -47,7 +47,9 @@ import {
 import {
   appendRowToSectionId,
   buildInitialEditorSections,
+  moveRowToSectionId,
   moveRowWithinSectionId,
+  reconcileRowsWithSections,
   type EditorSectionMeta,
 } from "@/lib/editor-groups";
 import {
@@ -589,18 +591,9 @@ export function FormulaEditor({
       setPercentageBaseMode(nextBaseMode);
       setShowHydrationMode(state.showHydrationMode ?? "auto");
       if (state.sections && state.sections.length > 0) {
-        const secMap = new Map(state.sections.map((s) => [s.id, s]));
-        setSections(state.sections.map((s) => ({ ...s })));
-        setRows(
-          state.rows.map((row) => {
-            const matchedSec = row.sectionId ? secMap.get(row.sectionId) : null;
-            return {
-              ...row,
-              sectionId: matchedSec ? matchedSec.id : null,
-              groupName: matchedSec ? matchedSec.name : row.groupName,
-            };
-          })
-        );
+        const nextSections = state.sections.map((s) => ({ ...s }));
+        setSections(nextSections);
+        setRows(reconcileRowsWithSections(state.rows, nextSections));
       } else {
         const hydrated = buildInitialEditorSections(
           state.rows.map((row) => ({ ...row })),
@@ -882,7 +875,7 @@ export function FormulaEditor({
       document.removeEventListener("click", handleDocumentClick, true);
       document.removeEventListener("submit", handleDocumentSubmit, true);
     };
-  }, [draftChecked, flushPendingDraft]);
+  }, [draftChecked, flushPendingDraft, leaveConfirmMessage]);
 
   const handleContinueDraft = () => {
     setRestoredDraftBanner(null);
@@ -1095,21 +1088,37 @@ export function FormulaEditor({
         if (
           patch.name !== undefined &&
           !isManualTechEdit &&
-          !manualTechRowIds[localId] &&
-          !next.isPreferment
+          !manualTechRowIds[localId]
         ) {
           const inferred = getDefaultForName(patch.name);
-          next = {
-            ...next,
-            ingredientType: inferred.ingredientType,
-            hydrationContributionPct: String(inferred.hydrationContributionPct),
-            isSaltMode: inferred.ingredientType === "salt" ? "yes" : "auto",
-            isBaseFlour:
-              percentageBaseMode === "total_flour" &&
-              inferred.ingredientType === "flour"
-                ? true
-                : next.isBaseFlour,
-          };
+          if (inferred.ingredientType === "preferment") {
+            next = {
+              ...next,
+              ingredientType: "preferment",
+              isPreferment: true,
+              isBaseFlour: false,
+              prefermentType: inferred.prefermentType ?? "levain",
+              prefermentMode: next.prefermentMode ?? "hydration",
+              prefermentHydrationPct: String(inferred.hydrationContributionPct),
+              hydrationContributionPct: "",
+              isSaltMode: "auto",
+            };
+          } else {
+            next = {
+              ...next,
+              ingredientType: inferred.ingredientType,
+              isPreferment: false,
+              hydrationContributionPct: inferred.isUnknown
+                ? ""
+                : String(inferred.hydrationContributionPct),
+              isSaltMode: inferred.ingredientType === "salt" ? "yes" : "auto",
+              isBaseFlour:
+                percentageBaseMode === "total_flour" &&
+                inferred.ingredientType === "flour"
+                  ? true
+                  : next.isBaseFlour,
+            };
+          }
         }
 
         return next;
@@ -1128,12 +1137,25 @@ export function FormulaEditor({
     });
     updateRow(
       localId,
-      {
-        ingredientType: inferred.ingredientType,
-        isPreferment: false,
-        hydrationContributionPct: String(inferred.hydrationContributionPct),
-        isSaltMode: inferred.ingredientType === "salt" ? "yes" : "auto",
-      },
+      inferred.ingredientType === "preferment"
+        ? {
+            ingredientType: "preferment",
+            isPreferment: true,
+            isBaseFlour: false,
+            prefermentType: inferred.prefermentType ?? "levain",
+            prefermentMode: "hydration",
+            prefermentHydrationPct: String(inferred.hydrationContributionPct),
+            hydrationContributionPct: "",
+            isSaltMode: "auto",
+          }
+        : {
+            ingredientType: inferred.ingredientType,
+            isPreferment: false,
+            hydrationContributionPct: inferred.isUnknown
+              ? ""
+              : String(inferred.hydrationContributionPct),
+            isSaltMode: inferred.ingredientType === "salt" ? "yes" : "auto",
+          },
       { markManual: false }
     );
   };
@@ -1392,28 +1414,9 @@ export function FormulaEditor({
     localId: string,
     targetSectionId: string | null
   ) => {
-    const targetSection = targetSectionId
-      ? (sections.find((s) => s.id === targetSectionId) ?? null)
-      : null;
-    const nextGroupName = targetSection
-      ? targetSection.name.trim() || targetSection.lastValidName
-      : "";
-
-    setRows((prev) => {
-      const movingRow = prev.find((r) => r.localId === localId);
-      if (!movingRow) return prev;
-      const updatedRow: EditorIngredientRow = {
-        ...movingRow,
-        sectionId: targetSection ? targetSection.id : null,
-        groupName: nextGroupName,
-      };
-      const remaining = prev.filter((r) => r.localId !== localId);
-      return appendRowToSectionId(
-        remaining,
-        targetSection ? targetSection.id : null,
-        updatedRow
-      );
-    });
+    setRows((prev) =>
+      moveRowToSectionId(prev, sections, localId, targetSectionId)
+    );
   };
 
   const handleReorderRow = (

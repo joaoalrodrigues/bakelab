@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
@@ -39,6 +39,7 @@ export interface RecipeEconomicsPanelProps {
   scaleFactor: number;
   currency: CurrencyCode;
   initialEconomics: RecipeEconomicsFields;
+  onEditYield?: () => void;
 }
 
 const MARGIN_PRESETS = [50, 60, 70] as const;
@@ -50,6 +51,7 @@ export function RecipeEconomicsPanel({
   scaleFactor,
   currency,
   initialEconomics,
+  onEditYield,
 }: RecipeEconomicsPanelProps) {
   const router = useRouter();
   const locale = useLocale() as AppLocale;
@@ -87,7 +89,8 @@ export function RecipeEconomicsPanel({
 
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
-  const [isPending, startTransition] = useTransition();
+  const [isSaving, setIsSaving] = useState(false);
+  const savingRef = useRef(false);
 
   const parseOptional = (raw: string): number | null => {
     const trimmed = raw.trim();
@@ -182,15 +185,25 @@ export function RecipeEconomicsPanel({
       return;
     }
 
-    startTransition(async () => {
-      const res = await updateRecipeEconomicsAction(recipeId, parsedFields);
-      if (!res.ok) {
-        setError(res.error ?? t("saveError"));
-        return;
+    if (savingRef.current || isSaving) return;
+    savingRef.current = true;
+    setIsSaving(true);
+    void (async () => {
+      try {
+        const res = await updateRecipeEconomicsAction(recipeId, parsedFields);
+        if (!res.ok) {
+          setError(res.error ?? t("saveError"));
+          return;
+        }
+        setFeedback(t("savedSuccess"));
+        router.refresh();
+      } catch {
+        setError(t("saveError"));
+      } finally {
+        savingRef.current = false;
+        setIsSaving(false);
       }
-      setFeedback(t("savedSuccess"));
-      router.refresh();
-    });
+    })();
   };
 
   return (
@@ -232,19 +245,28 @@ export function RecipeEconomicsPanel({
           )}
 
           {summary.hasIngredientCost && summary.yieldUnits === null && (
-            <div className="rounded-lg border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-xs text-zinc-600">
-              {t("noYieldHint")}
+            <div className="flex flex-col gap-2 rounded-lg border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-xs text-zinc-700 sm:flex-row sm:items-center sm:justify-between">
+              <span>{t("noYieldHint")}</span>
+              {onEditYield && (
+                <button
+                  type="button"
+                  onClick={onEditYield}
+                  className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100 sm:min-h-0"
+                >
+                  {t("addYieldShortcut")}
+                </button>
+              )}
             </div>
           )}
 
           {/* KPI Summary Cards */}
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             {/* Total & Unit Cost */}
-            <div className="rounded-lg border border-stone-200 bg-stone-50/60 p-3">
+            <div className="min-w-0 rounded-lg border border-stone-200 bg-stone-50/60 p-3">
               <p className="text-[11px] font-medium text-zinc-500">
                 {t("kpiBatchCost")}
               </p>
-              <p className="mt-1 font-mono text-base font-bold text-zinc-900 tabular-nums">
+              <p className="mt-1 break-words font-mono text-sm font-bold text-zinc-900 tabular-nums sm:text-base">
                 {formatCurrency(summary.totalBatchCost, currency, intlLocale)}
               </p>
               {summary.unitCost !== null && (
@@ -273,11 +295,11 @@ export function RecipeEconomicsPanel({
             </div>
 
             {/* Suggested Sale Price */}
-            <div className="rounded-lg border border-amber-200/80 bg-amber-50/50 p-3">
+            <div className="min-w-0 rounded-lg border border-amber-200/80 bg-amber-50/50 p-3">
               <p className="text-[11px] font-medium text-amber-900/80">
                 {t("kpiSuggestedPrice")}
               </p>
-              <p className="mt-1 font-mono text-base font-bold text-amber-950 tabular-nums">
+              <p className="mt-1 break-words font-mono text-sm font-bold text-amber-950 tabular-nums sm:text-base">
                 {formatCurrency(
                   summary.suggestedSalePricePerUnit,
                   currency,
@@ -295,7 +317,7 @@ export function RecipeEconomicsPanel({
 
             {/* Real Margin & CMV */}
             <div
-              className={`rounded-lg border p-3 ${
+              className={`min-w-0 rounded-lg border p-3 ${
                 summary.isNegativeProfit
                   ? "border-rose-200 bg-rose-50/60"
                   : summary.isBelowTargetMargin
@@ -331,12 +353,12 @@ export function RecipeEconomicsPanel({
             </div>
 
             {/* Net Profit & Markup */}
-            <div className="rounded-lg border border-stone-200 bg-stone-50/60 p-3">
+            <div className="min-w-0 rounded-lg border border-stone-200 bg-stone-50/60 p-3">
               <p className="text-[11px] font-medium text-zinc-500">
                 {t("kpiNetProfit")}
               </p>
               <p
-                className={`mt-1 flex items-center gap-1 font-mono text-base font-bold tabular-nums ${
+                className={`mt-1 flex items-center gap-1 break-words font-mono text-sm font-bold tabular-nums sm:text-base ${
                   summary.isNegativeProfit
                     ? "text-rose-700"
                     : summary.netProfitPerUnit !== null
@@ -406,7 +428,7 @@ export function RecipeEconomicsPanel({
           {/* Inputs Grid */}
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
             {/* Packaging Cost */}
-            <div>
+            <div className="min-w-0">
               <label
                 htmlFor={`econ-packaging-${recipeId}`}
                 className="block text-xs font-medium text-zinc-700"
@@ -433,7 +455,7 @@ export function RecipeEconomicsPanel({
             </div>
 
             {/* Labor Cost */}
-            <div>
+            <div className="min-w-0">
               <label
                 htmlFor={`econ-labor-${recipeId}`}
                 className="block text-xs font-medium text-zinc-700"
@@ -460,7 +482,7 @@ export function RecipeEconomicsPanel({
             </div>
 
             {/* Overhead % */}
-            <div>
+            <div className="min-w-0">
               <label
                 htmlFor={`econ-overhead-${recipeId}`}
                 className="block text-xs font-medium text-zinc-700"
@@ -487,7 +509,7 @@ export function RecipeEconomicsPanel({
             </div>
 
             {/* Target Margin % */}
-            <div>
+            <div className="min-w-0">
               <label
                 htmlFor={`econ-margin-${recipeId}`}
                 className="block text-xs font-medium text-zinc-700"
@@ -526,10 +548,15 @@ export function RecipeEconomicsPanel({
                   </button>
                 ))}
               </div>
+              {targetMarginInput.trim() === "" && (
+                <p className="mt-1 text-[11px] leading-snug text-amber-800">
+                  {t("targetMarginRequiredHint")}
+                </p>
+              )}
             </div>
 
             {/* Sale Price per Unit */}
-            <div>
+            <div className="min-w-0">
               <label
                 htmlFor={`econ-sale-${recipeId}`}
                 className="block text-xs font-medium text-zinc-700"
@@ -642,11 +669,11 @@ export function RecipeEconomicsPanel({
 
             <button
               type="submit"
-              disabled={isPending}
+              disabled={isSaving}
               className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg bg-zinc-900 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-zinc-800 disabled:opacity-50 sm:min-h-0 sm:w-auto"
             >
               <Check className="h-4 w-4" />
-              {isPending ? t("saving") : t("saveButton")}
+              {isSaving ? t("saving") : t("saveButton")}
             </button>
           </div>
         </form>

@@ -33,6 +33,7 @@ import {
   BAKE_PHOTO_CAPTION_MAX_LENGTH,
   formatBakeMinutes,
   formatTempC,
+  getBakeLogPhotoPermissions,
   getEffectiveBakeLogPhotos,
   type BakeLogEntry,
   type BakeLogPhotoEntry,
@@ -41,7 +42,7 @@ import {
   getBakePhotoResizePreset,
   resizeImageFileToDataUrl,
 } from "@/lib/client-image";
-import { BAKE_OUTCOMES, isProPlan, PLAN_LIMITS } from "@/lib/constants";
+import { BAKE_OUTCOMES, isProPlan } from "@/lib/constants";
 
 interface VersionOption {
   id: string;
@@ -90,7 +91,7 @@ export function BakeLogSection({
   const submittingRef = useRef(false);
 
   const isPro = isProPlan(currentUser?.plan);
-  const maxPhotos = PLAN_LIMITS[isPro ? "PRO" : "FREE"].maxPhotosPerBakeLog;
+  const maxPhotos = getBakeLogPhotoPermissions(currentUser?.plan, 0).maxPhotos;
 
   // Form state (only used when isRecipeOwner is true)
   const [selectedVersionNumber, setSelectedVersionNumber] = useState<number>(
@@ -176,15 +177,20 @@ export function BakeLogSection({
     }
   };
 
+  const photoPermissions = getBakeLogPhotoPermissions(
+    currentUser?.plan,
+    draftPhotos.length
+  );
+
   const handlePhotoFileChange = async (
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     const files = Array.from(e.target.files ?? []);
     if (files.length === 0) return;
 
-    const remainingSlots = maxPhotos - draftPhotos.length;
+    const remainingSlots = photoPermissions.remainingSlots;
     if (remainingSlots <= 0) {
-      setError(t("photoLimitReached", { max: maxPhotos }));
+      setError(t("photoLimitReached", { max: photoPermissions.maxPhotos }));
       if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
@@ -258,6 +264,11 @@ export function BakeLogSection({
 
     setError(null);
     setSuccessMessage(null);
+
+    if (!outcome.trim()) {
+      setError(t("outcomeRequiredError"));
+      return;
+    }
 
     const matchedVersion = versions.find(
       (v) => v.versionNumber === selectedVersionNumber
@@ -420,8 +431,12 @@ export function BakeLogSection({
               </div>
 
               <div className="space-y-1.5">
-                <span className="block text-xs font-medium text-zinc-600 lg:sr-only">
-                  {t("outcomeLabel")}
+                <span className="block text-xs font-medium text-zinc-700">
+                  {t("outcomeLabel")}{" "}
+                  <span className="text-rose-600" aria-hidden="true">*</span>
+                  <span className="ml-1 font-normal text-zinc-500">
+                    ({t("outcomeRequiredHint")})
+                  </span>
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {BAKE_OUTCOMES.map((item) => {
@@ -642,13 +657,13 @@ export function BakeLogSection({
                   </span>
                 </div>
 
-                {draftPhotos.length < maxPhotos && (
+                {photoPermissions.canAddPhoto && (
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                     <input
                       ref={fileInputRef}
                       type="file"
                       accept="image/png,image/jpeg,image/webp,image/gif"
-                      multiple={isPro}
+                      multiple={photoPermissions.allowMultiple}
                       onChange={handlePhotoFileChange}
                       className="hidden"
                     />

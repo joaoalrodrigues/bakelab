@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import {
+  canAddBakeLogPhoto,
   canDeleteBakeLog,
   canDeleteRecipeComment,
   canWriteBakeLog,
   canWriteRecipeComment,
   formatBakeMinutes,
   formatTempC,
+  getBakeLogPhotoLimit,
+  getBakeLogPhotoPermissions,
   getEffectiveBakeLogPhotos,
   normalizeScaleInput,
   validateBakeLogPayload,
@@ -48,8 +51,14 @@ function run() {
     canWriteRecipeComment({ isPublic: false, authorId: "owner-1" }, "other-2"),
     false
   );
+  // P2.6: private recipes reject new comments even from the owner
   assert.equal(
     canWriteRecipeComment({ isPublic: false, authorId: "owner-1" }, "owner-1"),
+    false
+  );
+  // Returning a recipe to public re-enables commenting
+  assert.equal(
+    canWriteRecipeComment({ isPublic: true, authorId: "owner-1" }, "owner-1"),
     true
   );
 
@@ -177,7 +186,79 @@ function run() {
   }
 
   // 9. Multi-photo validation (FREE max 1 vs PRO max 6)
+  // P1.1: shared permission helper must be identical regardless of locale (pt/en)
+  assert.equal(getBakeLogPhotoLimit("FREE"), 1);
+  assert.equal(getBakeLogPhotoLimit(null), 1);
+  assert.equal(getBakeLogPhotoLimit("PRO"), 6);
+  assert.equal(canAddBakeLogPhoto("FREE", 0), true);
+  assert.equal(canAddBakeLogPhoto("FREE", 1), false);
+  assert.equal(canAddBakeLogPhoto("PRO", 5), true);
+  assert.equal(canAddBakeLogPhoto("PRO", 6), false);
+
+  const freePerm0 = getBakeLogPhotoPermissions("FREE", 0);
+  assert.equal(freePerm0.maxPhotos, 1);
+  assert.equal(freePerm0.remainingSlots, 1);
+  assert.equal(freePerm0.canAddPhoto, true);
+  assert.equal(freePerm0.allowMultiple, false);
+
+  const freePerm1 = getBakeLogPhotoPermissions("FREE", 1);
+  assert.equal(freePerm1.maxPhotos, 1);
+  assert.equal(freePerm1.remainingSlots, 0);
+  assert.equal(freePerm1.canAddPhoto, false);
+  assert.equal(freePerm1.allowMultiple, false);
+
   const sampleImg = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/";
+
+  // P1.1: Free account with 0 vs 1 photo, outcome selected vs unselected, in pt and en
+  for (const loc of ["pt", "en"] as const) {
+    const free0Selected = validateBakeLogPayload(
+      { versionNumber: 1, outcome: "excelente", notes: "OK" },
+      loc,
+      { plan: "FREE" }
+    );
+    assert.equal(free0Selected.ok, true);
+
+    const free1Selected = validateBakeLogPayload(
+      {
+        versionNumber: 1,
+        outcome: "excelente",
+        photos: [{ url: sampleImg, caption: "Miolo" }],
+      },
+      loc,
+      { plan: "FREE" }
+    );
+    assert.equal(free1Selected.ok, true);
+
+    const free0Unselected = validateBakeLogPayload(
+      { versionNumber: 1, outcome: "", notes: "OK" },
+      loc,
+      { plan: "FREE" }
+    );
+    assert.equal(free0Unselected.ok, false);
+
+    const free1Unselected = validateBakeLogPayload(
+      {
+        versionNumber: 1,
+        outcome: "",
+        photos: [{ url: sampleImg }],
+      },
+      loc,
+      { plan: "FREE" }
+    );
+    assert.equal(free1Unselected.ok, false);
+
+    const free2Selected = validateBakeLogPayload(
+      {
+        versionNumber: 1,
+        outcome: "excelente",
+        photos: [{ url: sampleImg }, { url: sampleImg }],
+      },
+      loc,
+      { plan: "FREE" }
+    );
+    assert.equal(free2Selected.ok, false);
+  }
+
   const freeOnePhoto = validateBakeLogPayload(
     {
       versionNumber: 1,

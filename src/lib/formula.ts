@@ -12,7 +12,9 @@ import {
 import {
   isKnownLiquidHintName,
   isObviousWaterName,
+  matchBasicConcept,
 } from "./ingredient-defaults";
+import { formatLocalizedCurrency } from "./locale-format";
 
 export interface FormulaYield {
   yieldUnits?: number | null;
@@ -228,6 +230,7 @@ export interface ComputedIngredient extends FormulaIngredientInput {
   effectiveIngredientType: IngredientType;
   isBaseEligible: boolean;
   isKnownLiquidWithoutHydration: boolean;
+  isHydrationUndefined: boolean;
   isSingleBase100: boolean;
   isPreferment: boolean;
   prefermentType: PrefermentType | null;
@@ -343,6 +346,7 @@ export interface FormulaSummary {
   hydrationAudit: HydrationAuditEntry[];
   flourAudit: FlourAuditEntry[];
   saltAudit: SaltAuditEntry[];
+  undefinedHydrationItems: ComputedIngredient[];
 }
 
 export function sanitizePricePerKg(value?: number | null): number | null {
@@ -466,6 +470,19 @@ export function computeFormulaSummary(
         effectiveIngredientType === "egg" ||
         isKnownLiquidHintName(item.name));
 
+    const basicConcept = matchBasicConcept(item.name);
+    const isKnownZeroBasic =
+      basicConcept !== null && basicConcept.hydrationPct === 0;
+    const isHydrationUndefined =
+      !isPreferment &&
+      item.name.trim().length > 0 &&
+      explicitHydrationPct === null &&
+      effectiveIngredientType !== "flour" &&
+      effectiveIngredientType !== "salt" &&
+      effectiveIngredientType !== "yeast" &&
+      !isObviousWaterName(item.name) &&
+      !isKnownZeroBasic;
+
     const prefermentBreakdown = decomposePrefermentIngredient(
       weightGrams,
       {
@@ -487,6 +504,7 @@ export function computeFormulaSummary(
       effectiveIngredientType,
       isBaseEligible,
       isKnownLiquidWithoutHydration,
+      isHydrationUndefined,
       isBaseFlour,
       isPreferment,
       prefermentType: normalizePrefermentType(item.prefermentType),
@@ -959,6 +977,7 @@ export function computeFormulaSummary(
     hydrationAudit,
     flourAudit,
     saltAudit,
+    undefinedHydrationItems: computed.filter((item) => item.isHydrationUndefined),
   };
 }
 
@@ -990,6 +1009,73 @@ export function scaleFactorFromTargetUnits(
     return 1;
   }
   return targetUnits / baseUnits;
+}
+
+export interface YieldConsistencyResult {
+  hasBothValues: boolean;
+  yieldUnits: number | null;
+  yieldUnitWeightGrams: number | null;
+  expectedTotalGrams: number | null;
+  actualTotalGrams: number;
+  deltaGrams: number | null;
+  suggestedUnitWeightGrams: number | null;
+  isDivergent: boolean;
+}
+
+/**
+ * Checks whether manual yield (`yieldUnits × yieldUnitWeightGrams`) matches
+ * the formula's total dough weight. Never mutates user values; returns a
+ * non-blocking divergence summary and an optional suggested unit weight.
+ */
+export function computeYieldConsistency(
+  yieldInfo: FormulaYield | null | undefined,
+  totalWeightGrams: number,
+  toleranceGrams = 1
+): YieldConsistencyResult {
+  const actualTotalGrams = sanitizeWeight(totalWeightGrams);
+  const units =
+    typeof yieldInfo?.yieldUnits === "number" &&
+    Number.isFinite(yieldInfo.yieldUnits) &&
+    yieldInfo.yieldUnits > 0
+      ? yieldInfo.yieldUnits
+      : null;
+  const unitWeight =
+    typeof yieldInfo?.yieldUnitWeightGrams === "number" &&
+    Number.isFinite(yieldInfo.yieldUnitWeightGrams) &&
+    yieldInfo.yieldUnitWeightGrams > 0
+      ? yieldInfo.yieldUnitWeightGrams
+      : null;
+
+  if (units === null || unitWeight === null || actualTotalGrams <= 0) {
+    return {
+      hasBothValues: false,
+      yieldUnits: units,
+      yieldUnitWeightGrams: unitWeight,
+      expectedTotalGrams: null,
+      actualTotalGrams,
+      deltaGrams: null,
+      suggestedUnitWeightGrams:
+        units !== null && actualTotalGrams > 0
+          ? actualTotalGrams / units
+          : null,
+      isDivergent: false,
+    };
+  }
+
+  const expectedTotalGrams = units * unitWeight;
+  const deltaGrams = actualTotalGrams - expectedTotalGrams;
+  const isDivergent = Math.abs(deltaGrams) > toleranceGrams;
+
+  return {
+    hasBothValues: true,
+    yieldUnits: units,
+    yieldUnitWeightGrams: unitWeight,
+    expectedTotalGrams,
+    actualTotalGrams,
+    deltaGrams,
+    suggestedUnitWeightGrams: actualTotalGrams / units,
+    isDivergent,
+  };
 }
 
 export function hasYieldInfo(yieldInfo?: FormulaYield | null): boolean {
@@ -1201,16 +1287,10 @@ export function formatCurrency(
   currency?: string | null,
   locale = DEFAULT_LOCALE
 ): string {
-  if (amount === null || amount === undefined || !Number.isFinite(amount)) {
-    return "—";
-  }
-  const meta = getCurrencyMeta(currency);
-  return new Intl.NumberFormat(locale, {
-    style: "currency",
-    currency: meta.code,
+  return formatLocalizedCurrency(amount, currency, locale, {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  }).format(amount);
+  });
 }
 
 export function formatCurrencyDelta(

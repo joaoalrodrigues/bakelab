@@ -18,6 +18,7 @@ import {
   Image as ImageIcon,
   Pencil,
   Settings,
+  Sparkles,
   Trash2,
   UserCheck,
   UserMinus,
@@ -275,9 +276,17 @@ export function ProfileSidebar({
         </div>
 
         <div className="min-w-0 lg:mt-4">
-          <h1 className="truncate text-xl font-bold tracking-tight text-zinc-900 sm:text-2xl">
-            {profile.name}
-          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="min-w-0 break-words text-xl font-bold tracking-tight text-zinc-900 sm:text-2xl">
+              {profile.name}
+            </h1>
+            {profile.plan === "PRO" && (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-amber-900">
+                <Sparkles className="h-2.5 w-2.5" />
+                {tCommon("pro")}
+              </span>
+            )}
+          </div>
           <p className="truncate font-mono text-sm text-zinc-500 sm:text-base">
             @{profile.username}
           </p>

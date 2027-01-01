@@ -136,25 +136,47 @@ export function formatLocalizedNumber(
   }).format(normalized);
 }
 
+function normalizeCurrencySpacing(formatted: string, code: string): string {
+  // Replace non-breaking/narrow spaces with a single regular space so monospace
+  // font metrics don't render overly wide gaps (e.g. "R$  0,00").
+  const normalized = formatted.replace(/[\u00A0\u202F]+/g, " ").trim();
+  // Ensure ISO code prefixes like "SEK42.50" always include a space ("SEK 42.50").
+  const prefixRe = new RegExp(`^(${code})(?=\\d)`);
+  const withPrefixSpace = normalized.replace(prefixRe, "$1 ");
+  // Ensure negative/positive ISO code patterns like "-SEK42.50" also include a space.
+  const signedPrefixRe = new RegExp(`^([+-])(${code})(?=\\d)`);
+  return withPrefixSpace.replace(signedPrefixRe, "$1$2 ");
+}
+
 /**
  * Formats currency using the **route locale** without converting the amount.
+ * Single centralized formatter shared across formulas, pricing plans, and UI.
  */
 export function formatLocalizedCurrency(
   amount: number | null | undefined,
   currency?: string | null,
-  locale?: string | null
+  locale?: string | null,
+  options?: {
+    minimumFractionDigits?: number;
+    maximumFractionDigits?: number;
+  }
 ): string {
   if (amount === null || amount === undefined || !Number.isFinite(amount)) {
     return "—";
   }
+  const normalizedAmount =
+    Object.is(amount, -0) || Math.abs(amount) < 1e-12 ? 0 : amount;
   const meta = getCurrencyMeta(currency);
   const intl = getIntlLocale(locale);
-  return new Intl.NumberFormat(intl, {
+  const minFrac = options?.minimumFractionDigits ?? 2;
+  const maxFrac = options?.maximumFractionDigits ?? 2;
+  const formatted = new Intl.NumberFormat(intl, {
     style: "currency",
     currency: meta.code,
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(amount);
+    minimumFractionDigits: minFrac,
+    maximumFractionDigits: maxFrac,
+  }).format(normalizedAmount);
+  return normalizeCurrencySpacing(formatted, meta.code);
 }
 
 /**

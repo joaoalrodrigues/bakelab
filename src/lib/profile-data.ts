@@ -20,6 +20,7 @@ export interface ProfileUserData {
   username: string;
   avatarUrl: string | null;
   bio: string | null;
+  plan: UserPlan;
   createdAt: string;
   followersCount: number;
   followingCount: number;
@@ -395,6 +396,7 @@ export async function getPublicProfileByUsername(
         username: true,
         avatarUrl: true,
         bio: true,
+        plan: true,
         createdAt: true,
         _count: {
           select: {
@@ -600,6 +602,7 @@ export async function getPublicProfileByUsername(
           username: userRow.username,
           avatarUrl: userRow.avatarUrl,
           bio: userRow.bio,
+          plan: normalizeUserPlan(userRow.plan),
           createdAt: userRow.createdAt.toISOString(),
           followersCount: userRow._count.followers,
           followingCount: userRow._count.following,

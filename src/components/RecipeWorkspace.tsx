@@ -20,6 +20,7 @@ import {
   Tag,
   Trash2,
   User,
+  X,
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { Link, useRouter } from "@/i18n/navigation";
@@ -42,6 +43,7 @@ import { BakeLogSection } from "@/components/BakeLogSection";
 import { RecipeCommentsSection } from "@/components/RecipeCommentsSection";
 import { RecipeMetadataForm } from "@/components/RecipeMetadataForm";
 import { RecipePriceEditorForm } from "@/components/RecipePriceEditorForm";
+import { RecipeYieldEditorForm } from "@/components/RecipeYieldEditorForm";
 import { RecipeEconomicsPanel } from "@/components/RecipeEconomicsPanel";
 import { DdtCalculator } from "@/components/DdtCalculator";
 import {
@@ -127,6 +129,7 @@ export function RecipeWorkspace({
   const [copiedLink, setCopiedLink] = useState(false);
   const [isEditingMetadata, setIsEditingMetadata] = useState(false);
   const [isEditingPrices, setIsEditingPrices] = useState(false);
+  const [isEditingYield, setIsEditingYield] = useState(false);
   const [isPublic, setIsPublic] = useState(recipe.isPublic);
   const [confirmMakePublic, setConfirmMakePublic] = useState(false);
   const [visibilityError, setVisibilityError] = useState<string | null>(null);
@@ -134,6 +137,7 @@ export function RecipeWorkspace({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDeleting, startDelete] = useTransition();
   const [printModalOpen, setPrintModalOpen] = useState(false);
+  const [printNotice, setPrintNotice] = useState<string | null>(null);
   const [printConfig, setPrintConfig] = useState<PrintSheetConfig>(
     DEFAULT_PRINT_SHEET_CONFIG
   );
@@ -256,18 +260,24 @@ export function RecipeWorkspace({
   }, [canUseCosts, activeFormulaSummary, activeVersion, recipe.economics]);
 
   const handlePrint = () => {
-    if (isPro) {
-      setPrintModalOpen(true);
-      return;
-    }
-    window.print();
+    setPrintNotice(null);
+    setPrintModalOpen(true);
   };
 
   const handleConfirmPrint = (config: PrintSheetConfig) => {
     setPrintConfig(config);
     setPrintModalOpen(false);
+    setPrintNotice(t("printTriggeredNotice"));
     window.requestAnimationFrame(() => {
-      window.print();
+      try {
+        if (typeof window.print === "function") {
+          window.print();
+        } else {
+          setPrintNotice(t("printFallbackHint"));
+        }
+      } catch {
+        setPrintNotice(t("printFallbackHint"));
+      }
     });
   };
 
@@ -320,6 +330,27 @@ export function RecipeWorkspace({
   return (
     <>
       <div className={isAuthenticated ? "space-y-6 print:hidden" : "space-y-6"}>
+        {printNotice && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-start justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-950 shadow-sm print:hidden"
+          >
+            <div className="flex min-w-0 items-start gap-2">
+              <Printer className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+              <p className="leading-relaxed">{printNotice}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPrintNotice(null)}
+              aria-label={tCommon("close")}
+              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg text-amber-800 hover:bg-amber-100 sm:min-h-[28px] sm:min-w-[28px]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
         {/* Header / Breadcrumb */}
         <div className="space-y-4 rounded-xl border border-stone-200 bg-white p-5 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -775,7 +806,7 @@ export function RecipeWorkspace({
 
           {/* GitHub-style Tabs (authenticated users only) */}
           {isAuthenticated && (
-            <div className="flex items-center gap-1 border-t border-stone-100 pt-3">
+            <div className="flex flex-wrap items-center gap-1 border-t border-stone-100 pt-3">
               <button
                 type="button"
                 onClick={() => handleTabChange("formula")}
@@ -816,6 +847,22 @@ export function RecipeWorkspace({
         {/* Tab Content */}
         {!isAuthenticated || activeTab === "formula" ? (
           <div className="space-y-6">
+            {isOwner && !isHistoricalView && isEditingYield && activeFormulaSummary && (
+              <RecipeYieldEditorForm
+                key={`yield-${activeVersion.id}`}
+                recipeId={recipe.id}
+                versionNumber={activeVersion.versionNumber}
+                isCurrentVersion={!isHistoricalView}
+                totalWeightGrams={activeFormulaSummary.totalWeightGrams}
+                initialYieldUnits={activeVersion.yieldUnits ?? null}
+                initialYieldUnitWeightGrams={
+                  activeVersion.yieldUnitWeightGrams ?? null
+                }
+                initialYieldPanSize={activeVersion.yieldPanSize ?? null}
+                onClose={() => setIsEditingYield(false)}
+              />
+            )}
+
             <FormulaBenchView
               key={activeVersion.id}
               recipeId={recipe.id}
@@ -825,6 +872,14 @@ export function RecipeWorkspace({
               canScale={isAuthenticated}
               scaleFactor={isAuthenticated ? scaleFactor : 1}
               onScaleFactorChange={isAuthenticated ? setScaleFactor : undefined}
+              canEditYield={isOwner && !isHistoricalView}
+              onEditYield={
+                isOwner && !isHistoricalView
+                  ? () => {
+                      setIsEditingYield((prev) => !prev);
+                    }
+                  : undefined
+              }
             />
 
             {canUseCosts && activeFormulaSummary && (
@@ -834,6 +889,11 @@ export function RecipeWorkspace({
                 yieldUnits={activeVersion.yieldUnits ?? null}
                 scaleFactor={scaleFactor}
                 currency={recipe.authorCurrency}
+                onEditYield={
+                  isOwner && !isHistoricalView
+                    ? () => setIsEditingYield(true)
+                    : undefined
+                }
                 initialEconomics={
                   recipe.economics ?? {
                     packagingCostPerBatch: null,
@@ -881,6 +941,7 @@ export function RecipeWorkspace({
         <RecipeCommentsSection
           recipeId={recipe.id}
           recipeAuthorId={recipe.authorId}
+          isPublic={isPublic}
           currentUser={currentUser}
           isRecipeOwner={isOwner}
           comments={recipe.comments}

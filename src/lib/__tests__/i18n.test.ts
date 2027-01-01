@@ -13,6 +13,8 @@ import {
 import { detectRecipeContentLocale } from "../language-detect";
 import {
   expandIngredientSearchTerms,
+  getIngredientSearchSpec,
+  matchesIngredientSearchSpec,
   matchesIngredientSearchTerms,
 } from "../ingredient-defaults";
 import {
@@ -21,7 +23,8 @@ import {
   formatLocalizedTempC,
   parseLocaleNumber,
 } from "../locale-format";
-import { formatGrams, formatPct, formatYieldUnits } from "../formula";
+import { formatCurrency, formatGrams, formatPct, formatYieldUnits } from "../formula";
+import { formatPlanPrice } from "../pricing-plans";
 import {
   buildBetaInviteUrl,
   buildPasswordResetUrl,
@@ -121,6 +124,72 @@ function run() {
   const yeastTerms = expandIngredientSearchTerms("instant dry yeast");
   assert.ok(matchesIngredientSearchTerms("Fermento Biológico Seco", yeastTerms));
 
+  // 5b. P1.6: Symmetrical milk/leite search with explicit compound rules
+  const leiteSpec = getIngredientSearchSpec("leite");
+  const milkSpec = getIngredientSearchSpec("milk");
+  assert.deepEqual([...leiteSpec.terms].sort(), [...milkSpec.terms].sort());
+  assert.deepEqual(
+    [...leiteSpec.excludeTerms].sort(),
+    [...milkSpec.excludeTerms].sort()
+  );
+
+  for (const spec of [leiteSpec, milkSpec]) {
+    assert.ok(matchesIngredientSearchSpec("Leite integral", spec));
+    assert.ok(matchesIngredientSearchSpec("Whole milk", spec));
+    assert.ok(matchesIngredientSearchSpec("Pão de leite", spec));
+    assert.ok(matchesIngredientSearchSpec("Milk bread", spec));
+
+    // Excluded compounds must NOT match plain leite/milk
+    assert.equal(matchesIngredientSearchSpec("Leite condensado", spec), false);
+    assert.equal(matchesIngredientSearchSpec("Condensed milk", spec), false);
+    assert.equal(matchesIngredientSearchSpec("Leitelho", spec), false);
+    assert.equal(matchesIngredientSearchSpec("Buttermilk", spec), false);
+    assert.equal(matchesIngredientSearchSpec("Leite vegetal", spec), false);
+    assert.equal(matchesIngredientSearchSpec("Plant milk", spec), false);
+    assert.equal(matchesIngredientSearchSpec("Leite de aveia", spec), false);
+    assert.equal(matchesIngredientSearchSpec("Oat milk", spec), false);
+    assert.equal(matchesIngredientSearchSpec("Leite de amêndoas", spec), false);
+    assert.equal(matchesIngredientSearchSpec("Almond milk", spec), false);
+    assert.equal(matchesIngredientSearchSpec("Leite de coco", spec), false);
+    assert.equal(matchesIngredientSearchSpec("Coconut milk", spec), false);
+    assert.equal(matchesIngredientSearchSpec("Creme de leite", spec), false);
+    assert.equal(matchesIngredientSearchSpec("Chocolate ao leite", spec), false);
+  }
+
+  // Compound queries match their own bilingual equivalents symmetrically
+  const condensedPt = getIngredientSearchSpec("leite condensado");
+  const condensedEn = getIngredientSearchSpec("condensed milk");
+  assert.ok(matchesIngredientSearchSpec("Condensed milk", condensedPt));
+  assert.ok(matchesIngredientSearchSpec("Leite condensado", condensedEn));
+  assert.equal(matchesIngredientSearchSpec("Leite integral", condensedPt), false);
+
+  const buttermilkPt = getIngredientSearchSpec("leitelho");
+  const buttermilkEn = getIngredientSearchSpec("buttermilk");
+  assert.ok(matchesIngredientSearchSpec("Buttermilk", buttermilkPt));
+  assert.ok(matchesIngredientSearchSpec("Leitelho", buttermilkEn));
+  assert.ok(matchesIngredientSearchSpec("Soro de leite", buttermilkEn));
+  assert.equal(matchesIngredientSearchSpec("Leite integral", buttermilkEn), false);
+
+  const plantPt = getIngredientSearchSpec("leite vegetal");
+  const plantEn = getIngredientSearchSpec("plant milk");
+  assert.ok(matchesIngredientSearchSpec("Oat milk", plantPt));
+  assert.ok(matchesIngredientSearchSpec("Leite de amêndoas", plantEn));
+  assert.ok(matchesIngredientSearchSpec("Soy milk", plantPt));
+  assert.equal(matchesIngredientSearchSpec("Whole milk", plantPt), false);
+
+  const coconutPt = getIngredientSearchSpec("leite de coco");
+  assert.ok(matchesIngredientSearchSpec("Coconut milk", coconutPt));
+  assert.equal(matchesIngredientSearchSpec("Leite integral", coconutPt), false);
+
+  // Recipe containing both plain milk and cream still matches per ingredient
+  const briocheIngredients = ["Leite integral", "Creme de leite"];
+  assert.ok(
+    briocheIngredients.some((name) => matchesIngredientSearchSpec(name, leiteSpec))
+  );
+  assert.ok(
+    briocheIngredients.some((name) => matchesIngredientSearchSpec(name, milkSpec))
+  );
+
   // 6. Locale-aware number parsing & formatting
   assert.equal(parseLocaleNumber("68,5", "pt"), 68.5);
   assert.equal(parseLocaleNumber("1.250,5", "pt"), 1250.5);
@@ -143,6 +212,44 @@ function run() {
   assert.equal(formatYieldUnits(2, "pt-BR"), "2 unidades");
   assert.equal(formatYieldUnits(1, "en-US"), "1 unit");
   assert.equal(formatYieldUnits(2, "en-US"), "2 units");
+
+  // 7. P2.13: Centralized currency formatting (SEK, BRL, EUR, USD in pt & en)
+  // No glued "SEK42.50", no NBSP/wide monospace gaps ("R$  0,00"), prices unchanged
+  const zeroBrlPt = formatLocalizedCurrency(0, "BRL", "pt");
+  assert.equal(zeroBrlPt.includes("\u00A0"), false);
+  assert.equal(zeroBrlPt.includes("\u202F"), false);
+  assert.ok(zeroBrlPt.includes("0,00"));
+  assert.equal(zeroBrlPt, formatCurrency(0, "BRL", "pt-BR"));
+
+  for (const currency of ["SEK", "BRL", "EUR", "USD"] as const) {
+    for (const loc of ["pt", "en"] as const) {
+      const sample = formatLocalizedCurrency(42.5, currency, loc);
+      assert.equal(sample.includes("\u00A0"), false, `${currency}/${loc} had NBSP`);
+      assert.equal(sample.includes("\u202F"), false, `${currency}/${loc} had NNBSP`);
+      assert.equal(
+        /^SEK\d/.test(sample),
+        false,
+        `${currency}/${loc} glued prefix without space: ${sample}`
+      );
+      assert.equal(
+        sample,
+        formatCurrency(42.5, currency, loc === "pt" ? "pt-BR" : "en-US")
+      );
+    }
+  }
+  assert.equal(formatLocalizedCurrency(42.5, "SEK", "en"), "SEK 42.50");
+  assert.equal(formatLocalizedCurrency(42.5, "SEK", "pt"), "SEK 42,50");
+  assert.equal(formatLocalizedCurrency(42.5, "USD", "en"), "$42.50");
+  assert.equal(formatLocalizedCurrency(16.6, "SEK", "pt"), "SEK 16,60");
+  assert.equal(formatLocalizedCurrency(1.5, "SEK", "pt"), "SEK 1,50");
+
+  // Plan pricing preserves exact amounts and integer/decimal rounding
+  const brlPlan = formatPlanPrice(29, "BRL");
+  assert.equal(brlPlan.includes("\u00A0"), false);
+  assert.equal(brlPlan, "R$ 29");
+  const eurPlan = formatPlanPrice(5.9, "EUR");
+  assert.equal(eurPlan.includes("\u00A0"), false);
+  assert.equal(eurPlan, "€5.90");
 
   // Currency formatting respects route locale without converting value
   const ptBrl = formatLocalizedCurrency(42.5, "BRL", "pt");

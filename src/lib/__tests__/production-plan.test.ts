@@ -3,6 +3,7 @@ import {
   buildIngredientChecklistKey,
   buildPrefermentChecklistKey,
   buildProductionPlanCsv,
+  computePlannerChecklistStats,
   consolidateProductionPlan,
   resolveItemScaleFactor,
   type PlannerItemInput,
@@ -303,6 +304,38 @@ function run() {
   assert.equal(empty.totalEstimatedCost, null);
   assert.equal(empty.hasPricing, false);
   assert.equal(empty.hasPreferments, false);
+
+  // 6. P1.5: checklist counts include preferments consistently in separate_preferments mode
+  // sep has 2 preferments + consolidated ingredients
+  const expectedSepTotal = sep.preferments.length + sep.ingredients.length;
+  const statsNone = computePlannerChecklistStats(sep, "separate_preferments", []);
+  assert.equal(statsNone.totalItems, expectedSepTotal);
+  assert.equal(statsNone.checkedItems, 0);
+  assert.equal(statsNone.pendingItems, expectedSepTotal);
+  assert.equal(statsNone.pendingPreferments, sep.preferments.length);
+  assert.equal(statsNone.pendingIngredients, sep.ingredients.length);
+  assert.equal(statsNone.progressPct, 0);
+
+  // Checking 1 preferment reduces pendingPreferments and pendingItems equally
+  const statsOnePref = computePlannerChecklistStats(
+    sep,
+    "separate_preferments",
+    [levain.key]
+  );
+  assert.equal(statsOnePref.checkedItems, 1);
+  assert.equal(statsOnePref.pendingItems, expectedSepTotal - 1);
+  assert.equal(statsOnePref.pendingPreferments, sep.preferments.length - 1);
+  assert.equal(statsOnePref.pendingIngredients, sep.ingredients.length);
+
+  // In decompose_to_raw mode preferments are read-only reference cards, not checklist items
+  const statsRaw = computePlannerChecklistStats(raw, "decompose_to_raw", [
+    levain.key,
+    waterRaw.key,
+  ]);
+  assert.equal(statsRaw.totalItems, raw.ingredients.length);
+  assert.equal(statsRaw.checkedItems, 1);
+  assert.equal(statsRaw.pendingPreferments, 0);
+  assert.equal(statsRaw.pendingItems, raw.ingredients.length - 1);
 
   console.log("production-plan.test.ts: ALL PASSED");
 }

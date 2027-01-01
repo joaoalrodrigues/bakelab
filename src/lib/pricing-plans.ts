@@ -1,4 +1,5 @@
 import type { AppLocale } from "@/i18n/routing";
+import { formatLocalizedCurrency } from "./locale-format";
 import type { UserPlan } from "@/lib/constants";
 
 export type BillingCycle = "monthly" | "yearly";
@@ -106,17 +107,15 @@ export function normalizeBillingCurrency(
 export function formatPlanPrice(
   amount: number,
   currency: BillingCurrency,
-  options?: { showDecimals?: boolean }
+  options?: { showDecimals?: boolean; locale?: AppLocale | string | null }
 ): string {
   const { intlLocale } = PRO_PRICING[currency];
   const hasFraction = Math.abs(amount - Math.round(amount)) > 0.001;
   const fractionDigits = options?.showDecimals ?? hasFraction ? 2 : 0;
-  return new Intl.NumberFormat(intlLocale, {
-    style: "currency",
-    currency,
+  return formatLocalizedCurrency(amount, currency, options?.locale ?? intlLocale, {
     minimumFractionDigits: fractionDigits,
     maximumFractionDigits: fractionDigits,
-  }).format(amount);
+  });
 }
 
 export function getStripePriceId(

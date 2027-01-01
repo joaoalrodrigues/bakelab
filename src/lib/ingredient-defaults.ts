@@ -1,21 +1,32 @@
-import type { IngredientType } from "./constants";
+import type { IngredientType, PrefermentType } from "./constants";
 
 export interface IngredientConceptRule {
   id: string;
   ingredientType: IngredientType;
+  prefermentType?: PrefermentType;
   hydrationPct: number;
   /** Synonyms in lowercase without accents (PT, EN, etc.) */
   synonyms: readonly string[];
   /** Optional negative keywords that must NOT appear for this concept to match */
   exclude?: readonly string[];
+  /** Optional substring-safe negative keywords used for cross-language search */
+  searchExclude?: readonly string[];
+}
+
+export interface IngredientSearchSpec {
+  terms: string[];
+  excludeTerms: string[];
 }
 
 export interface InferredIngredientDefaults {
   ingredientType: IngredientType;
+  prefermentType?: PrefermentType;
   hydrationContributionPct: number;
   source: "catalog" | "basic_catalog" | "pro_default" | "free_default" | "unknown";
   conceptId: string | null;
   isUnknown: boolean;
+  /** True when a preferment's hydration% comes from a type default (must be surfaced & editable). */
+  isDefaultHydration?: boolean;
 }
 
 export function stripDiacritics(value: string): string {
@@ -56,6 +67,46 @@ const OBVIOUS_WATER_SYNONYMS = [
   "gelo",
 ] as const;
 
+const PREFERMENT_FALSE_POSITIVE_EXCLUSIONS = [
+  "pao de",
+  "pao com",
+  "bread",
+  "loaf",
+  "aroma",
+  "essencia",
+  "flavor",
+  "flavour",
+  "extrato",
+  "extract",
+  "sabor",
+  "farinha para",
+  "farinha de",
+  "flour for",
+  "desidratado",
+  "desidratada",
+  "dried",
+  "dry",
+  "powder",
+  "em po",
+  "biscoito",
+  "cookie",
+  "cracker",
+  "bolo",
+  "cake",
+  "torta",
+  "tart",
+  "panqueca",
+  "pancake",
+  "waffle",
+  "muffin",
+  "brioche",
+  "focaccia",
+  "pizza",
+  "baguete",
+  "baguette",
+  "ciabatta",
+] as const;
+
 /**
  * Shared Basic System Catalog (FREE and PRO plans).
  * Covers the most common baking/pastry staples with type + water fraction.
@@ -67,6 +118,85 @@ export const BASIC_INGREDIENT_CONCEPTS: readonly IngredientConceptRule[] = [
     ingredientType: "other",
     hydrationPct: 0,
     synonyms: AROMATIC_WATER_EXCLUSIONS,
+  },
+  // Preferments (PT & EN). Hydration is flagged as an editable type default,
+  // never silently locked — users can edit it directly on the row.
+  {
+    id: "preferment_levain",
+    ingredientType: "preferment",
+    prefermentType: "levain",
+    hydrationPct: 100,
+    synonyms: [
+      "levain",
+      "levain liquido",
+      "massa madre",
+      "massa mae",
+      "fermento natural",
+      "fermento natural ativo",
+      "sourdough starter",
+      "liquid starter",
+      "levain starter",
+      "starter",
+    ],
+    exclude: [
+      ...PREFERMENT_FALSE_POSITIVE_EXCLUSIONS,
+      "duro",
+      "stiff",
+      "rigido",
+      "lievito",
+      "iscas",
+    ],
+  },
+  {
+    id: "preferment_levain_stiff",
+    ingredientType: "preferment",
+    prefermentType: "levain",
+    hydrationPct: 50,
+    synonyms: [
+      "levain duro",
+      "levain rigido",
+      "stiff starter",
+      "stiff levain",
+      "pasta madre",
+      "lievito madre",
+    ],
+    exclude: PREFERMENT_FALSE_POSITIVE_EXCLUSIONS,
+  },
+  {
+    id: "preferment_poolish",
+    ingredientType: "preferment",
+    prefermentType: "poolish",
+    hydrationPct: 100,
+    synonyms: ["poolish"],
+    exclude: PREFERMENT_FALSE_POSITIVE_EXCLUSIONS,
+  },
+  {
+    id: "preferment_biga",
+    ingredientType: "preferment",
+    prefermentType: "biga",
+    hydrationPct: 50,
+    synonyms: ["biga"],
+    exclude: PREFERMENT_FALSE_POSITIVE_EXCLUSIONS,
+  },
+  {
+    id: "preferment_esponja",
+    ingredientType: "preferment",
+    prefermentType: "esponja",
+    hydrationPct: 65,
+    synonyms: ["esponja", "sponge"],
+    exclude: [
+      ...PREFERMENT_FALSE_POSITIVE_EXCLUSIONS,
+      "sponge cake",
+      "bolo esponja",
+      "pao de lo",
+      "ladyfinger",
+      "savoiardi",
+      "toffee",
+      "pudding",
+      "candy",
+      "doce",
+      "marshmallow",
+    ],
   },
   // Flours (wheat, whole wheat, rye)
   {
@@ -85,7 +215,18 @@ export const BASIC_INGREDIENT_CONCEPTS: readonly IngredientConceptRule[] = [
       "rye flour",
       "flour",
     ],
-    exclude: ["amendoa", "almond", "arroz", "rice", "aveia", "oat", "rosca"],
+    exclude: [
+      "amendoa",
+      "amendoas",
+      "almond",
+      "almonds",
+      "arroz",
+      "rice",
+      "aveia",
+      "oat",
+      "oats",
+      "rosca",
+    ],
   },
   // Water
   {
@@ -122,7 +263,52 @@ export const BASIC_INGREDIENT_CONCEPTS: readonly IngredientConceptRule[] = [
       "whole milk",
       "skim milk",
     ],
-    exclude: ["condensado", "condensed", "coco", "coconut", "vegetal", "aveia", "oat", "amendoa", "almond", "soja", "soy", "po", "powder"],
+    exclude: [
+      "condensado",
+      "condensed",
+      "coco",
+      "coconut",
+      "vegetal",
+      "plant",
+      "aveia",
+      "oat",
+      "amendoa",
+      "almond",
+      "soja",
+      "soy",
+      "po",
+      "powder",
+      "leitelho",
+      "buttermilk",
+      "soro",
+      "creme de leite",
+      "chocolate ao leite",
+      "milk chocolate",
+    ],
+    searchExclude: [
+      "condensado",
+      "condensed",
+      "coco",
+      "coconut",
+      "vegetal",
+      "plant",
+      "aveia",
+      "oat",
+      "amendoa",
+      "amêndoa",
+      "almond",
+      "soja",
+      "soy",
+      "em po",
+      "em pó",
+      "powder",
+      "leitelho",
+      "buttermilk",
+      "soro",
+      "creme de leite",
+      "chocolate ao leite",
+      "milk chocolate",
+    ],
   },
   // Eggs
   {
@@ -420,7 +606,7 @@ function matchConceptList(
   for (const concept of concepts) {
     if (
       concept.exclude &&
-      concept.exclude.some((ex) => normalized.includes(ex))
+      concept.exclude.some((ex) => matchesSynonym(normalized, ex))
     ) {
       continue;
     }
@@ -440,48 +626,118 @@ export function matchProConcept(name: string): IngredientConceptRule | null {
 }
 
 /**
+ * Builds a bilingual (pt/en) search specification for a query with explicit
+ * compound-term exclusions so plain terms like `"leite"` / `"milk"` return
+ * symmetrical equivalents without pulling in `"leite condensado"`,
+ * `"leitelho"` / `"buttermilk"`, `"leite vegetal"`, `"creme de leite"`, or
+ * `"chocolate ao leite"`.
+ */
+export function getIngredientSearchSpec(query: string): IngredientSearchSpec {
+  const trimmed = query.trim();
+  const normalized = normalizeForMatch(trimmed);
+  if (normalized.length < 2) {
+    return { terms: [], excludeTerms: [] };
+  }
+
+  const eligibleConcepts = PRO_INGREDIENT_CONCEPTS.filter((concept) => {
+    if (!concept.exclude) return true;
+    return !concept.exclude.some((ex) => matchesSynonym(normalized, ex));
+  });
+
+  // Pass 1: exact synonym match takes precedence so generic words (e.g. "leite",
+  // "milk") never pull in compound concepts that happen to contain that word.
+  let matchedConcepts = eligibleConcepts.filter((concept) =>
+    concept.synonyms.some((syn) => normalizeForMatch(syn) === normalized)
+  );
+
+  // Pass 2: word-boundary match for phrases containing a synonym.
+  if (matchedConcepts.length === 0) {
+    matchedConcepts = eligibleConcepts.filter((concept) =>
+      concept.synonyms.some((syn) => {
+        const cleanSyn = normalizeForMatch(syn);
+        return cleanSyn.length >= 4 && matchesSynonym(normalized, cleanSyn);
+      })
+    );
+  }
+
+  // Pass 3: partial substring fallback for longer incomplete queries.
+  if (matchedConcepts.length === 0 && normalized.length >= 4) {
+    matchedConcepts = eligibleConcepts.filter((concept) =>
+      concept.synonyms.some((syn) =>
+        normalizeForMatch(syn).includes(normalized)
+      )
+    );
+  }
+
+  const terms = new Set<string>();
+  const excludeTerms = new Set<string>();
+
+  if (matchedConcepts.length > 0) {
+    for (const concept of matchedConcepts) {
+      for (const syn of concept.synonyms) {
+        const cleanSyn = normalizeForMatch(syn);
+        if (cleanSyn) terms.add(cleanSyn);
+      }
+      if (concept.searchExclude) {
+        for (const ex of concept.searchExclude) {
+          const cleanEx = ex.trim().toLowerCase();
+          if (cleanEx) excludeTerms.add(cleanEx);
+        }
+      }
+    }
+    // Avoid keeping a user's accented/cased query if it doesn't add info;
+    // keep raw normalized query only if no concept term covers it.
+    if (!terms.has(normalized)) {
+      terms.add(normalized);
+    }
+  } else {
+    terms.add(trimmed.toLowerCase());
+    if (normalized !== trimmed.toLowerCase()) {
+      terms.add(normalized);
+    }
+  }
+
+  return {
+    terms: Array.from(terms),
+    excludeTerms: Array.from(excludeTerms),
+  };
+}
+
+/**
  * Expands a search query with bilingual (pt/en) ingredient synonyms from the
  * shared concept catalog so searching `"butter"` finds `"manteiga"` and vice
  * versa.
  */
 export function expandIngredientSearchTerms(query: string): string[] {
-  const normalized = normalizeForMatch(query);
-  if (normalized.length < 2) return [];
+  return getIngredientSearchSpec(query).terms;
+}
 
-  const terms = new Set<string>([query.trim()]);
-  if (normalized !== query.trim().toLowerCase()) {
-    terms.add(normalized);
-  }
-
-  for (const concept of PRO_INGREDIENT_CONCEPTS) {
-    if (
-      concept.exclude &&
-      concept.exclude.some((ex) => normalized.includes(normalizeForMatch(ex)))
-    ) {
-      continue;
-    }
-    const matched = concept.synonyms.some((syn) => {
-      const cleanSyn = normalizeForMatch(syn);
-      if (!cleanSyn) return false;
-      // Match when the user typed a synonym (or phrase containing it), or a
-      // specific multi-word synonym prefix (e.g. "farinha de trigo" / "wheat flour").
-      return (
-        cleanSyn === normalized ||
-        (normalized.length >= 4 && cleanSyn.includes(normalized)) ||
-        (cleanSyn.length >= 4 && matchesSynonym(normalized, cleanSyn))
-      );
+/**
+ * Checks whether text matches a search specification (case/accent-insensitive)
+ * while respecting compound exclusions.
+ */
+export function matchesIngredientSearchSpec(
+  text: string,
+  spec: IngredientSearchSpec
+): boolean {
+  if (spec.terms.length === 0) return false;
+  const cleanText = normalizeForMatch(text);
+  if (!cleanText) return false;
+  const hasMatch = spec.terms.some((term) => {
+    const cleanTerm = normalizeForMatch(term);
+    if (!cleanTerm) return false;
+    return cleanText.includes(cleanTerm);
+  });
+  if (!hasMatch) return false;
+  if (spec.excludeTerms.length > 0) {
+    const isExcluded = spec.excludeTerms.some((ex) => {
+      const cleanEx = normalizeForMatch(ex);
+      if (!cleanEx) return false;
+      return cleanText.includes(cleanEx);
     });
-
-    if (matched) {
-      // Only include synonyms that don't violate the concept's exclusion list
-      for (const syn of concept.synonyms) {
-        const cleanSyn = normalizeForMatch(syn);
-        if (cleanSyn) terms.add(cleanSyn);
-      }
-    }
+    if (isExcluded) return false;
   }
-
-  return Array.from(terms);
+  return true;
 }
 
 /**
@@ -490,15 +746,12 @@ export function expandIngredientSearchTerms(query: string): string[] {
  */
 export function matchesIngredientSearchTerms(
   ingredientName: string,
-  expandedTerms: readonly string[]
+  expandedTerms: readonly string[],
+  excludeTerms: readonly string[] = []
 ): boolean {
-  if (expandedTerms.length === 0) return false;
-  const cleanName = normalizeForMatch(ingredientName);
-  if (!cleanName) return false;
-  return expandedTerms.some((term) => {
-    const cleanTerm = normalizeForMatch(term);
-    if (!cleanTerm) return false;
-    return cleanName.includes(cleanTerm);
+  return matchesIngredientSearchSpec(ingredientName, {
+    terms: [...expandedTerms],
+    excludeTerms: [...excludeTerms],
   });
 }
 
@@ -514,10 +767,14 @@ export function inferFreeDefaultIngredient(
   if (basic) {
     return {
       ingredientType: basic.ingredientType,
+      ...(basic.prefermentType ? { prefermentType: basic.prefermentType } : {}),
       hydrationContributionPct: basic.hydrationPct,
       source: "basic_catalog",
       conceptId: basic.id,
       isUnknown: false,
+      ...(basic.ingredientType === "preferment"
+        ? { isDefaultHydration: true }
+        : {}),
     };
   }
   return {
@@ -525,7 +782,7 @@ export function inferFreeDefaultIngredient(
     hydrationContributionPct: 0,
     source: "free_default",
     conceptId: null,
-    isUnknown: false,
+    isUnknown: name.trim().length > 0,
   };
 }
 
@@ -554,6 +811,9 @@ export function inferProDefaultIngredient(
     return {
       ingredientType:
         userCatalogItem.ingredientType ?? proConcept?.ingredientType ?? "other",
+      ...(proConcept?.prefermentType
+        ? { prefermentType: proConcept.prefermentType }
+        : {}),
       hydrationContributionPct:
         userCatalogItem.hydrationContributionPct ??
         proConcept?.hydrationPct ??
@@ -567,20 +827,30 @@ export function inferProDefaultIngredient(
   if (basic) {
     return {
       ingredientType: basic.ingredientType,
+      ...(basic.prefermentType ? { prefermentType: basic.prefermentType } : {}),
       hydrationContributionPct: basic.hydrationPct,
       source: "basic_catalog",
       conceptId: basic.id,
       isUnknown: false,
+      ...(basic.ingredientType === "preferment"
+        ? { isDefaultHydration: true }
+        : {}),
     };
   }
 
   if (proConcept) {
     return {
       ingredientType: proConcept.ingredientType,
+      ...(proConcept.prefermentType
+        ? { prefermentType: proConcept.prefermentType }
+        : {}),
       hydrationContributionPct: proConcept.hydrationPct,
       source: "pro_default",
       conceptId: proConcept.id,
       isUnknown: false,
+      ...(proConcept.ingredientType === "preferment"
+        ? { isDefaultHydration: true }
+        : {}),
     };
   }
 

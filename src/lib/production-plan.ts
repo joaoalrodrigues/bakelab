@@ -709,6 +709,50 @@ export interface BuildProductionPlanCsvOptions {
  * Generates a UTF-8 BOM CSV string for the consolidated shopping list.
  * Uses `;` for Portuguese locales (Excel pt-BR friendly) and `,` for English.
  */
+export interface PlannerChecklistStats {
+  totalItems: number;
+  checkedItems: number;
+  pendingItems: number;
+  pendingPreferments: number;
+  pendingIngredients: number;
+  progressPct: number;
+}
+
+export function computePlannerChecklistStats(
+  consolidated: Pick<ConsolidatedProductionPlan, "preferments" | "ingredients">,
+  mode: ProductionPlanMode,
+  checkedKeys: Iterable<string>
+): PlannerChecklistStats {
+  const checkedSet =
+    checkedKeys instanceof Set ? checkedKeys : new Set(checkedKeys);
+  const activePreferments =
+    mode === "separate_preferments" ? consolidated.preferments : [];
+  let checkedPreferments = 0;
+  for (const p of activePreferments) {
+    if (checkedSet.has(p.key)) checkedPreferments += 1;
+  }
+  let checkedIngredients = 0;
+  for (const ing of consolidated.ingredients) {
+    if (checkedSet.has(ing.key)) checkedIngredients += 1;
+  }
+  const totalItems = activePreferments.length + consolidated.ingredients.length;
+  const checkedItems = checkedPreferments + checkedIngredients;
+  const pendingPreferments = activePreferments.length - checkedPreferments;
+  const pendingIngredients = consolidated.ingredients.length - checkedIngredients;
+  const pendingItems = pendingPreferments + pendingIngredients;
+  const progressPct =
+    totalItems > 0 ? Math.round((checkedItems / totalItems) * 100) : 0;
+
+  return {
+    totalItems,
+    checkedItems,
+    pendingItems,
+    pendingPreferments,
+    pendingIngredients,
+    progressPct,
+  };
+}
+
 export function buildProductionPlanCsv(
   consolidated: ConsolidatedProductionPlan,
   options?: BuildProductionPlanCsvOptions

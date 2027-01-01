@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
@@ -87,7 +87,8 @@ export function RecipeEconomicsPanel({
 
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
-  const [isPending, startTransition] = useTransition();
+  const [isSaving, setIsSaving] = useState(false);
+  const savingRef = useRef(false);
 
   const parseOptional = (raw: string): number | null => {
     const trimmed = raw.trim();
@@ -182,15 +183,25 @@ export function RecipeEconomicsPanel({
       return;
     }
 
-    startTransition(async () => {
-      const res = await updateRecipeEconomicsAction(recipeId, parsedFields);
-      if (!res.ok) {
-        setError(res.error ?? t("saveError"));
-        return;
+    if (savingRef.current || isSaving) return;
+    savingRef.current = true;
+    setIsSaving(true);
+    void (async () => {
+      try {
+        const res = await updateRecipeEconomicsAction(recipeId, parsedFields);
+        if (!res.ok) {
+          setError(res.error ?? t("saveError"));
+          return;
+        }
+        setFeedback(t("savedSuccess"));
+        router.refresh();
+      } catch {
+        setError(t("saveError"));
+      } finally {
+        savingRef.current = false;
+        setIsSaving(false);
       }
-      setFeedback(t("savedSuccess"));
-      router.refresh();
-    });
+    })();
   };
 
   return (
@@ -642,11 +653,11 @@ export function RecipeEconomicsPanel({
 
             <button
               type="submit"
-              disabled={isPending}
+              disabled={isSaving}
               className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg bg-zinc-900 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-zinc-800 disabled:opacity-50 sm:min-h-0 sm:w-auto"
             >
               <Check className="h-4 w-4" />
-              {isPending ? t("saving") : t("saveButton")}
+              {isSaving ? t("saving") : t("saveButton")}
             </button>
           </div>
         </form>

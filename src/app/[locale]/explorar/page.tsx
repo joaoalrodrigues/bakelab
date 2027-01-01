@@ -254,7 +254,24 @@ export default async function ExplorarPage({
         : t("emptyDefaultDesc");
 
   const emptyAction =
-    activeTab === "seguindo" && !query ? (
+    query || category ? (
+      <Link
+        href={{
+          pathname: "/explorar",
+          query: buildExploreQuery(
+            activeTab,
+            "",
+            "",
+            onlyMyLanguage,
+            trendingPeriod,
+            trendingSort
+          ),
+        }}
+        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-stone-50 sm:min-h-0"
+      >
+        {t("clearSearchButton")}
+      </Link>
+    ) : activeTab === "seguindo" && !query ? (
       <>
         {!user && (
           <Link

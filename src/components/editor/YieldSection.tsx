@@ -162,7 +162,7 @@ export function YieldSection({
               className="inline-flex min-h-[44px] items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-zinc-500 hover:bg-stone-200/70 hover:text-zinc-800 sm:min-h-0"
             >
               <X className="h-3 w-3" />
-              {tCommon("clearFilters")}
+              {t("clearYield")}
             </button>
           )}
 

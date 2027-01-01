@@ -947,7 +947,7 @@ export function FormulaBenchView({
               <input
                 type="text"
                 inputMode="decimal"
-                placeholder={String(Math.round(baseSummary.totalWeightGrams))}
+                placeholder={String(Math.round(scaledSummary.scaledTotalWeightGrams))}
                 value={targetWeightInput}
                 onChange={(e) => handleTargetWeightChange(e.target.value)}
                 aria-invalid={scaleError?.field === "weight"}

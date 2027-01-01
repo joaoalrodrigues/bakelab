@@ -2356,7 +2356,7 @@ export function IngredientsSection({
                   <input
                     type="text"
                     inputMode="decimal"
-                    placeholder={String(Math.round(baseSummary.totalWeightGrams))}
+                    placeholder={String(Math.round(scaledSummary.scaledTotalWeightGrams))}
                     value={previewTargetWeight}
                     aria-invalid={scaleError?.field === "weight"}
                     onChange={(e) => {
@@ -2537,6 +2537,7 @@ export function IngredientsSection({
                   )
                 }
                 aria-expanded={activeAuditCard === "finalHydration"}
+                title={t("stripFinalDoughHint")}
                 className={`rounded-lg border px-3 py-1.5 text-left transition-colors ${
                   activeAuditCard === "finalHydration"
                     ? "border-sky-400 bg-white ring-1 ring-sky-300"
@@ -2553,6 +2554,9 @@ export function IngredientsSection({
                 </div>
                 <div className="font-mono text-sm font-semibold text-zinc-900 tabular-nums sm:text-base">
                   {fmtPct(baseSummary.finalDoughHydrationPct)}
+                </div>
+                <div className="text-[10px] leading-tight text-zinc-500">
+                  {t("stripFinalDoughHint")}
                 </div>
               </button>
             )}

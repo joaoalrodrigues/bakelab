@@ -51,8 +51,14 @@ function run() {
     canWriteRecipeComment({ isPublic: false, authorId: "owner-1" }, "other-2"),
     false
   );
+  // P2.6: private recipes reject new comments even from the owner
   assert.equal(
     canWriteRecipeComment({ isPublic: false, authorId: "owner-1" }, "owner-1"),
+    false
+  );
+  // Returning a recipe to public re-enables commenting
+  assert.equal(
+    canWriteRecipeComment({ isPublic: true, authorId: "owner-1" }, "owner-1"),
     true
   );
 

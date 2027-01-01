@@ -17,6 +17,7 @@ import { formatDateTime } from "@/lib/locale-format";
 interface RecipeCommentsSectionProps {
   recipeId: string;
   recipeAuthorId: string | null;
+  isPublic?: boolean;
   currentUser: AuthUser | null;
   isRecipeOwner: boolean;
   comments: RecipeCommentEntry[];
@@ -25,6 +26,7 @@ interface RecipeCommentsSectionProps {
 export function RecipeCommentsSection({
   recipeId,
   recipeAuthorId,
+  isPublic = true,
   currentUser,
   isRecipeOwner,
   comments,
@@ -97,7 +99,11 @@ export function RecipeCommentsSection({
       </div>
 
       <div className="p-4 sm:p-5">
-        {currentUser ? (
+        {!isPublic ? (
+          <div className="rounded-xl border border-stone-200 bg-stone-50/70 p-4 text-sm text-zinc-600">
+            <p>{t("commentsPrivateDisabled")}</p>
+          </div>
+        ) : currentUser ? (
           <form
             onSubmit={handleSubmit}
             className="space-y-3 rounded-xl border border-stone-200 bg-stone-50/60 p-4"

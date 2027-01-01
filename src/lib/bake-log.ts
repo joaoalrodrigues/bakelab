@@ -137,14 +137,17 @@ export function canDeleteBakeLog(
   );
 }
 
+/**
+ * Comments are allowed ONLY on public recipes (private notes stay in the Bake
+ * Diary). Existing comments remain stored and reappear if a recipe is published
+ * again.
+ */
 export function canWriteRecipeComment(
   recipe: { isPublic: boolean; authorId: string | null },
   userId?: string | null
 ): boolean {
-  if (!userId) return false;
-  return Boolean(
-    recipe.isPublic || (recipe.authorId && recipe.authorId === userId)
-  );
+  if (!userId || !recipe.isPublic) return false;
+  return true;
 }
 
 export function canDeleteRecipeComment(

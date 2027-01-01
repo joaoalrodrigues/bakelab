@@ -43,6 +43,7 @@ import { BakeLogSection } from "@/components/BakeLogSection";
 import { RecipeCommentsSection } from "@/components/RecipeCommentsSection";
 import { RecipeMetadataForm } from "@/components/RecipeMetadataForm";
 import { RecipePriceEditorForm } from "@/components/RecipePriceEditorForm";
+import { RecipeYieldEditorForm } from "@/components/RecipeYieldEditorForm";
 import { RecipeEconomicsPanel } from "@/components/RecipeEconomicsPanel";
 import { DdtCalculator } from "@/components/DdtCalculator";
 import {
@@ -128,6 +129,7 @@ export function RecipeWorkspace({
   const [copiedLink, setCopiedLink] = useState(false);
   const [isEditingMetadata, setIsEditingMetadata] = useState(false);
   const [isEditingPrices, setIsEditingPrices] = useState(false);
+  const [isEditingYield, setIsEditingYield] = useState(false);
   const [isPublic, setIsPublic] = useState(recipe.isPublic);
   const [confirmMakePublic, setConfirmMakePublic] = useState(false);
   const [visibilityError, setVisibilityError] = useState<string | null>(null);
@@ -804,7 +806,7 @@ export function RecipeWorkspace({
 
           {/* GitHub-style Tabs (authenticated users only) */}
           {isAuthenticated && (
-            <div className="flex items-center gap-1 border-t border-stone-100 pt-3">
+            <div className="flex flex-wrap items-center gap-1 border-t border-stone-100 pt-3">
               <button
                 type="button"
                 onClick={() => handleTabChange("formula")}
@@ -845,6 +847,22 @@ export function RecipeWorkspace({
         {/* Tab Content */}
         {!isAuthenticated || activeTab === "formula" ? (
           <div className="space-y-6">
+            {isOwner && !isHistoricalView && isEditingYield && activeFormulaSummary && (
+              <RecipeYieldEditorForm
+                key={`yield-${activeVersion.id}`}
+                recipeId={recipe.id}
+                versionNumber={activeVersion.versionNumber}
+                isCurrentVersion={!isHistoricalView}
+                totalWeightGrams={activeFormulaSummary.totalWeightGrams}
+                initialYieldUnits={activeVersion.yieldUnits ?? null}
+                initialYieldUnitWeightGrams={
+                  activeVersion.yieldUnitWeightGrams ?? null
+                }
+                initialYieldPanSize={activeVersion.yieldPanSize ?? null}
+                onClose={() => setIsEditingYield(false)}
+              />
+            )}
+
             <FormulaBenchView
               key={activeVersion.id}
               recipeId={recipe.id}
@@ -854,6 +872,14 @@ export function RecipeWorkspace({
               canScale={isAuthenticated}
               scaleFactor={isAuthenticated ? scaleFactor : 1}
               onScaleFactorChange={isAuthenticated ? setScaleFactor : undefined}
+              canEditYield={isOwner && !isHistoricalView}
+              onEditYield={
+                isOwner && !isHistoricalView
+                  ? () => {
+                      setIsEditingYield((prev) => !prev);
+                    }
+                  : undefined
+              }
             />
 
             {canUseCosts && activeFormulaSummary && (
@@ -863,6 +889,11 @@ export function RecipeWorkspace({
                 yieldUnits={activeVersion.yieldUnits ?? null}
                 scaleFactor={scaleFactor}
                 currency={recipe.authorCurrency}
+                onEditYield={
+                  isOwner && !isHistoricalView
+                    ? () => setIsEditingYield(true)
+                    : undefined
+                }
                 initialEconomics={
                   recipe.economics ?? {
                     packagingCostPerBatch: null,
@@ -910,6 +941,7 @@ export function RecipeWorkspace({
         <RecipeCommentsSection
           recipeId={recipe.id}
           recipeAuthorId={recipe.authorId}
+          isPublic={isPublic}
           currentUser={currentUser}
           isRecipeOwner={isOwner}
           comments={recipe.comments}

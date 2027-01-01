@@ -7,6 +7,11 @@ import { getCurrentUser, setLocalePreferenceCookie } from "@/lib/auth";
 import { toStoredCategory } from "@/lib/categories";
 import { detectRecipeContentLocale } from "@/lib/language-detect";
 import {
+  validateRecipeYieldPayload,
+  type NormalizedRecipeYieldData,
+  type UpdateRecipeYieldPayload,
+} from "@/lib/yield";
+import {
   DEFAULT_APP_LOCALE,
   isAppLocale,
   LOCALE_COOKIE_NAME,
@@ -1059,7 +1064,25 @@ export async function addRecipeCommentAction(
       select: { id: true, isPublic: true, authorId: true },
     });
 
-    if (!recipe || !canWriteRecipeComment(recipe, user.id)) {
+    if (!recipe) {
+      return {
+        ok: false,
+        error: tErr(locale, "Receita não encontrada.", "Recipe not found."),
+      };
+    }
+
+    if (!recipe.isPublic) {
+      return {
+        ok: false,
+        error: tErr(
+          locale,
+          "Comentários estão desativados em receitas privadas. Use o Diário de Fornada para suas notas privadas.",
+          "Comments are disabled on private recipes. Use the Bake Diary for your private notes."
+        ),
+      };
+    }
+
+    if (!canWriteRecipeComment(recipe, user.id)) {
       return {
         ok: false,
         error: tErr(locale, "Receita não encontrada.", "Recipe not found."),
@@ -1266,6 +1289,108 @@ export interface UpdateRecipeMetadataPayload {
   title: string;
   category: string;
   contentLocale?: AppLocale;
+}
+
+export async function updateRecipeYieldAction(
+  recipeId: string,
+  payload: UpdateRecipeYieldPayload
+): Promise<ActionResult<NormalizedRecipeYieldData>> {
+  const user = await getCurrentUser();
+  const locale = await getActionLocale(user?.locale);
+  if (!user) {
+    return {
+      ok: false,
+      error: tErr(
+        locale,
+        "Você precisa estar autenticado para atualizar o rendimento.",
+        "You must be signed in to update the yield."
+      ),
+    };
+  }
+
+  const validation = validateRecipeYieldPayload(payload, locale);
+  if (!validation.ok) {
+    return { ok: false, error: validation.error };
+  }
+
+  try {
+    const existing = await prisma.recipe.findUnique({
+      where: { id: recipeId },
+      select: {
+        id: true,
+        authorId: true,
+        currentVersionNumber: true,
+      },
+    });
+
+    if (!existing) {
+      return {
+        ok: false,
+        error: tErr(locale, "Receita não encontrada.", "Recipe not found."),
+      };
+    }
+
+    if (existing.authorId !== user.id) {
+      return {
+        ok: false,
+        error: tErr(
+          locale,
+          "Você só pode atualizar o rendimento de receitas criadas por você.",
+          "You can only update the yield of recipes you created."
+        ),
+      };
+    }
+
+    if (
+      typeof payload.versionNumber === "number" &&
+      payload.versionNumber !== existing.currentVersionNumber
+    ) {
+      return {
+        ok: false,
+        error: tErr(
+          locale,
+          "O rendimento só pode ser atualizado na versão atual. Volte para a versão mais recente para editar.",
+          "Yield can only be updated on the current version. Switch back to the latest version to edit."
+        ),
+      };
+    }
+
+    const updated = await prisma.recipeVersion.updateMany({
+      where: {
+        recipeId: existing.id,
+        versionNumber: existing.currentVersionNumber,
+      },
+      data: {
+        yieldUnits: validation.data.yieldUnits,
+        yieldUnitWeightGrams: validation.data.yieldUnitWeightGrams,
+        yieldPanSize: validation.data.yieldPanSize,
+      },
+    });
+
+    if (updated.count === 0) {
+      return {
+        ok: false,
+        error: tErr(
+          locale,
+          "Versão atual da receita não encontrada.",
+          "Current recipe version not found."
+        ),
+      };
+    }
+
+    revalidatePath("/", "layout");
+    return { ok: true, data: validation.data };
+  } catch (err) {
+    console.error("Erro ao atualizar rendimento da receita:", err);
+    return {
+      ok: false,
+      error: tErr(
+        locale,
+        "Não foi possível atualizar o rendimento.",
+        "Could not update the recipe yield."
+      ),
+    };
+  }
 }
 
 export async function updateRecipeMetadataAction(

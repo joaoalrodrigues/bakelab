@@ -265,6 +265,11 @@ export function BakeLogSection({
     setError(null);
     setSuccessMessage(null);
 
+    if (!outcome.trim()) {
+      setError(t("outcomeRequiredError"));
+      return;
+    }
+
     const matchedVersion = versions.find(
       (v) => v.versionNumber === selectedVersionNumber
     );
@@ -426,8 +431,12 @@ export function BakeLogSection({
               </div>
 
               <div className="space-y-1.5">
-                <span className="block text-xs font-medium text-zinc-600 lg:sr-only">
-                  {t("outcomeLabel")}
+                <span className="block text-xs font-medium text-zinc-700">
+                  {t("outcomeLabel")}{" "}
+                  <span className="text-rose-600" aria-hidden="true">*</span>
+                  <span className="ml-1 font-normal text-zinc-500">
+                    ({t("outcomeRequiredHint")})
+                  </span>
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {BAKE_OUTCOMES.map((item) => {

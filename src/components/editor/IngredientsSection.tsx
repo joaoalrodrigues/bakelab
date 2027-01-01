@@ -215,7 +215,7 @@ function SectionNameCombobox({
         <ul
           id={`section-listbox-${sectionId}`}
           role="listbox"
-          className="absolute left-0 z-30 mt-1 max-h-48 w-full overflow-y-auto rounded-lg border border-stone-200 bg-white py-1 shadow-lg"
+          className="absolute left-0 z-50 mt-1 max-h-48 w-full overflow-y-auto rounded-lg border border-stone-200 bg-white py-1 shadow-xl"
         >
           {filteredOptions.map((opt, idx) => (
             <li

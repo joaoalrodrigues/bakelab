@@ -875,7 +875,7 @@ export function FormulaEditor({
       document.removeEventListener("click", handleDocumentClick, true);
       document.removeEventListener("submit", handleDocumentSubmit, true);
     };
-  }, [draftChecked, flushPendingDraft]);
+  }, [draftChecked, flushPendingDraft, leaveConfirmMessage]);
 
   const handleContinueDraft = () => {
     setRestoredDraftBanner(null);

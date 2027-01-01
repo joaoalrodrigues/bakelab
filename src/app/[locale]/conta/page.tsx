@@ -150,8 +150,10 @@ export default async function AccountSettingsPage({
               <Mail className="h-3.5 w-3.5 text-amber-700" />
               {t("fieldEmail")}
             </dt>
-            <dd className="flex flex-col items-start gap-1 sm:items-end">
-              <span className="font-mono text-zinc-900">{account.email}</span>
+            <dd className="flex min-w-0 flex-col items-start gap-1 sm:items-end">
+              <span className="max-w-full break-all font-mono text-zinc-900">
+                {account.email}
+              </span>
               <span className="text-[11px] text-zinc-500">
                 {t("fieldEmailHint")}
               </span>

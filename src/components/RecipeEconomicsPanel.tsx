@@ -39,6 +39,7 @@ export interface RecipeEconomicsPanelProps {
   scaleFactor: number;
   currency: CurrencyCode;
   initialEconomics: RecipeEconomicsFields;
+  onEditYield?: () => void;
 }
 
 const MARGIN_PRESETS = [50, 60, 70] as const;
@@ -50,6 +51,7 @@ export function RecipeEconomicsPanel({
   scaleFactor,
   currency,
   initialEconomics,
+  onEditYield,
 }: RecipeEconomicsPanelProps) {
   const router = useRouter();
   const locale = useLocale() as AppLocale;
@@ -243,8 +245,17 @@ export function RecipeEconomicsPanel({
           )}
 
           {summary.hasIngredientCost && summary.yieldUnits === null && (
-            <div className="rounded-lg border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-xs text-zinc-600">
-              {t("noYieldHint")}
+            <div className="flex flex-col gap-2 rounded-lg border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-xs text-zinc-700 sm:flex-row sm:items-center sm:justify-between">
+              <span>{t("noYieldHint")}</span>
+              {onEditYield && (
+                <button
+                  type="button"
+                  onClick={onEditYield}
+                  className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100 sm:min-h-0"
+                >
+                  {t("addYieldShortcut")}
+                </button>
+              )}
             </div>
           )}
 
@@ -537,6 +548,11 @@ export function RecipeEconomicsPanel({
                   </button>
                 ))}
               </div>
+              {targetMarginInput.trim() === "" && (
+                <p className="mt-1 text-[11px] leading-snug text-amber-800">
+                  {t("targetMarginRequiredHint")}
+                </p>
+              )}
             </div>
 
             {/* Sale Price per Unit */}

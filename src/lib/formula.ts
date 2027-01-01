@@ -14,6 +14,7 @@ import {
   isObviousWaterName,
   matchBasicConcept,
 } from "./ingredient-defaults";
+import { formatLocalizedCurrency } from "./locale-format";
 
 export interface FormulaYield {
   yieldUnits?: number | null;
@@ -1286,16 +1287,10 @@ export function formatCurrency(
   currency?: string | null,
   locale = DEFAULT_LOCALE
 ): string {
-  if (amount === null || amount === undefined || !Number.isFinite(amount)) {
-    return "—";
-  }
-  const meta = getCurrencyMeta(currency);
-  return new Intl.NumberFormat(locale, {
-    style: "currency",
-    currency: meta.code,
+  return formatLocalizedCurrency(amount, currency, locale, {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  }).format(amount);
+  });
 }
 
 export function formatCurrencyDelta(

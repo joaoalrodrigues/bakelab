@@ -49,6 +49,8 @@ interface FormulaBenchViewProps {
   canScale?: boolean;
   scaleFactor?: number;
   onScaleFactorChange?: (factor: number) => void;
+  canEditYield?: boolean;
+  onEditYield?: () => void;
 }
 
 const MULTIPLIER_PRESETS = [0.5, 1, 1.5, 2, 3];
@@ -61,6 +63,8 @@ export function FormulaBenchView({
   canScale = true,
   scaleFactor: controlledScaleFactor,
   onScaleFactorChange,
+  canEditYield = false,
+  onEditYield,
 }: FormulaBenchViewProps) {
   const locale = useLocale() as AppLocale;
   const intlLocale = LOCALE_META[locale].intlLocale;
@@ -372,10 +376,10 @@ export function FormulaBenchView({
   return (
     <div className="space-y-5">
       {/* Yield & Cost Summary Card (shown when yield or pricing info is present) */}
-      {(showYieldCard || hasVisiblePricing) && (
+      {(showYieldCard || hasVisiblePricing || (canEditYield && onEditYield)) && (
         <div className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-amber-200 bg-amber-50 text-amber-800">
                 {showYieldCard ? (
                   <Layers className="h-3.5 w-3.5" />
@@ -388,8 +392,19 @@ export function FormulaBenchView({
                   ? t("summaryYieldAndCost")
                   : showYieldCard
                     ? t("summaryYield")
-                    : t("summaryCost")}
+                    : hasVisiblePricing
+                      ? t("summaryCost")
+                      : t("summaryYield")}
               </h3>
+              {canEditYield && onEditYield && (
+                <button
+                  type="button"
+                  onClick={onEditYield}
+                  className="inline-flex min-h-[44px] items-center rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1 text-xs font-medium text-zinc-700 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-900 sm:min-h-0"
+                >
+                  {showYieldCard ? t("editYieldButton") : t("addYieldButton")}
+                </button>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-xs">

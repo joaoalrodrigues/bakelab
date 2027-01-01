@@ -23,7 +23,8 @@ import {
   formatLocalizedTempC,
   parseLocaleNumber,
 } from "../locale-format";
-import { formatGrams, formatPct, formatYieldUnits } from "../formula";
+import { formatCurrency, formatGrams, formatPct, formatYieldUnits } from "../formula";
+import { formatPlanPrice } from "../pricing-plans";
 import {
   buildBetaInviteUrl,
   buildPasswordResetUrl,
@@ -211,6 +212,44 @@ function run() {
   assert.equal(formatYieldUnits(2, "pt-BR"), "2 unidades");
   assert.equal(formatYieldUnits(1, "en-US"), "1 unit");
   assert.equal(formatYieldUnits(2, "en-US"), "2 units");
+
+  // 7. P2.13: Centralized currency formatting (SEK, BRL, EUR, USD in pt & en)
+  // No glued "SEK42.50", no NBSP/wide monospace gaps ("R$  0,00"), prices unchanged
+  const zeroBrlPt = formatLocalizedCurrency(0, "BRL", "pt");
+  assert.equal(zeroBrlPt.includes("\u00A0"), false);
+  assert.equal(zeroBrlPt.includes("\u202F"), false);
+  assert.ok(zeroBrlPt.includes("0,00"));
+  assert.equal(zeroBrlPt, formatCurrency(0, "BRL", "pt-BR"));
+
+  for (const currency of ["SEK", "BRL", "EUR", "USD"] as const) {
+    for (const loc of ["pt", "en"] as const) {
+      const sample = formatLocalizedCurrency(42.5, currency, loc);
+      assert.equal(sample.includes("\u00A0"), false, `${currency}/${loc} had NBSP`);
+      assert.equal(sample.includes("\u202F"), false, `${currency}/${loc} had NNBSP`);
+      assert.equal(
+        /^SEK\d/.test(sample),
+        false,
+        `${currency}/${loc} glued prefix without space: ${sample}`
+      );
+      assert.equal(
+        sample,
+        formatCurrency(42.5, currency, loc === "pt" ? "pt-BR" : "en-US")
+      );
+    }
+  }
+  assert.equal(formatLocalizedCurrency(42.5, "SEK", "en"), "SEK 42.50");
+  assert.equal(formatLocalizedCurrency(42.5, "SEK", "pt"), "SEK 42,50");
+  assert.equal(formatLocalizedCurrency(42.5, "USD", "en"), "$42.50");
+  assert.equal(formatLocalizedCurrency(16.6, "SEK", "pt"), "SEK 16,60");
+  assert.equal(formatLocalizedCurrency(1.5, "SEK", "pt"), "SEK 1,50");
+
+  // Plan pricing preserves exact amounts and integer/decimal rounding
+  const brlPlan = formatPlanPrice(29, "BRL");
+  assert.equal(brlPlan.includes("\u00A0"), false);
+  assert.equal(brlPlan, "R$ 29");
+  const eurPlan = formatPlanPrice(5.9, "EUR");
+  assert.equal(eurPlan.includes("\u00A0"), false);
+  assert.equal(eurPlan, "€5.90");
 
   // Currency formatting respects route locale without converting value
   const ptBrl = formatLocalizedCurrency(42.5, "BRL", "pt");
